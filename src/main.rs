@@ -5,8 +5,9 @@ Usage:
   fleetstrip                       run the menu bar app
   fleetstrip snapshot OUT.png [MODE] [--lang en|zh-Hans] [--appearance light|dark] [--scale N]
                                    draw one picture to a PNG without the panel;
-                                   MODE is local, live (default), demo, busy, many, few,
-                                   calibration, or square and demo-square for the floating window
+                                   MODE is local, live (default), demo, demo-local, busy, many,
+                                   few, calibration, or square and demo-square for the floating
+                                   window
   fleetstrip --version
 ";
 

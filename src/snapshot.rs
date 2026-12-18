@@ -1,16 +1,16 @@
 //! Draws one picture to a PNG without touching the panel, to check the layout:
 //!
 //! ```text
-//! fleetstrip snapshot OUT.png [local|live|demo|busy|many|few|calibration|square|demo-square]
+//! fleetstrip snapshot OUT.png [local|live|demo|demo-local|busy|many|few|calibration|square|demo-square]
 //!                             [--lang en|zh-Hans] [--appearance light|dark] [--scale N]
 //! ```
 //!
-//! "local" and "live" use real readings (live also reads the fleet). "demo" is
-//! made of fixed sample data only, for the README; the others mix this Mac's
-//! readings with invented machines. "square" and "demo-square" draw the
-//! floating window's square picture. `--scale` draws at that many pixels per
-//! unit, as the floating window does. Language and appearance default to the
-//! settings file.
+//! "local" and "live" use real readings (live also reads the fleet). "demo" and
+//! "demo-local" are made of fixed sample data only, for the README; the others
+//! mix this Mac's readings with invented machines. "square" and "demo-square"
+//! draw the floating window's square picture. `--scale` draws at that many
+//! pixels per unit, as the floating window does. Language and appearance
+//! default to the settings file.
 
 use crate::config::{Appearance, FleetSource, Language, Store};
 use crate::fleet::{Alert, Fleet, Llm, Unit, sparkdash, ssh};
@@ -24,7 +24,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 pub fn run(args: &[String]) -> Result<(), String> {
-    let usage = "fleetstrip snapshot OUT.png [local|live|demo|busy|many|few|calibration|square|demo-square] [--lang en|zh-Hans] [--appearance light|dark] [--scale N]";
+    let usage = "fleetstrip snapshot OUT.png [local|live|demo|demo-local|busy|many|few|calibration|square|demo-square] [--lang en|zh-Hans] [--appearance light|dark] [--scale N]";
     let settings = Store::open().current;
     let (mut language, mut appearance) = (settings.language, settings.appearance);
     let mut scale = 1.0f32;
@@ -61,6 +61,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut now = LocalTime::now();
     let mut local;
     match mode {
+        "demo-local" => {
+            local = demo_local();
+            now = LocalTime { unix: 0, hour: 14, minute: 32, month: 12, day: 17, weekday: 4 };
+        }
         "demo" | "demo-square" => {
             local = demo_local();
             let units = demo_fleet();
