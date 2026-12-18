@@ -208,6 +208,7 @@ fn at_once(f: impl FnOnce()) {
 struct Panel {
     window: Retained<NSPanel>,
     view: Retained<FloatView>,
+    /// The picture, clipped to the round corners.
     layer: Retained<CALayer>,
     /// Kind and size it shows; `WindowKind::Off` while hidden.
     shown: (WindowKind, u32),
@@ -264,15 +265,20 @@ impl FloatingWindow {
         window.setAnimationBehavior(NSWindowAnimationBehavior::None);
 
         let view = FloatView::new(mtm, self.on_event.clone());
-        // A layer-hosting view: AppKit leaves the layer's contents to us.
+        // A layer-hosting view, so AppKit leaves the contents to us. The picture
+        // is in a sublayer: AppKit sets the view's own layer to clip as the view
+        // does (not at all, since macOS 14), which would leave square corners.
+        let root = CALayer::new();
         let layer = CALayer::new();
         // SAFETY: plain property setters on a layer we own.
         unsafe {
             layer.setContentsGravity(kCAGravityResize);
             layer.setCornerCurve(kCACornerCurveContinuous);
         }
+        // Outside the round corners the window is transparent.
         layer.setMasksToBounds(true);
-        view.setLayer(Some(&layer));
+        root.addSublayer(&layer);
+        view.setLayer(Some(&root));
         view.setWantsLayer(true);
         window.setContentView(Some(&view));
         Panel { window, view, layer, shown: (WindowKind::Off, 0), shadow_stale: true }
