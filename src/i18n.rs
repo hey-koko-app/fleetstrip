@@ -1,0 +1,393 @@
+//! Every word the user sees, per language. Code and logs stay in English;
+//! the panel, the menu and the settings file speak the user's language.
+//!
+//! To add a language: add a variant to `Lang`, a `Strings` table, and a match
+//! arm in `Lang::strings` and `Lang::from_tag`.
+
+use crate::metrics::CoreKind;
+use crate::timefmt::LocalTime;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Lang {
+    En,
+    ZhHans,
+}
+
+impl Lang {
+    pub const ALL: [Lang; 2] = [Lang::En, Lang::ZhHans];
+
+    pub fn strings(self) -> &'static Strings {
+        match self {
+            Lang::En => &EN,
+            Lang::ZhHans => &ZH_HANS,
+        }
+    }
+
+    /// A BCP 47 tag such as "zh-Hans-CN" or "en-US". None for languages we do not have.
+    pub fn from_tag(tag: &str) -> Option<Lang> {
+        let t = tag.to_ascii_lowercase().replace('_', "-");
+        if t.starts_with("zh") {
+            // Traditional Chinese is not translated yet; it falls through to the next preference.
+            let traditional = t.contains("hant") || t.ends_with("-tw") || t.ends_with("-hk") || t.ends_with("-mo");
+            return (!traditional).then_some(Lang::ZhHans);
+        }
+        t.starts_with("en").then_some(Lang::En)
+    }
+
+    /// The first supported language in the user's preference order, else English.
+    pub fn from_preferences<S: AsRef<str>>(preferred: &[S]) -> Lang {
+        preferred.iter().find_map(|t| Lang::from_tag(t.as_ref())).unwrap_or(Lang::En)
+    }
+
+    /// The language's own name, as shown in the language menu.
+    pub fn native_name(self) -> &'static str {
+        match self {
+            Lang::En => "English",
+            Lang::ZhHans => "简体中文",
+        }
+    }
+}
+
+pub struct Strings {
+    // Panel: this machine
+    pub cpu: &'static str,
+    pub gpu: &'static str,
+    pub memory: &'static str,
+    pub vram: &'static str,
+    pub load: fn(f64) -> String,
+    pub last_two_minutes: &'static str,
+    pub cores: fn(u32) -> String,
+    pub core_kind: fn(CoreKind) -> (&'static str, &'static str),
+    pub gpu_memory_in_use: &'static str,
+    pub total_memory: fn(u64) -> String,
+    pub mem_app: &'static str,
+    pub mem_wired: &'static str,
+    pub mem_compressed: &'static str,
+    pub swap: &'static str,
+    pub pressure_high: &'static str,
+    pub pressure_critical: &'static str,
+    pub memory_pressure_high: &'static str,
+    pub memory_pressure_critical: &'static str,
+    pub temperature: &'static str,
+    pub power: &'static str,
+    pub fan: &'static str,
+    pub rpm: &'static str,
+    pub download: &'static str,
+    pub upload: &'static str,
+    pub disk: &'static str,
+    pub disk_free: fn(u64) -> String,
+    pub disk_read: &'static str,
+    pub disk_write: &'static str,
+    pub date: fn(&LocalTime) -> String,
+    pub weekday: fn(&LocalTime) -> &'static str,
+    pub date_and_weekday: fn(&LocalTime) -> String,
+    pub uptime: fn(f64) -> String,
+
+    // Panel: the fleet
+    pub online: fn(usize, usize) -> String,
+    pub total_gpu_power: &'static str,
+    pub prefill: &'static str,
+    pub decode: &'static str,
+    pub idle: &'static str,
+    pub requests: fn(u32, u32) -> String,
+    pub local_model: &'static str,
+    pub more_models: fn(&str, usize) -> String,
+    pub head_node: &'static str,
+    pub critical: &'static str,
+    pub warning: &'static str,
+    pub offline: &'static str,
+
+    // Calibration picture
+    pub calibration_up: &'static str,
+    pub calibration_hint: &'static str,
+
+    // Menu
+    pub panel_connected: &'static str,
+    pub panel_searching: &'static str,
+    pub panel_problem: fn(&str) -> String,
+    pub fleet_connecting: &'static str,
+    pub fleet_off: &'static str,
+    pub fleet_not_running: &'static str,
+    pub fleet_online: fn(usize, usize) -> String,
+    pub show_calibration: &'static str,
+    pub rotate: &'static str,
+    pub appearance: &'static str,
+    pub language: &'static str,
+    pub match_system: &'static str,
+    pub light: &'static str,
+    pub dark: &'static str,
+    pub edit_settings: &'static str,
+    pub start_at_login: &'static str,
+    pub quit: &'static str,
+
+    // Panel errors
+    pub err_busy: &'static str,
+    pub err_no_endpoints: &'static str,
+    pub err_bad_reply: &'static str,
+    pub err_no_reply: &'static str,
+    pub err_too_large: &'static str,
+    pub err_usb: fn(&str) -> String,
+
+    /// Comment at the top of the settings file.
+    pub settings_header: &'static str,
+}
+
+const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const WEEKDAYS_EN: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const WEEKDAYS_ZH: [&str; 7] = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
+
+fn plural(n: u64, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// (days, hours, minutes) of a duration in seconds.
+fn split(seconds: f64) -> (u64, u64, u64) {
+    let m = (seconds.max(0.0) as u64) / 60;
+    (m / 1440, m / 60 % 24, m % 60)
+}
+
+pub static EN: Strings = Strings {
+    cpu: "CPU",
+    gpu: "GPU",
+    memory: "Memory",
+    vram: "VRAM",
+    load: |v| format!("Load {v:.2}"),
+    last_two_minutes: "Last 2 min",
+    cores: |n| format!("{n} cores"),
+    core_kind: |k| match k {
+        CoreKind::Super => ("Super", "Super"),
+        CoreKind::Performance => ("Performance", "Perf"),
+        CoreKind::Efficiency => ("Efficiency", "Eff"),
+        CoreKind::All => ("Cores", "Cores"),
+    },
+    gpu_memory_in_use: "Memory in use",
+    total_memory: |gb| format!("of {gb} GB"),
+    mem_app: "App",
+    mem_wired: "Wired",
+    mem_compressed: "Compressed",
+    swap: "Swap",
+    pressure_high: "High pressure",
+    pressure_critical: "Critical",
+    memory_pressure_high: "Memory pressure high",
+    memory_pressure_critical: "Memory critical",
+    temperature: "Temp",
+    power: "Power",
+    fan: "Fan",
+    rpm: "rpm",
+    download: "Down",
+    upload: "Up",
+    disk: "Disk",
+    disk_free: |gb| format!("{gb} GB free"),
+    disk_read: "Read",
+    disk_write: "Write",
+    date: |t| format!("{} {}", MONTHS[(t.month as usize + 11) % 12], t.day),
+    weekday: |t| WEEKDAYS_EN[t.weekday as usize % 7],
+    date_and_weekday: |t| format!("{}, {} {}", WEEKDAYS_EN[t.weekday as usize % 7], MONTHS[(t.month as usize + 11) % 12], t.day),
+    uptime: |s| match split(s) {
+        (0, 0, m) => format!("Up {m} min"),
+        (0, h, m) => format!("Up {}, {m} min", plural(h, "hour", "hours")),
+        (d, h, _) => format!("Up {}, {}", plural(d, "day", "days"), plural(h, "hour", "hours")),
+    },
+
+    online: |on, all| format!("{on}/{all} online"),
+    total_gpu_power: "Total GPU power",
+    prefill: "Prefill",
+    decode: "Decode",
+    idle: "Idle",
+    requests: |running, waiting| {
+        let r = plural(running as u64, "request", "requests");
+        if waiting > 0 { format!("{r} · {waiting} queued") } else { r }
+    },
+    local_model: "Local model",
+    more_models: |first, n| format!("{first} + {} more", n - 1),
+    head_node: "Head",
+    critical: "▲ Crit",
+    warning: "▲ Warn",
+    offline: "Offline",
+
+    calibration_up: "↑ Top",
+    calibration_hint: "Each edge should show 3 lines: red, yellow, green",
+
+    panel_connected: "Panel: connected",
+    panel_searching: "Panel: not found, check the USB cable",
+    panel_problem: |e| format!("Panel: {e}"),
+    fleet_connecting: "sparkDash: connecting…",
+    fleet_off: "sparkDash: off (showing this Mac only)",
+    fleet_not_running: "sparkDash: not running (showing this Mac only)",
+    fleet_online: |on, all| format!("sparkDash: {on}/{all} online"),
+    show_calibration: "Show Calibration Picture (15 s)",
+    rotate: "Rotate Picture 180°",
+    appearance: "Appearance",
+    language: "Language",
+    match_system: "Match System",
+    light: "Light",
+    dark: "Dark",
+    edit_settings: "Edit Settings…",
+    start_at_login: "Start at Login",
+    quit: "Quit FleetStrip",
+
+    err_busy: "in use by another app (quit other panel software first)",
+    err_no_endpoints: "unsupported USB interface",
+    err_bad_reply: "unexpected reply",
+    err_no_reply: "no reply",
+    err_too_large: "picture too large",
+    err_usb: |e| format!("USB error: {e}"),
+
+    settings_header: "\
+# FleetStrip settings. Changes apply a few seconds after saving.
+#
+# language    auto (match the system), en, zh-Hans
+# appearance  auto (match the system), light, dark
+#
+# [sparkdash]
+# enabled     read the machines listed in sparkDash
+# address     sparkDash address, default http://127.0.0.1:5555
+#
+# [display]
+# rotate_180     true for a panel mounted upside down
+# output_height  height of the picture sent to the panel: 400 for the 11.3\" panel (400 to 480)
+
+",
+};
+
+pub static ZH_HANS: Strings = Strings {
+    cpu: "CPU",
+    gpu: "GPU",
+    memory: "内存",
+    vram: "显存",
+    load: |v| format!("负载 {v:.2}"),
+    last_two_minutes: "近 2 分钟",
+    cores: |n| format!("{n} 核"),
+    core_kind: |k| match k {
+        CoreKind::Super => ("超级核", "超级"),
+        CoreKind::Performance => ("性能核", "性能"),
+        CoreKind::Efficiency => ("能效核", "能效"),
+        CoreKind::All => ("核心", "核心"),
+    },
+    gpu_memory_in_use: "占用内存",
+    total_memory: |gb| format!("共 {gb} GB"),
+    mem_app: "应用",
+    mem_wired: "联动",
+    mem_compressed: "已压缩",
+    swap: "交换区",
+    pressure_high: "压力偏高",
+    pressure_critical: "内存紧张",
+    memory_pressure_high: "内存压力偏高",
+    memory_pressure_critical: "内存紧张",
+    temperature: "温度",
+    power: "功耗",
+    fan: "风扇",
+    rpm: "转",
+    download: "下载",
+    upload: "上传",
+    disk: "磁盘",
+    disk_free: |gb| format!("剩余 {gb} GB"),
+    disk_read: "读",
+    disk_write: "写",
+    date: |t| format!("{}月{}日", t.month, t.day),
+    weekday: |t| WEEKDAYS_ZH[t.weekday as usize % 7],
+    date_and_weekday: |t| format!("{}月{}日  {}", t.month, t.day, WEEKDAYS_ZH[t.weekday as usize % 7]),
+    uptime: |s| match split(s) {
+        (0, 0, m) => format!("已运行 {m} 分钟"),
+        (0, h, m) => format!("已运行 {h} 小时 {m} 分"),
+        (d, h, _) => format!("已运行 {d} 天 {h} 小时"),
+    },
+
+    online: |on, all| format!("{on}/{all} 在线"),
+    total_gpu_power: "GPU 总功耗",
+    prefill: "读入",
+    decode: "生成",
+    idle: "空闲",
+    requests: |running, waiting| {
+        if waiting > 0 { format!("{running} 个请求 · {waiting} 排队") } else { format!("{running} 个请求") }
+    },
+    local_model: "本地模型",
+    more_models: |first, n| format!("{first} 等 {n} 个模型"),
+    head_node: "主节点",
+    critical: "▲ 严重",
+    warning: "▲ 注意",
+    offline: "离线",
+
+    calibration_up: "↑ 上",
+    calibration_hint: "四边应各看到 3 条线：红、黄、绿",
+
+    panel_connected: "屏幕：已连接",
+    panel_searching: "屏幕：未找到，请检查 USB 线",
+    panel_problem: |e| format!("屏幕：{e}"),
+    fleet_connecting: "sparkDash：正在连接…",
+    fleet_off: "sparkDash：已关闭（全屏显示本机）",
+    fleet_not_running: "sparkDash：未启动（全屏显示本机）",
+    fleet_online: |on, all| format!("sparkDash：{on}/{all} 台在线"),
+    show_calibration: "显示校准画面（15 秒）",
+    rotate: "画面旋转 180°",
+    appearance: "外观",
+    language: "语言",
+    match_system: "跟随系统",
+    light: "浅色",
+    dark: "深色",
+    edit_settings: "编辑设置…",
+    start_at_login: "登录时自动启动",
+    quit: "退出 FleetStrip",
+
+    err_busy: "被其他程序占用（请先退出其他屏幕软件）",
+    err_no_endpoints: "USB 接口不完整",
+    err_bad_reply: "应答异常",
+    err_no_reply: "没有应答",
+    err_too_large: "画面太大",
+    err_usb: |e| format!("USB 传输失败：{e}"),
+
+    settings_header: "\
+# FleetStrip 设置。保存后几秒内自动生效。
+#
+# language    auto（跟随系统）、en、zh-Hans
+# appearance  auto（跟随系统）、light、dark
+#
+# [sparkdash]
+# enabled     是否读取 sparkDash 里的机器
+# address     sparkDash 的地址，默认 http://127.0.0.1:5555
+#
+# [display]
+# rotate_180     屏幕倒装时设为 true
+# output_height  发给屏幕的画面高度，11.3 寸屏是 400（可选 400～480）
+
+",
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preferences_pick_the_first_supported_language() {
+        assert_eq!(Lang::from_preferences(&["fr-FR", "zh-Hans-CN", "en"]), Lang::ZhHans);
+        assert_eq!(Lang::from_preferences(&["en-US", "zh-Hans"]), Lang::En);
+        assert_eq!(Lang::from_preferences(&["zh-Hant-TW", "ja"]), Lang::En);
+        assert_eq!(Lang::from_preferences(&["zh_CN.UTF-8"]), Lang::ZhHans);
+    }
+
+    #[test]
+    fn uptime_reads_naturally() {
+        assert_eq!((EN.uptime)(59.0), "Up 0 min");
+        assert_eq!((EN.uptime)(3_600.0 + 120.0), "Up 1 hour, 2 min");
+        assert_eq!((EN.uptime)(86_400.0 + 3_600.0 * 3.0), "Up 1 day, 3 hours");
+        assert_eq!((ZH_HANS.uptime)(3_600.0 * 5.0 + 120.0), "已运行 5 小时 2 分");
+        assert_eq!((ZH_HANS.uptime)(86_400.0 * 2.0 + 3_600.0 * 3.0), "已运行 2 天 3 小时");
+    }
+
+    #[test]
+    fn dates() {
+        let t = LocalTime { unix: 0, hour: 9, minute: 5, month: 12, day: 17, weekday: 4 };
+        assert_eq!((EN.date_and_weekday)(&t), "Thursday, Dec 17");
+        assert_eq!((ZH_HANS.date)(&t), "12月17日");
+        assert_eq!((ZH_HANS.weekday)(&t), "星期四");
+        assert_eq!(t.clock(), "09:05");
+    }
+
+    #[test]
+    fn counts() {
+        assert_eq!((EN.requests)(1, 0), "1 request");
+        assert_eq!((EN.requests)(3, 2), "3 requests · 2 queued");
+        assert_eq!((EN.more_models)("Qwen", 3), "Qwen + 2 more");
+        assert_eq!((ZH_HANS.more_models)("Qwen", 3), "Qwen 等 3 个模型");
+    }
+}
