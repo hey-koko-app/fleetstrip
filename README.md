@@ -92,6 +92,11 @@ machines or sparkDash are connected, and offers:
 
 - **Show Calibration Picture**: three coloured lines on every edge and an arrow
   pointing up, to check the picture fits and is the right way round.
+- **Panel Orientation**: horizontal (the default), or vertical for a panel
+  standing on its end. Standing, the picture is 400 × 1920: this Mac on top,
+  then the fleet's line and one card per machine, one under the other. It
+  expects the panel turned a quarter clockwise from lying; turned the other
+  way, also choose Rotate Picture 180°.
 - **Rotate Picture 180°**: for a panel mounted upside down.
 - **Floating Window**: off, the strip (the panel's picture) or a square (this
   Mac only), at 75%, 50% or 25% of 1920 × 400 or 400 × 400 points. Drag it
@@ -115,6 +120,7 @@ enabled = true
 address = "http://127.0.0.1:5555"
 
 [display]
+orientation = "horizontal"   # horizontal, vertical
 rotate_180 = false
 output_height = 400
 
@@ -150,6 +156,7 @@ ssh's error.
 cargo test
 cargo run --release -- snapshot out.png live      # draw one picture, no panel needed
 cargo run --release -- snapshot out.png busy --lang en --appearance light
+cargo run --release -- snapshot out.png demo --vertical   # as drawn for a panel on its end
 ```
 
 The pictures in this README come from the `demo` mode, which uses fixed sample
@@ -162,9 +169,10 @@ cargo run --release --example device-frame -- docs/images/fleet-dark.png docs/im
 cargo run --release --example device-frame -- docs/images/fleet-light.png docs/images/fleet-light.png
 ```
 
-Snapshot modes: `local`, `live`, `demo`, `busy`, `many`, `few`, `calibration`,
-and `square` and `demo-square` for the floating window's square. `--scale 1.5`
-draws at that many pixels per unit, as the floating window does.
+Snapshot modes: `local`, `live`, `demo`, `demo-local`, `busy`, `many`, `few`,
+`calibration`, and `square` and `demo-square` for the floating window's square.
+`--scale 1.5` draws at that many pixels per unit, as the floating window does.
+`--vertical` draws the panel's picture standing, as for a panel on its end.
 
 Environment variables for checking a running build:
 

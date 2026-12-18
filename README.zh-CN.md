@@ -74,6 +74,9 @@ FleetStrip 只在菜单栏显示一个图标，菜单里有：
 
 - 屏幕和各台机器（或 sparkDash）的连接状态
 - **显示校准画面（15 秒）**：四边各三条彩线和向上的箭头，用来检查画面是否完整、方向是否正确
+- **屏幕方向**：横向（默认），或竖向（屏幕竖着放）。竖向时画面为 400 × 1920：
+  本机在上，下面是机群汇总和每台机器的卡片，从上往下排。默认屏幕是从横放顺时针转了
+  90 度；如果是逆时针转的，再勾上「画面旋转 180°」
 - **画面旋转 180°**：屏幕倒装时使用
 - **悬浮窗**：关闭、横条（与 USB 屏幕相同）或方块（仅本机），大小为 1920 × 400 或
   400 × 400 点的 75%、50%、25%。用鼠标拖到任意位置，靠近屏幕边缘时会吸附上去；
@@ -87,6 +90,9 @@ FleetStrip 只在菜单栏显示一个图标，菜单里有：
 （旧版本放在 `~/Library/Application Support/FleetStrip` 里的设置会自动复制过来一次。）
 
 ```toml
+[display]
+orientation = "horizontal"   # horizontal（横向）、vertical（竖向）
+
 [window]
 show = "off"           # off（关闭）、strip（横条）、square（方块）
 size = 50              # 75、50、25
@@ -118,6 +124,7 @@ Windows 需要装好 OpenSSH 服务器。`fleetstrip snapshot out.png live` 会�
 cargo test
 cargo run --release -- snapshot out.png live    # 不连屏幕，把画面存成图片
 cargo run --release -- snapshot out.png square --scale 1.5   # 悬浮窗的方块画面
+cargo run --release -- snapshot out.png demo --vertical      # 屏幕竖放时的画面
 ```
 
 ## 许可证
