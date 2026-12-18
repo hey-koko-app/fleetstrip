@@ -46,6 +46,9 @@ pub struct Theme {
     pub card_top: Rgba,
     pub card_bottom: Rgba,
     pub border: Rgba,
+    /// The floating window's edge, a little stronger than a card's border so the
+    /// window stands apart from whatever is behind it.
+    pub outline: Rgba,
     pub grid: Rgba,
     /// Primary, secondary and tertiary text.
     pub ink: Rgba,
@@ -74,6 +77,7 @@ pub static DARK: Theme = Theme {
     card_top: Rgba::hex(0x171C25),
     card_bottom: Rgba::hex(0x10141B),
     border: Rgba::hex(0xFFFFFF).alpha(0.07),
+    outline: Rgba::hex(0xFFFFFF).alpha(0.18),
     grid: Rgba::hex(0xFFFFFF).alpha(0.05),
     ink: Rgba::hex(0xF3F6FA),
     ink2: Rgba::hex(0xA3AEBD),
@@ -99,6 +103,7 @@ pub static LIGHT: Theme = Theme {
     card_top: Rgba::hex(0xFFFFFF),
     card_bottom: Rgba::hex(0xF4F6F9),
     border: Rgba::hex(0x0B0B0B).alpha(0.10),
+    outline: Rgba::hex(0x0B0B0B).alpha(0.16),
     grid: Rgba::hex(0x0B0B0B).alpha(0.06),
     ink: Rgba::hex(0x191919),
     ink2: Rgba::hex(0x666666),

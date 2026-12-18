@@ -287,7 +287,7 @@ pub fn run() -> ! {
                     shown_ok = Some(ok);
                 }
             }
-            Event::UserEvent(UserEvent::Frame(f)) => window.show_picture(f.rgba, f.width, f.height),
+            Event::UserEvent(UserEvent::Frame(f)) => window.show_picture(f.rgba, f.width, f.height, f.outline),
             Event::UserEvent(UserEvent::Window(e)) => {
                 let Some(eng) = &engine else { return };
                 match e {

@@ -5,6 +5,7 @@
 
 use crate::config::{WindowKind, WindowSettings};
 use crate::floating::{self, Event, Frame};
+use crate::theme::Rgba;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
@@ -14,7 +15,8 @@ use objc2_app_kit::{
 };
 use objc2_core_foundation::{CFRetained, CFType};
 use objc2_core_graphics::{
-    CGBitmapInfo, CGColorRenderingIntent, CGColorSpace, CGDataProvider, CGImage, CGImageAlphaInfo, kCGColorSpaceSRGB,
+    CGBitmapInfo, CGColor, CGColorRenderingIntent, CGColorSpace, CGDataProvider, CGImage, CGImageAlphaInfo,
+    kCGColorSpaceSRGB,
 };
 use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize};
 use objc2_quartz_core::{CALayer, CATransaction, kCACornerCurveContinuous, kCAGravityResize};
@@ -197,6 +199,9 @@ fn image(space: &CGColorSpace, rgba: Vec<u8>, width: u32, height: u32) -> Option
     }
 }
 
+/// Width of the window's border, in points at every size.
+const OUTLINE: f64 = 1.0;
+
 /// Runs `f` without Core Animation's implicit animations.
 fn at_once(f: impl FnOnce()) {
     CATransaction::begin();
@@ -208,12 +213,14 @@ fn at_once(f: impl FnOnce()) {
 struct Panel {
     window: Retained<NSPanel>,
     view: Retained<FloatView>,
-    /// The picture, clipped to the round corners.
+    /// The picture, clipped to the round corners, with the border.
     layer: Retained<CALayer>,
     /// Kind and size it shows; `WindowKind::Off` while hidden.
     shown: (WindowKind, u32),
     /// The shadow follows the corners once the first picture is in.
     shadow_stale: bool,
+    /// The border's colour, which follows the pictures' theme.
+    outline: Option<Rgba>,
 }
 
 pub struct FloatingWindow {
@@ -281,7 +288,7 @@ impl FloatingWindow {
         view.setLayer(Some(&root));
         view.setWantsLayer(true);
         window.setContentView(Some(&view));
-        Panel { window, view, layer, shown: (WindowKind::Off, 0), shadow_stale: true }
+        Panel { window, view, layer, shown: (WindowKind::Off, 0), shadow_stale: true, outline: None }
     }
 
     /// Shows, hides, resizes or places the window as the settings say. Where it
@@ -332,7 +339,7 @@ impl FloatingWindow {
         }
     }
 
-    pub fn show_picture(&mut self, rgba: Vec<u8>, width: u32, height: u32) {
+    pub fn show_picture(&mut self, rgba: Vec<u8>, width: u32, height: u32, outline: Rgba) {
         let (Some(panel), Some(space)) = (&mut self.panel, &self.space) else { return };
         // A picture still on its way when the window was hidden.
         if panel.shown.0 == WindowKind::Off {
@@ -340,8 +347,20 @@ impl FloatingWindow {
         }
         let Some(picture) = image(space, rgba, width, height) else { return };
         let object: &AnyObject = AsRef::<CFType>::as_ref(&*picture).as_ref();
-        // SAFETY: a CGImage is what a layer's contents take.
-        at_once(|| unsafe { panel.layer.setContents(Some(object)) });
+        let border = (panel.outline != Some(outline)).then(|| {
+            CGColor::new_srgb(outline.r as f64, outline.g as f64, outline.b as f64, outline.a as f64)
+        });
+        at_once(|| {
+            // SAFETY: a CGImage is what a layer's contents take.
+            unsafe { panel.layer.setContents(Some(object)) };
+            // A border over the picture's edge, round the same corners. It comes
+            // with the first picture, so an empty window never shows one.
+            if let Some(color) = &border {
+                panel.layer.setBorderColor(Some(color));
+                panel.layer.setBorderWidth(OUTLINE);
+            }
+        });
+        panel.outline = Some(outline);
         if panel.shadow_stale {
             panel.window.invalidateShadow();
             panel.shadow_stale = false;

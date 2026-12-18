@@ -60,7 +60,7 @@ impl FloatingWindow {
 
     pub fn apply(&mut self, _settings: &WindowSettings) {}
 
-    pub fn show_picture(&mut self, _rgba: Vec<u8>, _width: u32, _height: u32) {}
+    pub fn show_picture(&mut self, _rgba: Vec<u8>, _width: u32, _height: u32, _outline: crate::theme::Rgba) {}
 
     pub fn view(&self) -> Option<*const std::ffi::c_void> {
         None

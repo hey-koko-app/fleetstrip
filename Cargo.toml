@@ -31,8 +31,8 @@ core-foundation-sys = "0.8"
 objc2 = "0.6"
 objc2-foundation = "0.3"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "objc2-quartz-core", "NSResponder", "NSView", "NSWindow", "NSPanel", "NSEvent", "NSScreen", "NSColor", "NSColorSpace", "NSGraphics"] }
-objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "CALayer", "CATransaction"] }
-objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "objc2", "CGImage", "CGColorSpace", "CGDataProvider"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "objc2-core-graphics", "CALayer", "CATransaction"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "objc2", "CGImage", "CGColor", "CGColorSpace", "CGDataProvider"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "objc2", "CFCGTypes"] }
 
 [profile.release]

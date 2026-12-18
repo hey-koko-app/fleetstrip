@@ -12,7 +12,7 @@ use crate::panel::trofeo::TrofeoPanel;
 use crate::platform;
 use crate::render::Canvas;
 use crate::screens;
-use crate::theme::{Mode, Theme};
+use crate::theme::{Mode, Rgba, Theme};
 use crate::timefmt::LocalTime;
 use std::collections::HashMap;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
@@ -42,11 +42,13 @@ pub struct Status {
     pub window: WindowSettings,
 }
 
-/// A picture for the floating window: premultiplied RGBA, opaque.
+/// A picture for the floating window: premultiplied RGBA, opaque, with the
+/// colour of the window's border in the same theme.
 pub struct Frame {
     pub rgba: Vec<u8>,
     pub width: u32,
     pub height: u32,
+    pub outline: Rgba,
 }
 
 enum Command {
@@ -426,7 +428,8 @@ impl Worker {
             }
         }
         let p = &canvas.pixmap;
-        (self.on_frame)(Frame { rgba: p.data().to_vec(), width: p.width(), height: p.height() });
+        let outline = canvas.theme().outline;
+        (self.on_frame)(Frame { rgba: p.data().to_vec(), width: p.width(), height: p.height(), outline });
         shared
     }
 
