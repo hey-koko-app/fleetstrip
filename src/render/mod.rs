@@ -322,6 +322,13 @@ impl Canvas {
         total
     }
 
+    /// The width `value` would take.
+    pub fn value_width(&mut self, number: &str, unit: &str, size: f32, unit_size: f32) -> f32 {
+        let gap = if unit.is_empty() { 0.0 } else { size * 0.08 };
+        let uw = if unit.is_empty() { 0.0 } else { self.fonts.width(unit, unit_size, Weight::Semibold) };
+        self.fonts.width(number, size, Weight::Semibold) + gap + uw
+    }
+
     /// Like `value`, at the first of `sizes` (number size, unit size) whose width fits in `max`.
     #[allow(clippy::too_many_arguments)]
     pub fn value_fit(&mut self, number: &str, unit: &str, x: f32, y: f32, sizes: &[(f32, f32)], max: f32, color: Rgba, align: Align) -> f32 {
@@ -501,6 +508,102 @@ impl Canvas {
                 fill(&mut self.pixmap, Rect::new(x, r.y, w - 2.0, r.h), c);
             }
             x += w;
+        }
+    }
+
+    /// A pill shading from `left` to `right`.
+    pub fn gradient_pill(&mut self, r: Rect, left: Rgba, right: Rgba) {
+        let shader = LinearGradient::new(
+            Point::from_xy(r.x, 0.0),
+            Point::from_xy(r.max_x().max(r.x + 0.01), 0.0),
+            vec![GradientStop::new(0.0, left.color()), GradientStop::new(1.0, right.color())],
+            SpreadMode::Pad,
+            Transform::identity(),
+        );
+        if let (Some(path), Some(shader)) = (rounded(r, r.h / 2.0), shader) {
+            self.pixmap.fill_path(&path, &shaded(shader), FillRule::Winding, self.transform(), None);
+        }
+    }
+
+    /// A rounded rectangle's outline, drawn inside it.
+    pub fn outline(&mut self, r: Rect, radius: f32, c: Rgba, width: f32) {
+        if let Some(path) = rounded(r.inset(width / 2.0, width / 2.0), (radius - width / 2.0).max(0.0)) {
+            let stroke = Stroke { width, ..Default::default() };
+            self.pixmap.stroke_path(&path, &paint(c), &stroke, self.transform(), None);
+        }
+    }
+
+    /// A straight line with round ends.
+    pub fn line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, width: f32, c: Rgba) {
+        let mut pb = PathBuilder::new();
+        pb.move_to(x0, y0);
+        pb.line_to(x1, y1);
+        if let Some(path) = pb.finish() {
+            self.stroke(&path, c, width, LineCap::Round);
+        }
+    }
+
+    /// A filled shape through `points`.
+    pub fn polygon(&mut self, points: &[(f32, f32)], c: Rgba) {
+        let Some((&(x0, y0), rest)) = points.split_first() else { return };
+        let mut pb = PathBuilder::new();
+        pb.move_to(x0, y0);
+        for &(x, y) in rest {
+            pb.line_to(x, y);
+        }
+        pb.close();
+        if let Some(path) = pb.finish() {
+            self.pixmap.fill_path(&path, &paint(c), FillRule::Winding, self.transform(), None);
+        }
+    }
+
+    /// A day of prices: `points` are (0 to 1 across the day, price). A dashed
+    /// line marks `base`, the price the day is measured from.
+    pub fn price_line(&mut self, r: Rect, points: &[(f32, f64)], base: f64, c: Rgba) {
+        let lo = points.iter().map(|p| p.1).fold(base, f64::min);
+        let hi = points.iter().map(|p| p.1).fold(base, f64::max);
+        let span = (hi - lo).max(hi.abs() * 1e-4).max(1e-9);
+        let y = |v: f64| r.max_y() - r.h * ((v - lo) / span) as f32;
+        let by = y(base);
+        let mut x = r.x;
+        while x < r.max_x() {
+            self.fill_rect(Rect::new(x, by - 0.75, 3.0f32.min(r.max_x() - x), 1.5), self.theme.ink3.alpha(0.7));
+            x += 7.0;
+        }
+        if points.len() < 2 {
+            return;
+        }
+        let pts: Vec<(f32, f32)> = points.iter().map(|&(f, v)| (r.x + r.w * f, y(v))).collect();
+        let mut fill = PathBuilder::new();
+        fill.move_to(pts[0].0, by);
+        for &(x, y) in &pts {
+            fill.line_to(x, y);
+        }
+        fill.line_to(pts[pts.len() - 1].0, by);
+        fill.close();
+        let (top, bottom) = (r.y.min(by - 0.01), r.max_y().max(by + 0.01));
+        let above = by > r.y + 1.0;
+        let shader = LinearGradient::new(
+            Point::from_xy(0.0, top),
+            Point::from_xy(0.0, bottom),
+            vec![
+                GradientStop::new(0.0, c.alpha(if above { 0.32 } else { 0.0 }).color()),
+                GradientStop::new(((by - top) / (bottom - top)).clamp(0.0, 1.0), c.alpha(0.0).color()),
+                GradientStop::new(1.0, c.alpha(if by < r.max_y() - 1.0 { 0.32 } else { 0.0 }).color()),
+            ],
+            SpreadMode::Pad,
+            Transform::identity(),
+        );
+        if let (Some(path), Some(shader)) = (fill.finish(), shader) {
+            self.pixmap.fill_path(&path, &shaded(shader), FillRule::Winding, self.transform(), None);
+        }
+        let mut stroke = PathBuilder::new();
+        stroke.move_to(pts[0].0, pts[0].1);
+        for &(x, y) in &pts[1..] {
+            stroke.line_to(x, y);
+        }
+        if let Some(path) = stroke.finish() {
+            self.stroke(&path, c, 2.0, LineCap::Round);
         }
     }
 
