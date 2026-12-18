@@ -168,7 +168,9 @@ pub fn parse(o: &Value) -> Unit {
     }
     u.gpu = num(g, "usage");
     u.gpu_temp = num(g, "temperature").filter(|t| *t > 0.0);
-    u.gpu_power = num(g.and_then(|g| g.get("power")), "draw");
+    let power = g.and_then(|g| g.get("power"));
+    u.gpu_power = num(power, "draw");
+    u.system_power = num(power, "systemDraw").filter(|w| *w > 0.0);
     u.cpu = num(m.and_then(|m| m.get("cpu")), "usage");
     // A Spark shares one memory between CPU and GPU; a PC's card has its own.
     let mem = if is_spark && unified.is_some() { unified } else { g.and_then(|g| g.get("vram")) };
@@ -205,7 +207,7 @@ mod tests {
             "id": "spark0", "name": "DGX-Spark0", "kind": "spark", "role": "head", "online": true,
             "health": [{"severity": "warn", "title": "hot"}],
             "metrics": {
-                "gpu": {"usage": 97.0, "temperature": 71, "power": {"draw": 115.5}, "vram": null},
+                "gpu": {"usage": 97.0, "temperature": 71, "power": {"draw": 115.5, "systemDraw": 141}, "vram": null},
                 "cpu": {"usage": 12.5},
                 "unifiedMemory": {"used": 100_000, "total": 124_608},
                 "llm": [{"available": true, "modelId": "org/DeepSeek-V4.1-Flash", "generationTps": 40.2,
@@ -216,6 +218,8 @@ mod tests {
         assert!(u.online && u.unified_memory && u.is_head());
         assert_eq!(u.gpu, Some(97.0));
         assert_eq!(u.gpu_power, Some(115.5));
+        assert_eq!(u.system_power, Some(141.0));
+        assert_eq!(u.power(), Some(141.0));
         assert_eq!(u.mem_total, Some(124_608.0));
         assert_eq!(u.alert, Alert::Warning);
         assert_eq!(u.llm[0].model, "DeepSeek-V4.1-Flash");
@@ -227,6 +231,8 @@ mod tests {
         let pc = parse(&json!({"id": "pc", "name": "RTX5090", "kind": "host", "online": true,
             "metrics": {"gpu": {"usage": 3, "vram": {"used": 1012, "total": 32607}}}}));
         assert!(!pc.unified_memory);
+        // No system figure: the GPU's power stands in.
+        assert_eq!(pc.system_power, None);
         assert_eq!(pc.mem_used, Some(1012.0));
         let off = parse(&json!({"id": "x", "name": "DGX-Spark3", "kind": "spark", "online": false,
             "metrics": {"gpu": {"usage": 50}}}));

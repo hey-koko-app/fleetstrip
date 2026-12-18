@@ -310,8 +310,8 @@ fn draw_fleet(c: &mut Canvas, t: &Strings, m: &LocalSnapshot, fleet: &Fleet, his
     hx += 24.0;
     hx += c.text(&(t.online)(fleet.online_count(), fleet.units.len()), hx, 58.0, s(24.0).semibold()) + 32.0;
     let mut hr = head.max_x() - 24.0;
-    hr -= c.value(&pct(fleet.gpu_power()), "W", hr, 58.0, 28.0, 19.0, th.ink, Align::Right) + 12.0;
-    hr -= c.text(t.total_gpu_power, hr, 58.0, s(20.0).color(th.ink2).right()) + 36.0;
+    hr -= c.value(&pct(fleet.power()), "W", hr, 58.0, 28.0, 19.0, th.ink, Align::Right) + 12.0;
+    hr -= c.text(t.total_power, hr, 58.0, s(20.0).color(th.ink2).right()) + 36.0;
     let llm: Vec<_> = fleet.llm().collect();
     if !llm.is_empty() {
         let generating: f64 = llm.iter().map(|l| l.generating).sum();
@@ -406,9 +406,9 @@ fn draw_unit(c: &mut Canvas, t: &Strings, u: &Unit, history: Option<&History>, r
     };
     c.text(t.temperature, sx, y + 86.0, s(18.0).color(th.ink2));
     c.value(&reading(temp, 0), if u.gpu_temp.is_some() { "°C" } else { "" }, sx, y + 116.0, 30.0, 18.0, temp_color, Align::Left);
-    c.text(t.power, sx, y + 146.0, s(18.0).color(th.ink2));
-    let power = u.gpu_power.unwrap_or(0.0);
-    c.value(&reading(power, 0), if u.gpu_power.is_some() { "W" } else { "" }, sx, y + 176.0, 30.0, 18.0, th.ink, Align::Left);
+    c.text(if u.system_power.is_some() { t.system_power } else { t.gpu_power }, sx, y + 146.0, s(18.0).color(th.ink2));
+    let power = u.power().unwrap_or(0.0);
+    c.value(&reading(power, 0), if u.power().is_some() { "W" } else { "" }, sx, y + 176.0, 30.0, 18.0, th.ink, Align::Left);
     let chart = Rect::new(sx + 110.0, y + 72.0, right - sx - 110.0, 102.0);
     if let Some(h) = history.filter(|_| chart.w > 110.0) {
         c.area(chart, h, 100.0, th.gpu, 2.5, true);

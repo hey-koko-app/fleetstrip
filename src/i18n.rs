@@ -85,7 +85,10 @@ pub struct Strings {
 
     // Panel: the fleet
     pub online: fn(usize, usize) -> String,
-    pub total_gpu_power: &'static str,
+    pub total_power: &'static str,
+    /// A machine's whole-system power, and its GPU's when that is all there is.
+    pub system_power: &'static str,
+    pub gpu_power: &'static str,
     pub prefill: &'static str,
     pub decode: &'static str,
     pub idle: &'static str,
@@ -190,7 +193,9 @@ pub static EN: Strings = Strings {
     },
 
     online: |on, all| format!("{on}/{all} online"),
-    total_gpu_power: "Total GPU power",
+    total_power: "Total power",
+    system_power: "System",
+    gpu_power: "GPU power",
     prefill: "Prefill",
     decode: "Decode",
     idle: "Idle",
@@ -294,7 +299,9 @@ pub static ZH_HANS: Strings = Strings {
     },
 
     online: |on, all| format!("{on}/{all} 在线"),
-    total_gpu_power: "GPU 总功耗",
+    total_power: "整机总功耗",
+    system_power: "整机功耗",
+    gpu_power: "GPU 功耗",
     prefill: "读入",
     decode: "生成",
     idle: "空闲",

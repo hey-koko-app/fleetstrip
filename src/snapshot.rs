@@ -190,6 +190,7 @@ fn demo_local() -> LocalSnapshot {
 
 /// Four DGX Sparks serving a model and a PC with an RTX 5090, one of them hot.
 fn demo_fleet() -> Vec<Unit> {
+    // System power as sparkDash estimates it on a Spark: GPU + CPU + 20 W.
     let spark = |n: u32, role: &str, gpu: f64, temp: f64, power: f64, cpu: f64, mem: f64| Unit {
         id: format!("spark{n}"),
         name: format!("DGX-Spark{n}"),
@@ -199,6 +200,7 @@ fn demo_fleet() -> Vec<Unit> {
         gpu: Some(gpu),
         gpu_temp: Some(temp),
         gpu_power: Some(power),
+        system_power: Some((power + 6.0 + cpu * 0.3 + 20.0).round()),
         cpu: Some(cpu),
         mem_used: Some(mem),
         mem_total: Some(124_608.0),
@@ -216,6 +218,7 @@ fn demo_fleet() -> Vec<Unit> {
         gpu: Some(64.0),
         gpu_temp: Some(58.0),
         gpu_power: Some(342.0),
+        system_power: Some(436.0),
         cpu: Some(21.0),
         mem_used: Some(19_800.0),
         mem_total: Some(32_607.0),

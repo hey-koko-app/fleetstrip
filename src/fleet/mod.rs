@@ -31,6 +31,9 @@ pub struct Unit {
     pub gpu: Option<f64>,
     pub gpu_temp: Option<f64>,
     pub gpu_power: Option<f64>,
+    /// The whole machine's power in watts, as the source reports it. sparkDash
+    /// estimates it on a Spark as GPU + CPU + 20 W for the network card and the rest.
+    pub system_power: Option<f64>,
     pub cpu: Option<f64>,
     /// MB.
     pub mem_used: Option<f64>,
@@ -50,6 +53,11 @@ impl Unit {
     pub fn is_head(&self) -> bool {
         self.role == "head"
     }
+
+    /// Whole-machine power when known, otherwise the GPU's.
+    pub fn power(&self) -> Option<f64> {
+        self.system_power.or(self.gpu_power)
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -62,8 +70,9 @@ impl Fleet {
         self.units.iter().filter(|u| u.online).count()
     }
 
-    pub fn gpu_power(&self) -> f64 {
-        self.units.iter().filter_map(|u| u.gpu_power).sum()
+    /// Sum of each machine's whole-machine power (its GPU power where that is all we know).
+    pub fn power(&self) -> f64 {
+        self.units.iter().filter_map(Unit::power).sum()
     }
 
     pub fn llm(&self) -> impl Iterator<Item = &Llm> {
