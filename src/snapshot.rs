@@ -1,13 +1,15 @@
 //! Draws one picture to a PNG without touching the panel, to check the layout:
 //!
 //! ```text
-//! fleetstrip snapshot OUT.png [local|live|demo|busy|many|few|calibration]
-//!                             [--lang en|zh-Hans] [--appearance light|dark]
+//! fleetstrip snapshot OUT.png [local|live|demo|busy|many|few|calibration|square|demo-square]
+//!                             [--lang en|zh-Hans] [--appearance light|dark] [--scale N]
 //! ```
 //!
 //! "local" and "live" use real readings (live also reads the fleet). "demo" is
 //! made of fixed sample data only, for the README; the others mix this Mac's
-//! readings with invented machines. Language and appearance default to the
+//! readings with invented machines. "square" and "demo-square" draw the
+//! floating window's square picture. `--scale` draws at that many pixels per
+//! unit, as the floating window does. Language and appearance default to the
 //! settings file.
 
 use crate::config::{Appearance, FleetSource, Language, Store};
@@ -22,9 +24,10 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 pub fn run(args: &[String]) -> Result<(), String> {
-    let usage = "fleetstrip snapshot OUT.png [local|live|demo|busy|many|few|calibration] [--lang en|zh-Hans] [--appearance light|dark]";
+    let usage = "fleetstrip snapshot OUT.png [local|live|demo|busy|many|few|calibration|square|demo-square] [--lang en|zh-Hans] [--appearance light|dark] [--scale N]";
     let settings = Store::open().current;
     let (mut language, mut appearance) = (settings.language, settings.appearance);
+    let mut scale = 1.0f32;
     let mut positional = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -43,6 +46,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     _ => return Err(usage.into()),
                 }
             }
+            "--scale" => {
+                scale = it.next().and_then(|v| v.parse().ok()).filter(|v| (0.1..=4.0).contains(v)).ok_or(usage)?;
+            }
             _ => positional.push(a.as_str()),
         }
     }
@@ -55,7 +61,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut now = LocalTime::now();
     let mut local;
     match mode {
-        "demo" => {
+        "demo" | "demo-square" => {
             local = demo_local();
             let units = demo_fleet();
             for (n, u) in units.iter().enumerate() {
@@ -64,7 +70,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             fleet = Some(Fleet { units });
             now = LocalTime { unix: 0, hour: 14, minute: 32, month: 12, day: 17, weekday: 4 };
         }
-        "local" | "live" | "calibration" => {
+        "local" | "live" | "calibration" | "square" => {
             let machines = ssh::Client::new();
             if mode == "live" && settings.fleet_source() == FleetSource::Machines {
                 machines.set(&settings.machines);
@@ -117,11 +123,18 @@ pub fn run(args: &[String]) -> Result<(), String> {
         _ => return Err(usage.into()),
     }
 
-    let mut canvas = Canvas::new(screens::WIDTH, screens::HEIGHT)?;
+    let square = mode.ends_with("square");
+    let mut canvas = if square {
+        Canvas::scaled(screens::SQUARE, screens::SQUARE, scale)?
+    } else {
+        Canvas::scaled(screens::WIDTH, screens::HEIGHT, scale)?
+    };
     canvas.set_theme(theme);
     let frame = |c: &mut Canvas| {
         if mode == "calibration" {
             screens::calibration(c, strings);
+        } else if square {
+            screens::square(c, strings, &local);
         } else {
             screens::draw(c, strings, &local, fleet.as_ref(), &history, &now);
         }
@@ -135,7 +148,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let cached = t.elapsed();
     canvas.pixmap.save_png(out).map_err(|e| e.to_string())?;
     let t = Instant::now();
-    let (rgba, w, h) = output::orient(&canvas.pixmap, false, screens::HEIGHT);
+    let (rgba, w, h) = output::orient(&canvas.pixmap, false, canvas.pixmap.height());
     let jpeg = output::jpeg(&rgba, w, h).map(|j| j.len()).unwrap_or(0);
     println!(
         "{w}x{h}, JPEG {jpeg} bytes; draw {:.1} ms first, {:.1} ms cached; encode {:.1} ms",

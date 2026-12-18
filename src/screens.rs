@@ -1,6 +1,7 @@
 //! The pictures: this machine alone, this machine next to the fleet, and a
-//! calibration picture. Laid out for a 1920 x 400 panel, in either theme and
-//! any language of `i18n`.
+//! calibration picture, laid out for a 1920 x 400 panel; and this machine in a
+//! 400 x 400 square for the floating window. In either theme and any language
+//! of `i18n`.
 
 use crate::fleet::{Alert, Fleet, Unit};
 use crate::i18n::Strings;
@@ -107,10 +108,11 @@ fn column(c: &mut Canvas, x: &mut f32, w: f32) -> Rect {
     r
 }
 
-fn heading(c: &mut Canvas, r: Rect, dot: Rgba, title: &str) {
-    let l = r.x + 24.0;
-    c.dot(l + 6.0, 46.0, 6.0, dot, false);
-    c.text(title, l + 22.0, 54.0, s(24.0).semibold().color(c.theme().ink2));
+/// A card's title with a dot in the colour of what it shows; `pad` from the card's left edge.
+fn heading(c: &mut Canvas, r: Rect, pad: f32, dot: Rgba, title: &str) {
+    let l = r.x + pad;
+    c.dot(l + 6.0, r.y + 30.0, 6.0, dot, false);
+    c.text(title, l + 22.0, r.y + 38.0, s(24.0).semibold().color(c.theme().ink2));
 }
 
 fn draw_local(c: &mut Canvas, t: &Strings, m: &LocalSnapshot, now: &LocalTime) {
@@ -130,7 +132,7 @@ fn draw_local(c: &mut Canvas, t: &Strings, m: &LocalSnapshot, now: &LocalTime) {
     // CPU
     let r = column(c, &mut x, 470.0);
     let (l, w) = (r.x + 24.0, r.w - 48.0);
-    heading(c, r, th.cpu, t.cpu);
+    heading(c, r, 24.0, th.cpu, t.cpu);
     c.text(&(t.load)(m.load_average), r.max_x() - 24.0, 54.0, s(20.0).color(th.ink3).right());
     c.value(&pct(m.cpu), "%", l, 124.0, 76.0, 38.0, th.ink, Align::Left);
     c.area(Rect::new(l + 180.0, 76.0, w - 180.0, 128.0), &m.cpu_history, 100.0, th.cpu, 2.5, true);
@@ -163,7 +165,7 @@ fn draw_local(c: &mut Canvas, t: &Strings, m: &LocalSnapshot, now: &LocalTime) {
     // GPU
     let r = column(c, &mut x, 300.0);
     let (l, w) = (r.x + 24.0, r.w - 48.0);
-    heading(c, r, th.gpu, t.gpu);
+    heading(c, r, 24.0, th.gpu, t.gpu);
     if m.gpu_cores > 0 {
         c.text(&(t.cores)(m.gpu_cores), r.max_x() - 24.0, 54.0, s(20.0).color(th.ink3).right());
     }
@@ -176,7 +178,7 @@ fn draw_local(c: &mut Canvas, t: &Strings, m: &LocalSnapshot, now: &LocalTime) {
     let r = column(c, &mut x, 330.0);
     let (l, w, right) = (r.x + 24.0, r.w - 48.0, r.max_x() - 24.0);
     let (state_color, state) = memory_state(m, th);
-    heading(c, r, th.memory, t.memory);
+    heading(c, r, 24.0, th.memory, t.memory);
     if let Some(critical) = state {
         let word = if critical { t.pressure_critical } else { t.pressure_high };
         c.text(&format!("▲ {word}"), right, 54.0, s(20.0).semibold().color(state_color).right());
@@ -425,6 +427,74 @@ fn draw_unit(c: &mut Canvas, t: &Strings, u: &Unit, history: Option<&History>, r
         c.text(&format!("{}%", pct(cpu)), right, y + 253.0, s(20.0).semibold().right());
     }
     c.meter(Rect::new(l, y + 262.0, right - l, 8.0), u.cpu, th.cpu);
+}
+
+// MARK: This machine in a square
+
+/// Side of the square picture, in the strip's units: at the same scale both
+/// show text at the same size.
+pub const SQUARE: u32 = 400;
+const TILE: f32 = (SQUARE as f32 - 2.0 * MARGIN - GAP) / 2.0;
+const TILE_PAD: f32 = 20.0;
+
+/// This machine alone, in four tiles: CPU, GPU, memory, and temperature, power and fan.
+pub fn square(c: &mut Canvas, t: &Strings, m: &LocalSnapshot) {
+    let th = c.theme();
+    c.begin("square");
+    let tile = |col: f32, row: f32| Rect::new(MARGIN + col * (TILE + GAP), MARGIN + row * (TILE + GAP), TILE, TILE);
+    let big = [(60.0, 28.0), (52.0, 24.0), (44.0, 20.0)];
+
+    for (r, color, name, v, history) in [
+        (tile(0.0, 0.0), th.cpu, t.cpu, m.cpu, &m.cpu_history),
+        (tile(1.0, 0.0), th.gpu, t.gpu, m.gpu, &m.gpu_history),
+    ] {
+        c.plain_card(r);
+        let (l, w) = (r.x + TILE_PAD, r.w - 2.0 * TILE_PAD);
+        heading(c, r, TILE_PAD, color, name);
+        c.value_fit(&pct(v), "%", l, r.y + 100.0, &big, w, th.ink, Align::Left);
+        c.area(Rect::new(l, r.y + 118.0, w, 40.0), history, 100.0, color, 2.5, true);
+    }
+
+    // Memory: the number turns to the state colour, with a mark, under pressure.
+    let r = tile(0.0, 1.0);
+    c.plain_card(r);
+    let (l, w, right) = (r.x + TILE_PAD, r.w - 2.0 * TILE_PAD, r.max_x() - TILE_PAD);
+    let (state_color, state) = memory_state(m, th);
+    heading(c, r, TILE_PAD, th.memory, t.memory);
+    if state.is_some() {
+        c.text("▲", right, r.y + 38.0, s(22.0).semibold().color(state_color).right());
+    }
+    let ink = if state.is_some() { state_color } else { th.ink };
+    c.value_fit(&pct(m.mem_percent()), "%", l, r.y + 100.0, &big, w, ink, Align::Left);
+    let bar = Rect::new(l, r.y + 116.0, w, 14.0);
+    let parts = [(m.mem_app, th.memory), (m.mem_wired, th.memory_light), (m.mem_compressed, th.memory_dark)];
+    let widths: Vec<(f32, Rgba)> = if m.mem_total > 0.0 {
+        parts.iter().map(|&(bytes, col)| (bar.w * (bytes / m.mem_total) as f32, col)).collect()
+    } else {
+        Vec::new()
+    };
+    c.segmented(bar, 6.0, th.memory.alpha(0.14), &widths);
+    let used = format!("{} / {} GB", gb(m.mem_used()), (m.mem_total / GIB).round() as u64);
+    c.text_max(&used, l, r.y + 158.0, s(20.0).semibold().color(th.ink2), w);
+
+    // Temperature, power, fan
+    let r = tile(1.0, 1.0);
+    c.plain_card(r);
+    let (l, right) = (r.x + TILE_PAD, r.max_x() - TILE_PAD);
+    let rows = [
+        (t.temperature, reading(m.chip_temp, 0), if m.chip_temp > 0.0 { "°C" } else { "" }, temperature_state(m.chip_temp, th)),
+        (t.power, reading(m.power, if m.power < 10.0 { 1 } else { 0 }), if m.power > 0.0 { "W" } else { "" }, None),
+        (t.fan, reading(m.fan, 0), if m.fan > 0.0 { t.rpm } else { "" }, None),
+    ];
+    let sizes = [(34.0, 16.0), (30.0, 15.0), (26.0, 14.0), (22.0, 12.0)];
+    for (i, (name, v, unit, state)) in rows.iter().enumerate() {
+        let y = r.y + 50.0 + i as f32 * 52.0;
+        if i > 0 {
+            c.rule(l, y - 34.0, right - l);
+        }
+        let label = c.text(name, l, y, s(20.0).color(th.ink2));
+        c.value_fit(v, unit, right, y, &sizes, right - l - label - 10.0, state.unwrap_or(th.ink), Align::Right);
+    }
 }
 
 // MARK: Calibration
