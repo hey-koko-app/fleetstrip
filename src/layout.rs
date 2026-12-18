@@ -1,0 +1,546 @@
+//! Layouts: which widgets a picture shows, and where. Every picture is a grid
+//! of nearly square cells, about 81 units a side with 14 between them, inside
+//! a margin of 16: 20 x 4 cells on the strip, 4 x 20 standing, 4 x 4 in the
+//! square. A widget covers a block of cells in one of the sizes it is drawn
+//! for, and widgets never overlap. Each picture has two layouts: one for when
+//! the fleet has machines in it, one for this machine alone.
+
+use crate::render::Rect;
+use serde::{Deserialize, Deserializer, Serialize};
+
+pub const MARGIN: f32 = 16.0;
+pub const GAP: f32 = 14.0;
+
+/// One of the pictures FleetStrip draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Board {
+    /// The panel lying down, 1920 x 400, and the floating window's strip.
+    Strip,
+    /// The panel standing on its end, 400 x 1920.
+    Standing,
+    /// The floating window's square, 400 x 400.
+    Square,
+}
+
+impl Board {
+    pub const ALL: [Board; 3] = [Board::Strip, Board::Standing, Board::Square];
+
+    /// The picture's size in layout units.
+    pub fn size(self) -> (u32, u32) {
+        match self {
+            Board::Strip => (1920, 400),
+            Board::Standing => (400, 1920),
+            Board::Square => (400, 400),
+        }
+    }
+
+    /// Columns and rows of cells.
+    pub fn grid(self) -> (u8, u8) {
+        match self {
+            Board::Strip => (20, 4),
+            Board::Standing => (4, 20),
+            Board::Square => (4, 4),
+        }
+    }
+
+    /// Distance from one cell to the next, across and down.
+    fn pitch(self) -> (f32, f32) {
+        let (w, h) = self.size();
+        let (cols, rows) = self.grid();
+        ((w as f32 - 2.0 * MARGIN + GAP) / cols as f32, (h as f32 - 2.0 * MARGIN + GAP) / rows as f32)
+    }
+
+    /// Where a block of cells is drawn. Edges fall on whole units, so cards
+    /// stay sharp at one pixel per unit.
+    pub fn rect(self, at: [u8; 2], size: [u8; 2]) -> Rect {
+        let (px, py) = self.pitch();
+        let x0 = (MARGIN + at[0] as f32 * px).round();
+        let y0 = (MARGIN + at[1] as f32 * py).round();
+        let x1 = (MARGIN + (at[0] + size[0]) as f32 * px - GAP).round();
+        let y1 = (MARGIN + (at[1] + size[1]) as f32 * py - GAP).round();
+        Rect::new(x0, y0, x1 - x0, y1 - y0)
+    }
+
+    /// The cell under a point in layout units, held inside the grid.
+    pub fn cell_at(self, x: f32, y: f32) -> [u8; 2] {
+        let (px, py) = self.pitch();
+        let (cols, rows) = self.grid();
+        let col = ((x - MARGIN + GAP / 2.0) / px).floor().clamp(0.0, cols as f32 - 1.0);
+        let row = ((y - MARGIN + GAP / 2.0) / py).floor().clamp(0.0, rows as f32 - 1.0);
+        [col as u8, row as u8]
+    }
+
+    /// Whether a block of cells lies inside the grid.
+    pub fn holds(self, at: [u8; 2], size: [u8; 2]) -> bool {
+        let (cols, rows) = self.grid();
+        size[0] > 0 && size[1] > 0 && at[0] as u16 + size[0] as u16 <= cols as u16 && at[1] as u16 + size[1] as u16 <= rows as u16
+    }
+}
+
+/// Which of a picture's two layouts is shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Scene {
+    /// Machines are in the fleet.
+    Fleet,
+    /// No fleet, or no machine in it: this machine alone.
+    Alone,
+}
+
+/// What a widget shows, with its options.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "widget", rename_all = "kebab-case")]
+pub enum Widget {
+    Clock,
+    Cpu,
+    Gpu,
+    Memory,
+    /// Temperature, power and fan.
+    Sensors,
+    Network,
+    Disk,
+    /// The time and this machine's load in one card, to sit next to the fleet.
+    ThisMac,
+    /// How many machines answer, what they draw, what their LLM servers do.
+    Fleet,
+    /// One machine of the fleet, by the name it is shown with.
+    Machine {
+        #[serde(default)]
+        name: String,
+    },
+    /// The machines no `Machine` widget shows; more than fit take turns.
+    Machines,
+    /// Weather where `city` is; left empty, where this Mac's time zone is.
+    Weather {
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        city: String,
+    },
+    /// Quotes for ticker symbols as Yahoo Finance writes them: AAPL, ^GSPC, 600519.SS.
+    Stocks {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        symbols: Vec<String>,
+    },
+}
+
+/// The kinds of widget, without their options: what can be added.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Kind {
+    Clock,
+    Cpu,
+    Gpu,
+    Memory,
+    Sensors,
+    Network,
+    Disk,
+    ThisMac,
+    Fleet,
+    Machine,
+    Machines,
+    Weather,
+    Stocks,
+}
+
+/// The sizes a widget is drawn for, in cells.
+pub enum Sizes {
+    /// Exactly these, smallest first.
+    List(&'static [[u8; 2]]),
+    /// Any size at least this large. The menu offers `presets`.
+    AtLeast { min: [u8; 2], presets: &'static [[u8; 2]] },
+}
+
+impl Sizes {
+    pub fn allows(&self, size: [u8; 2]) -> bool {
+        match self {
+            Sizes::List(list) => list.contains(&size),
+            Sizes::AtLeast { min, .. } => size[0] >= min[0] && size[1] >= min[1],
+        }
+    }
+
+    /// The sizes offered in the menu, smallest first.
+    pub fn offered(&self) -> &'static [[u8; 2]] {
+        match self {
+            Sizes::List(list) => list,
+            Sizes::AtLeast { presets, .. } => presets,
+        }
+    }
+}
+
+/// Symbols a new stocks widget starts with.
+pub const DEFAULT_SYMBOLS: [&str; 4] = ["^GSPC", "^IXIC", "AAPL", "NVDA"];
+
+impl Kind {
+    pub const LOCAL: [Kind; 8] =
+        [Kind::Clock, Kind::Cpu, Kind::Gpu, Kind::Memory, Kind::Sensors, Kind::Network, Kind::Disk, Kind::ThisMac];
+    pub const FLEET: [Kind; 3] = [Kind::Fleet, Kind::Machine, Kind::Machines];
+    pub const OTHER: [Kind; 2] = [Kind::Weather, Kind::Stocks];
+
+    pub fn sizes(self) -> Sizes {
+        use Sizes::List;
+        match self {
+            Kind::Clock => List(&[[2, 1], [2, 2], [4, 2], [4, 4]]),
+            Kind::Cpu => List(&[[2, 2], [4, 2], [3, 4], [4, 4], [5, 4], [4, 5]]),
+            Kind::Gpu => List(&[[2, 2], [4, 2], [4, 3], [3, 4], [4, 4]]),
+            Kind::Memory => List(&[[2, 2], [4, 2], [3, 4], [4, 4]]),
+            Kind::Sensors => List(&[[4, 1], [2, 2], [4, 2]]),
+            Kind::Network => List(&[[2, 2], [4, 2], [4, 3]]),
+            Kind::Disk => List(&[[4, 1], [2, 2]]),
+            Kind::ThisMac => List(&[[4, 4], [5, 4], [4, 5]]),
+            Kind::Fleet => List(&[[4, 1], [4, 2], [6, 1], [8, 1], [10, 1], [12, 1], [15, 1], [20, 1]]),
+            Kind::Machine => List(&[[2, 2], [3, 3], [4, 3]]),
+            Kind::Machines => Sizes::AtLeast {
+                min: [2, 2],
+                presets: &[[4, 2], [6, 2], [3, 3], [6, 3], [9, 3], [12, 3], [15, 3], [4, 6], [4, 9], [4, 12], [4, 14]],
+            },
+            Kind::Weather => List(&[[2, 2], [4, 2], [4, 4]]),
+            Kind::Stocks => List(&[[2, 1], [4, 1], [2, 2], [4, 2], [4, 3], [4, 4]]),
+        }
+    }
+
+    /// A new widget of this kind, with its options at their defaults.
+    pub fn widget(self) -> Widget {
+        match self {
+            Kind::Clock => Widget::Clock,
+            Kind::Cpu => Widget::Cpu,
+            Kind::Gpu => Widget::Gpu,
+            Kind::Memory => Widget::Memory,
+            Kind::Sensors => Widget::Sensors,
+            Kind::Network => Widget::Network,
+            Kind::Disk => Widget::Disk,
+            Kind::ThisMac => Widget::ThisMac,
+            Kind::Fleet => Widget::Fleet,
+            Kind::Machine => Widget::Machine { name: String::new() },
+            Kind::Machines => Widget::Machines,
+            Kind::Weather => Widget::Weather { city: String::new() },
+            Kind::Stocks => Widget::Stocks { symbols: DEFAULT_SYMBOLS.iter().map(|s| s.to_string()).collect() },
+        }
+    }
+}
+
+impl Widget {
+    pub fn kind(&self) -> Kind {
+        match self {
+            Widget::Clock => Kind::Clock,
+            Widget::Cpu => Kind::Cpu,
+            Widget::Gpu => Kind::Gpu,
+            Widget::Memory => Kind::Memory,
+            Widget::Sensors => Kind::Sensors,
+            Widget::Network => Kind::Network,
+            Widget::Disk => Kind::Disk,
+            Widget::ThisMac => Kind::ThisMac,
+            Widget::Fleet => Kind::Fleet,
+            Widget::Machine { .. } => Kind::Machine,
+            Widget::Machines => Kind::Machines,
+            Widget::Weather { .. } => Kind::Weather,
+            Widget::Stocks { .. } => Kind::Stocks,
+        }
+    }
+}
+
+/// A widget at its place: `at` is its top-left cell, `size` its columns and rows.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Placed {
+    #[serde(flatten)]
+    pub widget: Widget,
+    pub at: [u8; 2],
+    pub size: [u8; 2],
+}
+
+impl Placed {
+    pub fn new(widget: Widget, at: [u8; 2], size: [u8; 2]) -> Self {
+        Self { widget, at, size }
+    }
+
+    fn covers(&self, cell: [u8; 2]) -> bool {
+        (self.at[0]..self.at[0] + self.size[0]).contains(&cell[0]) && (self.at[1]..self.at[1] + self.size[1]).contains(&cell[1])
+    }
+}
+
+fn overlap(a_at: [u8; 2], a_size: [u8; 2], b: &Placed) -> bool {
+    a_at[0] < b.at[0] + b.size[0] && b.at[0] < a_at[0] + a_size[0] && a_at[1] < b.at[1] + b.size[1] && b.at[1] < a_at[1] + a_size[1]
+}
+
+/// The widgets of a layout that can be drawn, with their rectangles: those
+/// inside the grid that do not overlap one before them. Sizes a widget is not
+/// made for are drawn as well, as best they can be, for layouts written by hand.
+pub fn arrange(board: Board, items: &[Placed]) -> Vec<(&Placed, Rect)> {
+    let mut kept: Vec<&Placed> = Vec::with_capacity(items.len());
+    for p in items {
+        if board.holds(p.at, p.size) && !kept.iter().any(|k| overlap(p.at, p.size, k)) {
+            kept.push(p);
+        }
+    }
+    kept.into_iter().map(|p| (p, board.rect(p.at, p.size))).collect()
+}
+
+/// Whether a widget may go to `at` with `size`, ignoring the one at `skip`.
+pub fn fits(board: Board, items: &[Placed], skip: Option<usize>, at: [u8; 2], size: [u8; 2]) -> bool {
+    board.holds(at, size) && items.iter().enumerate().all(|(i, p)| Some(i) == skip || !overlap(at, size, p))
+}
+
+/// The widget covering a cell.
+pub fn widget_at(items: &[Placed], cell: [u8; 2]) -> Option<usize> {
+    items.iter().position(|p| p.covers(cell))
+}
+
+/// Where a new widget of `kind` goes when added at `cell`: the smallest size
+/// that fits with the cell inside it, as near the cell's top left as it can.
+pub fn place_new(board: Board, items: &[Placed], kind: Kind, cell: [u8; 2]) -> Option<([u8; 2], [u8; 2])> {
+    for &size in kind.sizes().offered() {
+        for dy in 0..size[1] {
+            for dx in 0..size[0] {
+                if dx > cell[0] || dy > cell[1] {
+                    continue;
+                }
+                let at = [cell[0] - dx, cell[1] - dy];
+                if fits(board, items, None, at, size) {
+                    return Some((at, size));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// The size nearest `wanted` that the widget at `index` is made for and that
+/// fits where it is; for dragging its corner.
+pub fn nearest_size(board: Board, items: &[Placed], index: usize, wanted: [u8; 2]) -> Option<[u8; 2]> {
+    let p = items.get(index)?;
+    let sizes = p.widget.kind().sizes();
+    let (cols, rows) = board.grid();
+    let candidates: Vec<[u8; 2]> = match &sizes {
+        Sizes::List(list) => list.to_vec(),
+        Sizes::AtLeast { min, .. } => (min[0]..=cols).flat_map(|w| (min[1]..=rows).map(move |h| [w, h])).collect(),
+    };
+    let distance = |s: [u8; 2]| (s[0] as i32 - wanted[0] as i32).abs() + (s[1] as i32 - wanted[1] as i32).abs();
+    candidates.into_iter().filter(|&s| fits(board, items, Some(index), p.at, s)).min_by_key(|&s| (distance(s), s[0] as u16 * s[1] as u16))
+}
+
+/// The layout a picture has until the user changes it.
+pub fn default_layout(board: Board, scene: Scene) -> Vec<Placed> {
+    use Widget::*;
+    let p = Placed::new;
+    match (board, scene) {
+        (Board::Strip, Scene::Alone) => vec![
+            p(Clock, [0, 0], [4, 4]),
+            p(Cpu, [4, 0], [5, 4]),
+            p(Gpu, [9, 0], [3, 4]),
+            p(Memory, [12, 0], [4, 4]),
+            p(Sensors, [16, 0], [4, 1]),
+            p(Network, [16, 1], [4, 3]),
+        ],
+        (Board::Strip, Scene::Fleet) => vec![p(ThisMac, [0, 0], [5, 4]), p(Fleet, [5, 0], [15, 1]), p(Machines, [5, 1], [15, 3])],
+        (Board::Standing, Scene::Alone) => vec![
+            p(Clock, [0, 0], [4, 4]),
+            p(Cpu, [0, 4], [4, 5]),
+            p(Gpu, [0, 9], [4, 3]),
+            p(Memory, [0, 12], [4, 4]),
+            p(Sensors, [0, 16], [4, 1]),
+            p(Network, [0, 17], [4, 3]),
+        ],
+        (Board::Standing, Scene::Fleet) => vec![p(ThisMac, [0, 0], [4, 4]), p(Fleet, [0, 4], [4, 2]), p(Machines, [0, 6], [4, 14])],
+        (Board::Square, _) => vec![p(Cpu, [0, 0], [2, 2]), p(Gpu, [2, 0], [2, 2]), p(Memory, [0, 2], [2, 2]), p(Sensors, [2, 2], [2, 2])],
+    }
+}
+
+/// The two layouts of one picture, each None until the user changes it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Scenes {
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
+    pub fleet: Option<Vec<Placed>>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
+    pub alone: Option<Vec<Placed>>,
+}
+
+impl Scenes {
+    pub fn is_empty(&self) -> bool {
+        self.fleet.is_none() && self.alone.is_none()
+    }
+
+    fn get(&self, scene: Scene) -> Option<&Vec<Placed>> {
+        match scene {
+            Scene::Fleet => self.fleet.as_ref(),
+            Scene::Alone => self.alone.as_ref(),
+        }
+    }
+
+    fn slot(&mut self, scene: Scene) -> &mut Option<Vec<Placed>> {
+        match scene {
+            Scene::Fleet => &mut self.fleet,
+            Scene::Alone => &mut self.alone,
+        }
+    }
+}
+
+/// The layouts the user has made, as the settings file keeps them.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Layouts {
+    #[serde(skip_serializing_if = "Scenes::is_empty")]
+    pub strip: Scenes,
+    #[serde(skip_serializing_if = "Scenes::is_empty")]
+    pub standing: Scenes,
+    #[serde(skip_serializing_if = "Scenes::is_empty")]
+    pub square: Scenes,
+}
+
+impl Layouts {
+    pub fn is_empty(&self) -> bool {
+        self.strip.is_empty() && self.standing.is_empty() && self.square.is_empty()
+    }
+
+    fn scenes(&self, board: Board) -> &Scenes {
+        match board {
+            Board::Strip => &self.strip,
+            Board::Standing => &self.standing,
+            Board::Square => &self.square,
+        }
+    }
+
+    /// The layout shown: the user's, or the default one.
+    pub fn get(&self, board: Board, scene: Scene) -> Vec<Placed> {
+        match self.scenes(board).get(scene) {
+            Some(items) => items.clone(),
+            None => default_layout(board, scene),
+        }
+    }
+
+    /// Keeps a layout; None goes back to the default.
+    pub fn set(&mut self, board: Board, scene: Scene, items: Option<Vec<Placed>>) {
+        let scenes = match board {
+            Board::Strip => &mut self.strip,
+            Board::Standing => &mut self.standing,
+            Board::Square => &mut self.square,
+        };
+        *scenes.slot(scene) = items;
+    }
+
+    /// Every widget in every layout that can be shown, defaults included.
+    pub fn all_widgets(&self) -> impl Iterator<Item = Widget> + '_ {
+        Board::ALL
+            .into_iter()
+            .flat_map(move |b| [Scene::Fleet, Scene::Alone].into_iter().flat_map(move |s| self.get(b, s)))
+            .map(|p| p.widget)
+    }
+}
+
+/// Reads a layout, leaving out widgets that are not understood (a misspelt or
+/// newer kind) instead of refusing the whole settings file.
+fn lenient<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<Placed>>, D::Error> {
+    let Some(values) = Option::<Vec<toml::Value>>::deserialize(d)? else { return Ok(None) };
+    let mut items = Vec::with_capacity(values.len());
+    for v in values {
+        match v.clone().try_into::<Placed>() {
+            Ok(p) => items.push(p),
+            Err(e) => eprintln!("FleetStrip: widget left out of the layout: {v}: {e}"),
+        }
+    }
+    Ok(Some(items))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cells_are_nearly_square_and_fill_the_picture() {
+        for board in Board::ALL {
+            let (w, h) = board.size();
+            let (cols, rows) = board.grid();
+            let one = board.rect([0, 0], [1, 1]);
+            assert!((one.w - 81.0).abs() <= 1.0 && (one.h - 81.0).abs() <= 1.0, "{board:?} {one:?}");
+            let all = board.rect([0, 0], [cols, rows]);
+            assert_eq!((all.x, all.y, all.max_x(), all.max_y()), (MARGIN, MARGIN, w as f32 - MARGIN, h as f32 - MARGIN));
+        }
+        // Four rows are the full height of the strip's cards, as before.
+        assert_eq!(Board::Strip.rect([0, 0], [1, 4]).h, 368.0);
+    }
+
+    #[test]
+    fn points_find_their_cells() {
+        let b = Board::Strip;
+        let r = b.rect([7, 2], [1, 1]);
+        assert_eq!(b.cell_at(r.mid_x(), r.mid_y()), [7, 2]);
+        assert_eq!(b.cell_at(-50.0, 900.0), [0, 3]);
+        assert_eq!(b.cell_at(5000.0, 0.0), [19, 0]);
+    }
+
+    #[test]
+    fn default_layouts_fill_their_grids_with_allowed_sizes() {
+        for board in Board::ALL {
+            for scene in [Scene::Fleet, Scene::Alone] {
+                let items = default_layout(board, scene);
+                assert_eq!(arrange(board, &items).len(), items.len(), "{board:?} {scene:?}");
+                let (cols, rows) = board.grid();
+                let area: u32 = items.iter().map(|p| p.size[0] as u32 * p.size[1] as u32).sum();
+                assert_eq!(area, cols as u32 * rows as u32, "{board:?} {scene:?}");
+                for p in &items {
+                    assert!(p.widget.kind().sizes().allows(p.size), "{board:?} {scene:?} {p:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn overlapping_and_outside_widgets_are_left_out() {
+        let items = vec![
+            Placed::new(Widget::Cpu, [0, 0], [4, 4]),
+            Placed::new(Widget::Gpu, [3, 0], [2, 2]),
+            Placed::new(Widget::Memory, [18, 0], [4, 4]),
+            Placed::new(Widget::Clock, [4, 0], [2, 2]),
+        ];
+        let kept: Vec<Kind> = arrange(Board::Strip, &items).iter().map(|(p, _)| p.widget.kind()).collect();
+        assert_eq!(kept, vec![Kind::Cpu, Kind::Clock]);
+    }
+
+    #[test]
+    fn new_widgets_take_the_smallest_size_that_fits() {
+        let items = default_layout(Board::Square, Scene::Alone);
+        assert_eq!(place_new(Board::Square, &items, Kind::Clock, [1, 1]), None);
+        let some: Vec<Placed> = items.into_iter().take(2).collect();
+        // The clock's smallest size is two cells wide; at the right edge it moves left to fit.
+        assert_eq!(place_new(Board::Square, &some, Kind::Clock, [3, 3]), Some(([2, 3], [2, 1])));
+        assert_eq!(place_new(Board::Square, &some, Kind::Weather, [0, 2]), Some(([0, 2], [2, 2])));
+    }
+
+    #[test]
+    fn dragging_a_corner_snaps_to_a_size_the_widget_has() {
+        let items = vec![Placed::new(Widget::Gpu, [0, 0], [2, 2]), Placed::new(Widget::Clock, [5, 0], [2, 2])];
+        assert_eq!(nearest_size(Board::Strip, &items, 0, [3, 3]), Some([4, 3]));
+        assert_eq!(nearest_size(Board::Strip, &items, 0, [2, 4]), Some([3, 4]));
+        // The clock next to it is in the way of anything wider than five columns.
+        let machines = vec![Placed::new(Widget::Machines, [0, 0], [2, 2]), Placed::new(Widget::Clock, [5, 0], [2, 2])];
+        assert_eq!(nearest_size(Board::Strip, &machines, 0, [9, 3]), Some([5, 3]));
+    }
+
+    #[test]
+    fn layouts_read_and_write_as_toml() {
+        let mut layouts = Layouts::default();
+        layouts.set(
+            Board::Strip,
+            Scene::Fleet,
+            Some(vec![
+                Placed::new(Widget::ThisMac, [0, 0], [5, 4]),
+                Placed::new(Widget::Machine { name: "DGX-Spark0".into() }, [5, 0], [3, 3]),
+                Placed::new(Widget::Stocks { symbols: vec!["AAPL".into()] }, [8, 0], [4, 2]),
+                Placed::new(Widget::Weather { city: String::new() }, [12, 0], [4, 2]),
+            ]),
+        );
+        let text = toml::to_string(&layouts).unwrap();
+        assert!(text.contains("[[strip.fleet]]"), "{text}");
+        assert!(text.contains("widget = \"this-mac\""), "{text}");
+        assert!(text.contains("at = [5, 0]"), "{text}");
+        assert!(!text.contains("city"), "{text}");
+        assert!(!text.contains("standing"), "{text}");
+        assert_eq!(toml::from_str::<Layouts>(&text).unwrap(), layouts);
+    }
+
+    #[test]
+    fn widgets_not_understood_are_left_out() {
+        let text = "[[strip.alone]]\nwidget = \"clock\"\nat = [0, 0]\nsize = [4, 4]\n\n\
+                    [[strip.alone]]\nwidget = \"teapot\"\nat = [4, 0]\nsize = [2, 2]\n";
+        let layouts: Layouts = toml::from_str(text).unwrap();
+        assert_eq!(layouts.get(Board::Strip, Scene::Alone), vec![Placed::new(Widget::Clock, [0, 0], [4, 4])]);
+        // Untouched layouts stay the defaults.
+        assert_eq!(layouts.get(Board::Strip, Scene::Fleet), default_layout(Board::Strip, Scene::Fleet));
+    }
+}
