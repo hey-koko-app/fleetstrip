@@ -8,5 +8,6 @@ pub mod metrics;
 pub mod panel;
 pub mod platform;
 pub mod render;
+pub mod screens;
 pub mod theme;
 pub mod timefmt;
