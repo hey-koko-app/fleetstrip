@@ -10,6 +10,7 @@
 //! ~/Library/Application Support/FleetStrip are copied over once.
 
 use crate::i18n::Lang;
+use crate::layout::Layouts;
 use crate::platform;
 use crate::theme::Mode;
 use serde::{Deserialize, Serialize};
@@ -48,9 +49,68 @@ pub struct Settings {
     pub sparkdash: SparkDashSettings,
     pub display: DisplaySettings,
     pub window: WindowSettings,
+    pub weather: WeatherSettings,
+    pub stocks: StocksSettings,
     /// Machines FleetStrip reads itself over SSH. When any are listed, sparkDash is not asked.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub machines: Vec<MachineSettings>,
+    /// The layouts the user has changed; the others are the defaults.
+    #[serde(skip_serializing_if = "Layouts::is_empty")]
+    pub layout: Layouts,
+}
+
+/// The unit of the weather's temperatures. Chip and GPU temperatures stay in °C.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TemperatureUnit {
+    /// As the system's Language & Region settings say.
+    #[default]
+    Auto,
+    Celsius,
+    Fahrenheit,
+}
+
+impl TemperatureUnit {
+    pub fn fahrenheit(self) -> bool {
+        match self {
+            TemperatureUnit::Auto => platform::fahrenheit(),
+            TemperatureUnit::Celsius => false,
+            TemperatureUnit::Fahrenheit => true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WeatherSettings {
+    pub unit: TemperatureUnit,
+}
+
+/// The colour of a price that went up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Rising {
+    /// Red in Chinese, as markets in China show it; green otherwise.
+    #[default]
+    Auto,
+    Green,
+    Red,
+}
+
+impl Rising {
+    pub fn red(self, lang: Lang) -> bool {
+        match self {
+            Rising::Auto => lang == Lang::ZhHans,
+            Rising::Green => false,
+            Rising::Red => true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StocksSettings {
+    pub rising: Rising,
 }
 
 /// Where the other machines are read from.
@@ -409,6 +469,14 @@ mod tests {
                 },
                 MachineSettings { name: String::new(), ssh: "pc".into(), os: Os::Windows, head: false, llm_ports: vec![] },
             ],
+            weather: WeatherSettings { unit: TemperatureUnit::Celsius },
+            stocks: StocksSettings { rising: Rising::Red },
+            layout: {
+                use crate::layout::{Board, Placed, Scene, Widget};
+                let mut l = Layouts::default();
+                l.set(Board::Square, Scene::Alone, Some(vec![Placed::new(Widget::Weather { city: "上海".into() }, [0, 0], [4, 4])]));
+                l
+            },
         };
         let text = render(&s).unwrap();
         assert!(text.contains("language = \"zh-Hans\""));
@@ -417,6 +485,8 @@ mod tests {
         assert!(text.contains("show = \"square\""));
         assert!(text.contains("orientation = \"vertical\""));
         assert!(text.contains("position = [1200, -40]"));
+        assert!(text.contains("[[layout.square.alone]]"), "{text}");
+        assert!(text.contains("rising = \"red\""));
         assert_eq!(toml::from_str::<Settings>(&text).unwrap(), s);
     }
 

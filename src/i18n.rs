@@ -284,9 +284,27 @@ pub static EN: Strings = Strings {
 # output_height  height of the picture sent to the panel: 400 for the 11.3\" panel (400 to 480)
 #
 # [window]  a small window on this Mac's own screen, above other windows
-# show      off, strip (the panel's picture) or square (this Mac only)
+# show      off, strip (the panel's picture) or square (a square picture)
 # size      75, 50 or 25 (percent of 1920 x 400 or 400 x 400 points)
 # position  where it was left: [x, y] in points from the top left of the main screen
+#
+# [weather]
+# unit      auto (as in the system's Language & Region settings), celsius or fahrenheit
+#
+# [stocks]
+# rising    the colour of a price that went up: auto (red in Chinese, green otherwise), green or red
+#
+# [[layout.strip.fleet]]  one table per widget of a picture, written by the menu's Edit Layout….
+#   Pictures: strip (the panel lying, 20 x 4 cells), standing (on its end, 4 x 20),
+#   square (the square window, 4 x 4). Layouts: fleet (machines in the fleet), alone (this Mac alone).
+#   Delete a layout's tables to get its default back.
+# widget    clock, cpu, gpu, memory, sensors, network, disk, this-mac, fleet, machine, machines,
+#           weather or stocks
+# at        its top-left cell, [column, row] from [0, 0]
+# size      [columns, rows]
+# name      machine: the name of the machine to show
+# city      weather: a city, or \"latitude, longitude\"; left out, the city of this Mac's time zone
+# symbols   stocks: as Yahoo Finance writes them, for example [\"AAPL\", \"^GSPC\", \"600519.SS\"]
 
 ",
 };
@@ -416,9 +434,26 @@ pub static ZH_HANS: Strings = Strings {
 # output_height  发给屏幕的画面高度，11.3 寸屏是 400（可选 400～480）
 #
 # [window]  悬浮窗：显示在 Mac 自己的屏幕上，总在其他窗口之上
-# show      off（关闭）、strip（横条，与 USB 屏幕相同）、square（方块，仅本机）
+# show      off（关闭）、strip（横条，与 USB 屏幕相同）、square（方块）
 # size      75、50 或 25（1920 x 400 或 400 x 400 点的百分比）
 # position  上次放的位置：[x, y]，从主屏幕左上角算起，单位为点
+#
+# [weather]
+# unit      auto（跟随系统的“语言与地区”）、celsius（摄氏）或 fahrenheit（华氏）
+#
+# [stocks]
+# rising    上涨的颜色：auto（中文时红色，否则绿色）、green 或 red
+#
+# [[layout.strip.fleet]]  画面上的小组件，每个一段；用菜单里的“编辑布局…”时自动写入。
+#   画面：strip（横放的屏幕，20 x 4 格）、standing（竖放，4 x 20）、square（方块悬浮窗，4 x 4）。
+#   布局：fleet（有机群时）、alone（仅本机时）。删掉某个布局的各段即恢复默认。
+# widget    clock、cpu、gpu、memory、sensors、network、disk、this-mac、fleet、machine、machines、
+#           weather 或 stocks
+# at        左上角所在的格子，[列, 行]，从 [0, 0] 算起
+# size      [列数, 行数]
+# name      machine：要显示的机器名
+# city      weather：城市，或\"纬度, 经度\"；不写则用本机时区所在的城市
+# symbols   stocks：按 Yahoo 财经的写法，例如 [\"AAPL\", \"^GSPC\", \"600519.SS\"]
 
 ",
 };
