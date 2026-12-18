@@ -163,6 +163,11 @@ pub struct Canvas {
     pub pixmap: Pixmap,
     fonts: Fonts,
     theme: &'static Theme,
+    /// Pixels per unit of the layout: 1 for the panel, other values for the
+    /// floating window, which draws the same layout at the size it is shown.
+    scale: f32,
+    width: f32,
+    height: f32,
     /// Background and cards of the current layout, kept so that a frame only
     /// redraws what changes. Cards never overlap, so each one is copied here
     /// right after it is drawn, before anything is drawn on top of it.
@@ -173,8 +178,32 @@ pub struct Canvas {
 
 impl Canvas {
     pub fn new(width: u32, height: u32) -> Result<Self, String> {
-        let pixmap = Pixmap::new(width, height).ok_or("invalid canvas size")?;
-        Ok(Self { pixmap, fonts: Fonts::load()?, theme: &DARK, base: None, base_key: String::new(), reuse_base: false })
+        Self::scaled(width, height, 1.0)
+    }
+
+    /// A canvas for a layout of `width` x `height` units, drawn at `scale` pixels per unit.
+    pub fn scaled(width: u32, height: u32, scale: f32) -> Result<Self, String> {
+        let px = |n: u32| (n as f32 * scale).round().max(1.0) as u32;
+        let pixmap = Pixmap::new(px(width), px(height)).ok_or("invalid canvas size")?;
+        Ok(Self {
+            pixmap,
+            fonts: Fonts::load()?,
+            theme: &DARK,
+            scale,
+            width: width as f32,
+            height: height as f32,
+            base: None,
+            base_key: String::new(),
+            reuse_base: false,
+        })
+    }
+
+    pub fn scale(&self) -> f32 {
+        self.scale
+    }
+
+    fn transform(&self) -> Transform {
+        Transform::from_scale(self.scale, self.scale)
     }
 
     pub fn theme(&self) -> &'static Theme {
@@ -209,11 +238,11 @@ impl Canvas {
 
     fn keep_in_base(&mut self, r: Rect) {
         let Some(base) = self.base.as_mut() else { return };
-        let (w, h) = (self.pixmap.width() as i32, self.pixmap.height() as i32);
-        let x0 = ((r.x - 2.0).floor() as i32).clamp(0, w);
-        let x1 = ((r.max_x() + 2.0).ceil() as i32).clamp(0, w);
-        let y0 = ((r.y - 2.0).floor() as i32).clamp(0, h);
-        let y1 = ((r.max_y() + 2.0).ceil() as i32).clamp(0, h);
+        let (w, h, k) = (self.pixmap.width() as i32, self.pixmap.height() as i32, self.scale);
+        let x0 = ((r.x * k - 2.0).floor() as i32).clamp(0, w);
+        let x1 = ((r.max_x() * k + 2.0).ceil() as i32).clamp(0, w);
+        let y0 = ((r.y * k - 2.0).floor() as i32).clamp(0, h);
+        let y1 = ((r.max_y() * k + 2.0).ceil() as i32).clamp(0, h);
         let stride = (w * 4) as usize;
         let src = self.pixmap.data();
         let dst = base.data_mut();
@@ -224,12 +253,13 @@ impl Canvas {
         }
     }
 
+    /// Width of the layout, in its own units.
     pub fn width(&self) -> f32 {
-        self.pixmap.width() as f32
+        self.width
     }
 
     pub fn height(&self) -> f32 {
-        self.pixmap.height() as f32
+        self.height
     }
 
     // MARK: Text
@@ -268,7 +298,8 @@ impl Canvas {
             Align::Right => x - w,
         };
         let color = st.color.unwrap_or(self.theme.ink);
-        self.fonts.draw(&mut self.pixmap, s, left, y, st.size, st.weight, color);
+        let k = self.scale;
+        self.fonts.draw(&mut self.pixmap, s, left * k, y * k, st.size * k, st.weight, color);
         w
     }
 
@@ -307,7 +338,7 @@ impl Canvas {
 
     pub fn fill_rect(&mut self, r: Rect, c: Rgba) {
         if let Some(rect) = r.skia() {
-            self.pixmap.fill_rect(rect, &paint(c), Transform::identity(), None);
+            self.pixmap.fill_rect(rect, &paint(c), self.transform(), None);
         }
     }
 
@@ -316,7 +347,7 @@ impl Canvas {
         if let (Some(rect), Some(shader)) =
             (r.skia(), vertical(0.0, r.h, self.theme.background_top, self.theme.background_bottom))
         {
-            self.pixmap.fill_rect(rect, &shaded(shader), Transform::identity(), None);
+            self.pixmap.fill_rect(rect, &shaded(shader), self.transform(), None);
         }
     }
 
@@ -330,11 +361,11 @@ impl Canvas {
 
     fn draw_card(&mut self, r: Rect, border: Rgba, line_width: f32) {
         if let (Some(path), Some(shader)) = (rounded(r, 22.0), vertical(r.y, r.max_y(), self.theme.card_top, self.theme.card_bottom)) {
-            self.pixmap.fill_path(&path, &shaded(shader), FillRule::Winding, Transform::identity(), None);
+            self.pixmap.fill_path(&path, &shaded(shader), FillRule::Winding, self.transform(), None);
         }
         if let Some(path) = rounded(r.inset(line_width / 2.0, line_width / 2.0), 21.0) {
             let stroke = Stroke { width: line_width, ..Default::default() };
-            self.pixmap.stroke_path(&path, &paint(border), &stroke, Transform::identity(), None);
+            self.pixmap.stroke_path(&path, &paint(border), &stroke, self.transform(), None);
         }
     }
 
@@ -347,7 +378,7 @@ impl Canvas {
             return;
         }
         if let Some(path) = rounded(r, radius.unwrap_or(r.h / 2.0)) {
-            self.pixmap.fill_path(&path, &paint(c), FillRule::Winding, Transform::identity(), None);
+            self.pixmap.fill_path(&path, &paint(c), FillRule::Winding, self.transform(), None);
         }
     }
 
@@ -363,7 +394,7 @@ impl Canvas {
             RadialGradient::new(center, 0.0, center, outer, stops, SpreadMode::Pad, Transform::identity()),
             PathBuilder::from_circle(x, y, outer),
         ) {
-            self.pixmap.fill_path(&path, &shaded(shader), FillRule::Winding, Transform::identity(), None);
+            self.pixmap.fill_path(&path, &shaded(shader), FillRule::Winding, self.transform(), None);
         }
     }
 
@@ -372,7 +403,7 @@ impl Canvas {
             self.glow(x, y, radius, c, self.theme.glow);
         }
         if let Some(path) = PathBuilder::from_circle(x, y, radius) {
-            self.pixmap.fill_path(&path, &paint(c), FillRule::Winding, Transform::identity(), None);
+            self.pixmap.fill_path(&path, &paint(c), FillRule::Winding, self.transform(), None);
         }
     }
 
@@ -390,7 +421,7 @@ impl Canvas {
 
     fn stroke(&mut self, path: &Path, c: Rgba, width: f32, cap: LineCap) {
         let s = Stroke { width, line_cap: cap, line_join: LineJoin::Round, ..Default::default() };
-        self.pixmap.stroke_path(path, &paint(c), &s, Transform::identity(), None);
+        self.pixmap.stroke_path(path, &paint(c), &s, self.transform(), None);
     }
 
     pub fn ring(&mut self, cx: f32, cy: f32, radius: f32, line: f32, percent: Option<f64>, c: Rgba) {
@@ -436,7 +467,7 @@ impl Canvas {
         fill.line_to(r.max_x(), r.max_y());
         fill.close();
         if let (Some(path), Some(shader)) = (fill.finish(), vertical(r.y, r.max_y(), c.alpha(0.45), c.alpha(0.03))) {
-            self.pixmap.fill_path(&path, &shaded(shader), FillRule::Winding, Transform::identity(), None);
+            self.pixmap.fill_path(&path, &shaded(shader), FillRule::Winding, self.transform(), None);
         }
 
         let mut stroke = PathBuilder::new();
@@ -456,10 +487,11 @@ impl Canvas {
         let (Some(path), Some(mut mask)) = (rounded(r, radius), Mask::new(self.pixmap.width(), self.pixmap.height())) else {
             return;
         };
-        mask.fill_path(&path, FillRule::Winding, true, Transform::identity());
+        let ts = self.transform();
+        mask.fill_path(&path, FillRule::Winding, true, ts);
         let fill = |pm: &mut Pixmap, rect: Rect, c: Rgba| {
             if let Some(rr) = rect.skia() {
-                pm.fill_rect(rr, &paint(c), Transform::identity(), Some(&mask));
+                pm.fill_rect(rr, &paint(c), ts, Some(&mask));
             }
         };
         fill(&mut self.pixmap, r, track);
@@ -476,7 +508,7 @@ impl Canvas {
         if let Some(rect) = r.skia() {
             let path = PathBuilder::from_rect(rect);
             let s = Stroke { width, line_join: LineJoin::Miter, ..Default::default() };
-            self.pixmap.stroke_path(&path, &paint(c), &s, Transform::identity(), None);
+            self.pixmap.stroke_path(&path, &paint(c), &s, self.transform(), None);
         }
     }
 }
