@@ -1,2 +1,138 @@
-# fleetstrip
-A live status strip for your Mac and the machines around it. Drives USB LCD bar panels.
+# FleetStrip
+
+A live status strip for your Mac and the machines around it. FleetStrip drives
+USB LCD bar panels such as the **Thermalright Trofeo Vision 11.3"** from macOS,
+and shows this Mac next to the other machines you run, such as a cluster of
+NVIDIA DGX Sparks.
+
+[中文说明](README.zh-CN.md)
+
+- **Your Mac**: clock, CPU per core cluster, GPU, memory and memory pressure,
+  temperature, power, fan, network and disk.
+- **Your fleet**: GPU load, temperature and power, memory and CPU of every
+  machine, health alerts, and LLM serving throughput, read from
+  [sparkDash](#fleet-sources). More than five machines take turns.
+- **Falls back by itself**: when the fleet source is not running, the Mac fills
+  the whole strip.
+- **Light**: about 2% of one CPU core and about 22 MB of memory while it sends a
+  new picture every second (measured on a Mac mini).
+- **No drivers, no admin rights**: it talks to the panel from user space and only
+  ever reads from the fleet source.
+- **Your language, your appearance**: English and Simplified Chinese, light and
+  dark, each following the system unless you pick one.
+
+> The panel's own software (TRCC) runs on Windows only. On a Mac without
+> FleetStrip, the panel just shows its logo.
+
+## Supported panels
+
+| Panel | Status |
+|---|---|
+| Thermalright Trofeo Vision 11.3" (USB `0416:5408`) | Tested, 1920 × 400 |
+| Other Trofeo Vision panels using the same protocol | Untested; may need `output_height` |
+
+The wire format is documented in [docs/protocol.md](docs/protocol.md).
+
+## Fleet sources
+
+- **sparkDash** (REST API, `GET /api/sparks` and `GET /api/sparks/:id/metrics`),
+  default address `http://127.0.0.1:5555`. Plain http only.
+
+## Requirements
+
+- macOS 13 or later, Apple Silicon. (Temperature sensors are read the Apple
+  Silicon way; Intel Macs are untested.)
+
+## Install
+
+Signed release builds are not published yet. To build from source you need
+[Rust](https://rustup.rs) and the Xcode command line tools:
+
+```sh
+git clone https://github.com/hey-koko-app/fleetstrip.git
+cd fleetstrip
+scripts/bundle-macos.sh
+open target/release/FleetStrip.app
+```
+
+Copy `FleetStrip.app` to `/Applications` to keep it. Only one program can drive
+the panel at a time, so quit any other panel software first.
+
+## Use
+
+FleetStrip lives in the menu bar. Its menu shows whether the panel and the fleet
+source are connected, and offers:
+
+- **Show Calibration Picture**: three coloured lines on every edge and an arrow
+  pointing up, to check the picture fits and is the right way round.
+- **Rotate Picture 180°**: for a panel mounted upside down.
+- **Appearance**: match the system, light or dark.
+- **Language**: match the system, English or 简体中文.
+- **Edit Settings…**: opens the settings file. Changes apply within a few seconds.
+- **Start at Login**.
+
+Settings live in `~/Library/Application Support/FleetStrip/settings.toml`:
+
+```toml
+language = "auto"      # auto, en, zh-Hans
+appearance = "auto"    # auto, light, dark
+
+[sparkdash]
+enabled = true
+address = "http://127.0.0.1:5555"
+
+[display]
+rotate_180 = false
+output_height = 400
+```
+
+## Development
+
+```sh
+cargo test
+cargo run --release -- snapshot out.png live      # draw one picture, no panel needed
+cargo run --release -- snapshot out.png busy --lang en --appearance light
+```
+
+Snapshot modes: `local`, `live`, `busy`, `many`, `few`, `calibration`.
+
+Environment variables for checking a running build:
+
+- `FLEETSTRIP_DUMP=/path/frame.jpg` writes every picture sent to the panel.
+- `FLEETSTRIP_TIMING=1` prints how long reading, drawing, encoding and sending take.
+
+Code map:
+
+| Path | What it does |
+|---|---|
+| `src/panel/` | USB driver for the panel ([nusb](https://crates.io/crates/nusb), pure Rust) |
+| `src/metrics/` | Readings of this machine (macOS: Mach, sysctl, IOKit, SMC) |
+| `src/fleet/` | Fleet sources (sparkDash) |
+| `src/screens.rs` | The layouts |
+| `src/i18n.rs` | Every word the user sees, per language |
+| `src/theme.rs` | Light and dark colours |
+| `src/render/` | Drawing and text on a CPU canvas ([tiny-skia](https://crates.io/crates/tiny-skia), [rustybuzz](https://crates.io/crates/rustybuzz)) |
+| `src/output.rs` | Rotation, padding and JPEG encoding ([mozjpeg](https://crates.io/crates/mozjpeg)) |
+| `src/engine.rs` | The once-a-second loop |
+| `src/app.rs` | Menu bar icon and menu ([tray-icon](https://crates.io/crates/tray-icon)) |
+| `src/platform/` | What differs per operating system |
+
+## Translations
+
+All user-facing text lives in [`src/i18n.rs`](src/i18n.rs): one `Strings` table
+per language. To add a language, add a table and a `Lang` variant; code
+comments and logs stay in English.
+
+## Roadmap
+
+- Signed and notarized release builds, Homebrew cask
+- Linux (for example on a DGX Spark itself), then Windows
+- More fleet sources
+
+## License
+
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
+[MIT license](LICENSE-MIT) at your option.
+
+Thermalright and Trofeo are trademarks of their respective owners. FleetStrip is
+an independent project, not affiliated with or endorsed by Thermalright.
