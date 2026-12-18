@@ -4,6 +4,7 @@
 pub mod app;
 pub mod config;
 pub mod engine;
+pub mod feeds;
 pub mod fleet;
 pub mod floating;
 pub mod i18n;
