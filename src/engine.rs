@@ -1,7 +1,9 @@
 //! Once a second, on the full second: read, draw, send. Runs on its own thread.
+//! Draws the panel's picture and, while it is shown, the floating window's.
 
-use crate::config::{Appearance, FleetSource, Language, Store};
-use crate::fleet::{sparkdash, ssh};
+use crate::config::{Appearance, FleetSource, Language, Store, WindowKind, WindowSettings};
+use crate::fleet::{Fleet, sparkdash, ssh};
+use crate::floating;
 use crate::i18n::Lang;
 use crate::metrics::{History, Sampler};
 use crate::output;
@@ -36,6 +38,14 @@ pub struct Status {
     pub appearance: Appearance,
     /// The language in use, with `Language::Auto` resolved.
     pub lang: Lang,
+    pub window: WindowSettings,
+}
+
+/// A picture for the floating window: premultiplied RGBA, opaque.
+pub struct Frame {
+    pub rgba: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
 }
 
 enum Command {
@@ -43,6 +53,11 @@ enum Command {
     Rotate(bool),
     Language(Language),
     Appearance(Appearance),
+    Window(WindowKind),
+    WindowSize(u32),
+    WindowMoved((i32, i32)),
+    /// Pixels per point of the screen the floating window is on.
+    Backing(f64),
     Stop,
 }
 
@@ -52,13 +67,21 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn start(on_status: impl Fn(Status) + Send + 'static) -> Self {
+    /// `on_status` hears what the menu shows; `on_frame` gets the floating window's pictures.
+    pub fn start(on_status: impl Fn(Status) + Send + 'static, on_frame: impl Fn(Frame) + Send + 'static) -> Self {
         let (tx, rx) = mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("engine".into())
             .spawn(move || {
-                let mut w = Worker::new();
+                let mut w = Worker::new(Box::new(on_frame));
                 let mut last: Option<Status> = None;
+                let mut report = |w: &Worker| {
+                    let s = w.status();
+                    if last.as_ref() != Some(&s) {
+                        on_status(s.clone());
+                        last = Some(s);
+                    }
+                };
                 loop {
                     // Sleep until just after the next full second, so the clock turns on time.
                     let deadline = Instant::now() + until_next_second();
@@ -67,21 +90,35 @@ impl Engine {
                         if now >= deadline {
                             break;
                         }
-                        match rx.recv_timeout(deadline - now) {
-                            Ok(Command::Calibrate(d)) => w.calibrate_until = Some(Instant::now() + d),
+                        let redraw = match rx.recv_timeout(deadline - now) {
+                            Ok(Command::Calibrate(d)) => {
+                                w.calibrate_until = Some(Instant::now() + d);
+                                true
+                            }
                             Ok(Command::Rotate(on)) => w.change(|s| s.display.rotate_180 = on),
                             Ok(Command::Language(l)) => w.change(|s| s.language = l),
                             Ok(Command::Appearance(a)) => w.change(|s| s.appearance = a),
+                            Ok(Command::Window(k)) => w.change(|s| s.window.show = k),
+                            Ok(Command::WindowSize(n)) => w.change(|s| s.window.size = n),
+                            Ok(Command::WindowMoved(p)) => {
+                                w.change(|s| s.window.position = Some(p));
+                                false
+                            }
+                            Ok(Command::Backing(b)) => {
+                                w.backing = b;
+                                true
+                            }
                             Ok(Command::Stop) | Err(RecvTimeoutError::Disconnected) => return,
                             Err(RecvTimeoutError::Timeout) => break,
+                        };
+                        // The window answers a click at once rather than on the next second.
+                        if redraw {
+                            w.draw_window();
                         }
+                        report(&w);
                     }
                     w.tick();
-                    let s = w.status();
-                    if last.as_ref() != Some(&s) {
-                        on_status(s.clone());
-                        last = Some(s);
-                    }
+                    report(&w);
                 }
             })
             .expect("start engine thread");
@@ -102,6 +139,23 @@ impl Engine {
 
     pub fn set_appearance(&self, appearance: Appearance) {
         let _ = self.tx.send(Command::Appearance(appearance));
+    }
+
+    pub fn set_window(&self, kind: WindowKind) {
+        let _ = self.tx.send(Command::Window(kind));
+    }
+
+    pub fn set_window_size(&self, percent: u32) {
+        let _ = self.tx.send(Command::WindowSize(percent));
+    }
+
+    /// Remembers where the floating window was left.
+    pub fn window_moved(&self, position: (i32, i32)) {
+        let _ = self.tx.send(Command::WindowMoved(position));
+    }
+
+    pub fn set_backing_scale(&self, scale: f64) {
+        let _ = self.tx.send(Command::Backing(scale));
     }
 
     /// Stops the thread and releases the panel.
@@ -129,8 +183,14 @@ struct Worker {
     next_attempt: Instant,
     calibrate_until: Option<Instant>,
     history: HashMap<String, History>,
+    /// The machines as last read, for pictures drawn between seconds.
+    machines_now: Option<Fleet>,
     fleet_shown: Option<bool>,
     fleet: Option<(usize, usize)>,
+    /// The floating window's canvas, with the kind and scale it was made for.
+    window: Option<((WindowKind, u32), Canvas)>,
+    backing: f64,
+    on_frame: Box<dyn Fn(Frame) + Send>,
     lang: Lang,
     system_dark: bool,
     ticks: u64,
@@ -140,7 +200,7 @@ struct Worker {
 }
 
 impl Worker {
-    fn new() -> Self {
+    fn new(on_frame: Box<dyn Fn(Frame) + Send>) -> Self {
         let store = Store::open();
         let sparkdash = sparkdash::Client::start(store.current.sparkdash_address());
         let machines = ssh::Client::new();
@@ -161,8 +221,13 @@ impl Worker {
             next_attempt: Instant::now(),
             calibrate_until: None,
             history: HashMap::new(),
+            machines_now: None,
             fleet_shown: None,
             fleet: None,
+            window: None,
+            // Most Macs have a Retina screen; the window says otherwise once it is up.
+            backing: 2.0,
+            on_frame,
             lang,
             system_dark: platform::system_dark(),
             ticks: 0,
@@ -171,13 +236,19 @@ impl Worker {
         }
     }
 
-    /// Changes a setting from the menu and writes the settings file.
-    fn change(&mut self, f: impl FnOnce(&mut crate::config::Settings)) {
+    /// Changes a setting from the menu and writes the settings file. Returns true
+    /// (the pictures change) unless the setting already had that value.
+    fn change(&mut self, f: impl FnOnce(&mut crate::config::Settings)) -> bool {
+        let before = self.store.current.clone();
         f(&mut self.store.current);
+        if self.store.current == before {
+            return false;
+        }
         if let Err(e) = self.store.save() {
             eprintln!("FleetStrip: settings not saved: {e}");
         }
         self.settings_changed();
+        true
     }
 
     fn settings_changed(&mut self) {
@@ -200,6 +271,7 @@ impl Worker {
             language: s.language,
             appearance: s.appearance,
             lang: self.lang,
+            window: s.window.clone(),
         }
     }
 
@@ -237,8 +309,14 @@ impl Worker {
             eprintln!("FleetStrip: showing {}", if shows_fleet { "this Mac and the fleet" } else { "this Mac only" });
             self.fleet_shown = Some(shows_fleet);
         }
+        self.machines_now = fleet;
+        if self.calibrate_until.is_some_and(|t| Instant::now() >= t) {
+            self.calibrate_until = None;
+        }
 
         let sampled = Instant::now();
+        let shared = self.draw_window();
+        let window_drawn = Instant::now();
         self.connect_if_needed();
         if self.panel.is_none() {
             return;
@@ -247,12 +325,10 @@ impl Worker {
         let mode = self.mode();
         let strings = self.lang.strings();
         let Ok(canvas) = &mut self.canvas else { return };
-        canvas.set_theme(Theme::get(mode));
-        if self.calibrate_until.is_some_and(|t| Instant::now() < t) {
-            screens::calibration(canvas, strings);
-        } else {
-            self.calibrate_until = None;
-            screens::draw(canvas, strings, self.sampler.now(), fleet.as_ref(), &self.history, &LocalTime::now());
+        if !shared {
+            canvas.set_theme(Theme::get(mode));
+            let calibrating = self.calibrate_until.is_some();
+            draw_strip(canvas, strings, calibrating, self.sampler.now(), self.machines_now.as_ref(), &self.history);
         }
         let drawn = Instant::now();
         let s = &self.store.current;
@@ -265,8 +341,9 @@ impl Worker {
         let result = self.panel.as_mut().map(|p| p.send_jpeg(&jpeg));
         if self.timing {
             eprintln!(
-                "FleetStrip: sample {:.1} ms, draw {:.1} ms, encode {:.1} ms ({} KB), send {:.1} ms",
+                "FleetStrip: sample {:.1} ms, window {:.1} ms, draw {:.1} ms, encode {:.1} ms ({} KB), send {:.1} ms",
                 (sampled - started).as_secs_f64() * 1e3,
+                (window_drawn - sampled).as_secs_f64() * 1e3,
                 (drawn - draw_start).as_secs_f64() * 1e3,
                 (encoded - drawn).as_secs_f64() * 1e3,
                 jpeg.len() / 1024,
@@ -279,6 +356,55 @@ impl Worker {
             self.state = PanelState::Searching;
             self.next_attempt = Instant::now() + Duration::from_secs(1);
         }
+    }
+
+    /// Draws the floating window's picture at the size it is shown, if it is.
+    /// Returns true if that is also the panel's picture: the strip at one pixel
+    /// per unit (50% on a Retina screen) is drawn once, on the panel's canvas.
+    fn draw_window(&mut self) -> bool {
+        let ws = &self.store.current.window;
+        if !floating::SUPPORTED || ws.show == WindowKind::Off {
+            self.window = None;
+            return false;
+        }
+        // Before the first reading there is nothing to show yet.
+        if self.ticks == 0 {
+            return false;
+        }
+        let kind = ws.show;
+        let scale = (ws.fraction() * self.backing.clamp(1.0, 4.0)) as f32;
+        let shared = kind == WindowKind::Strip && scale == 1.0;
+        let key = (kind, scale.to_bits());
+        if shared {
+            self.window = None;
+        } else if self.window.as_ref().map(|(k, _)| *k) != Some(key) {
+            let (w, h) = floating::layout(kind);
+            self.window = match Canvas::scaled(w, h, scale) {
+                Ok(c) => Some((key, c)),
+                Err(e) => {
+                    eprintln!("FleetStrip: cannot draw the window: {e}");
+                    None
+                }
+            };
+        }
+        let mode = self.mode();
+        let strings = self.lang.strings();
+        let canvas = match (&mut self.window, &mut self.canvas) {
+            (Some((_, c)), _) => c,
+            (None, Ok(c)) if shared => c,
+            _ => return false,
+        };
+        canvas.set_theme(Theme::get(mode));
+        match kind {
+            WindowKind::Square => screens::square(canvas, strings, self.sampler.now()),
+            _ => {
+                let calibrating = self.calibrate_until.is_some();
+                draw_strip(canvas, strings, calibrating, self.sampler.now(), self.machines_now.as_ref(), &self.history);
+            }
+        }
+        let p = &canvas.pixmap;
+        (self.on_frame)(Frame { rgba: p.data().to_vec(), width: p.width(), height: p.height() });
+        shared
     }
 
     fn connect_if_needed(&mut self) {
@@ -300,5 +426,21 @@ impl Worker {
                 self.next_attempt = Instant::now() + Duration::from_secs(2);
             }
         }
+    }
+}
+
+/// The panel's picture: the calibration picture, or this machine with the fleet.
+fn draw_strip(
+    canvas: &mut Canvas,
+    strings: &crate::i18n::Strings,
+    calibrating: bool,
+    local: &crate::metrics::LocalSnapshot,
+    fleet: Option<&Fleet>,
+    history: &HashMap<String, History>,
+) {
+    if calibrating {
+        screens::calibration(canvas, strings);
+    } else {
+        screens::draw(canvas, strings, local, fleet, history, &LocalTime::now());
     }
 }

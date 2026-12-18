@@ -1,9 +1,9 @@
-//! The menu bar app: an icon with a menu, and the engine behind it.
+//! The menu bar app: an icon with a menu, the floating window, and the engine behind them.
 
-use crate::config::{self, Appearance, FleetSource, Language};
-use crate::engine::{Engine, PanelState, Status};
+use crate::config::{self, Appearance, FleetSource, Language, WindowKind, WindowSettings};
+use crate::engine::{Engine, Frame, PanelState, Status};
 use crate::i18n::{Lang, Strings};
-use crate::{icon, platform};
+use crate::{floating, icon, platform};
 use platform::LoginItem;
 use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
@@ -14,6 +14,10 @@ use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 enum UserEvent {
     Menu(MenuEvent),
     Status(Status),
+    /// A picture for the floating window.
+    Frame(Frame),
+    /// The floating window was moved or clicked.
+    Window(floating::Event),
 }
 
 fn tray_icon(ok: bool) -> Option<Icon> {
@@ -26,6 +30,9 @@ struct Items {
     fleet_line: MenuItem,
     calibrate: MenuItem,
     rotate: CheckMenuItem,
+    window: Submenu,
+    window_kinds: Vec<(WindowKind, CheckMenuItem)>,
+    window_sizes: Vec<(u32, CheckMenuItem)>,
     appearance: Submenu,
     appearances: Vec<(Appearance, CheckMenuItem)>,
     language: Submenu,
@@ -48,6 +55,16 @@ impl Items {
             fleet_line: MenuItem::new(t.fleet_connecting, false, None),
             calibrate: MenuItem::new(t.show_calibration, true, None),
             rotate: CheckMenuItem::new(t.rotate, true, false, None),
+            window: Submenu::new(t.floating_window, true),
+            window_kinds: vec![
+                (WindowKind::Off, CheckMenuItem::new(t.window_off, true, false, None)),
+                (WindowKind::Strip, CheckMenuItem::new(t.window_strip, true, false, None)),
+                (WindowKind::Square, CheckMenuItem::new(t.window_square, true, false, None)),
+            ],
+            window_sizes: WindowSettings::SIZES
+                .iter()
+                .map(|&n| (n, CheckMenuItem::new(format!("{n}%"), true, false, None)))
+                .collect(),
             appearance: Submenu::new(t.appearance, true),
             appearances: vec![
                 (Appearance::Auto, CheckMenuItem::new(t.match_system, true, false, None)),
@@ -78,12 +95,24 @@ impl Items {
         for (_, item) in &self.languages[1..] {
             let _ = self.language.append(item);
         }
+        for (_, item) in &self.window_kinds {
+            let _ = self.window.append(item);
+        }
+        let _ = self.window.append(&PredefinedMenuItem::separator());
+        for (_, item) in &self.window_sizes {
+            let _ = self.window.append(item);
+        }
         let _ = menu.append_items(&[
             &self.panel_line,
             &self.fleet_line,
             &PredefinedMenuItem::separator(),
             &self.calibrate,
             &self.rotate,
+        ]);
+        if floating::SUPPORTED {
+            let _ = menu.append(&self.window);
+        }
+        let _ = menu.append_items(&[
             &self.appearance,
             &self.language,
             &PredefinedMenuItem::separator(),
@@ -100,6 +129,14 @@ impl Items {
     fn relabel(&self, t: &Strings) {
         self.calibrate.set_text(t.show_calibration);
         self.rotate.set_text(t.rotate);
+        self.window.set_text(t.floating_window);
+        for (k, item) in &self.window_kinds {
+            item.set_text(match k {
+                WindowKind::Off => t.window_off,
+                WindowKind::Strip => t.window_strip,
+                WindowKind::Square => t.window_square,
+            });
+        }
         self.appearance.set_text(t.appearance);
         for (a, item) in &self.appearances {
             item.set_text(match a {
@@ -130,6 +167,7 @@ impl Items {
             (FleetSource::Machines, None) => t.machines_connecting.to_string(),
         });
         self.rotate.set_checked(s.rotate_180);
+        self.check_window(s.window.show, (s.window.fraction() * 100.0).round() as u32);
         for (a, item) in &self.appearances {
             item.set_checked(*a == s.appearance);
         }
@@ -144,6 +182,23 @@ impl Items {
 
     fn language_for(&self, id: &MenuId) -> Option<Language> {
         self.languages.iter().find(|(_, i)| i.id() == id).map(|(l, _)| *l)
+    }
+
+    fn window_kind_for(&self, id: &MenuId) -> Option<WindowKind> {
+        self.window_kinds.iter().find(|(_, i)| i.id() == id).map(|(k, _)| *k)
+    }
+
+    fn window_size_for(&self, id: &MenuId) -> Option<u32> {
+        self.window_sizes.iter().find(|(_, i)| i.id() == id).map(|(n, _)| *n)
+    }
+
+    fn check_window(&self, kind: WindowKind, size: u32) {
+        for (k, item) in &self.window_kinds {
+            item.set_checked(*k == kind);
+        }
+        for (n, item) in &self.window_sizes {
+            item.set_checked(*n == size);
+        }
     }
 }
 
@@ -160,9 +215,19 @@ pub fn run() -> ! {
         let _ = proxy.send_event(UserEvent::Menu(e));
     })));
     let proxy = event_loop.create_proxy();
-    let mut engine = Some(Engine::start(move |s| {
-        let _ = proxy.send_event(UserEvent::Status(s));
-    }));
+    let frames = event_loop.create_proxy();
+    let mut engine = Some(Engine::start(
+        move |s| {
+            let _ = proxy.send_event(UserEvent::Status(s));
+        },
+        move |f| {
+            let _ = frames.send_event(UserEvent::Frame(f));
+        },
+    ));
+    let proxy = event_loop.create_proxy();
+    let mut window = platform::FloatingWindow::new(move |e| {
+        let _ = proxy.send_event(UserEvent::Window(e));
+    });
     let awake = platform::keep_awake();
 
     let mut lang = config::Store::open().current.language.resolve();
@@ -188,12 +253,22 @@ pub fn run() -> ! {
                     items.relabel(lang.strings());
                 }
                 items.show(&s);
+                window.apply(&s.window);
                 let ok = s.panel == PanelState::Connected;
                 if shown_ok != Some(ok) {
                     if let Some(t) = &tray {
                         let _ = t.set_icon_templated(tray_icon(ok));
                     }
                     shown_ok = Some(ok);
+                }
+            }
+            Event::UserEvent(UserEvent::Frame(f)) => window.show_picture(f.rgba, f.width, f.height),
+            Event::UserEvent(UserEvent::Window(e)) => {
+                let Some(eng) = &engine else { return };
+                match e {
+                    floating::Event::Moved(position) => eng.window_moved(position),
+                    floating::Event::Backing(scale) => eng.set_backing_scale(scale),
+                    floating::Event::Menu => show_menu_at(&menu, &window),
                 }
             }
             Event::UserEvent(UserEvent::Menu(e)) => {
@@ -212,6 +287,14 @@ pub fn run() -> ! {
                         item.set_checked(*other == l);
                     }
                     eng.set_language(l);
+                } else if let Some(k) = items.window_kind_for(&e.id) {
+                    let size = items.window_sizes.iter().find(|(_, i)| i.is_checked()).map_or(50, |(n, _)| *n);
+                    items.check_window(k, size);
+                    eng.set_window(k);
+                } else if let Some(n) = items.window_size_for(&e.id) {
+                    let kind = items.window_kinds.iter().find(|(_, i)| i.is_checked()).map_or(WindowKind::Off, |(k, _)| *k);
+                    items.check_window(kind, n);
+                    eng.set_window_size(n);
                 } else if e.id == items.settings.id() {
                     if let Some(p) = config::path() {
                         platform::open_for_editing(&p);
@@ -233,4 +316,16 @@ pub fn run() -> ! {
             _ => {}
         }
     })
+}
+
+/// The menu bar menu, opened under the mouse on the floating window.
+fn show_menu_at(menu: &Menu, window: &platform::FloatingWindow) {
+    #[cfg(target_os = "macos")]
+    if let Some(view) = window.view() {
+        use tray_icon::menu::ContextMenu;
+        // SAFETY: the view belongs to the window, which stays open while the menu is up.
+        unsafe { menu.show_context_menu_for_nsview(view, None) };
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (menu, window);
 }
