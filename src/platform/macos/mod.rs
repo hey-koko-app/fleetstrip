@@ -1,0 +1,153 @@
+//! macOS: system fonts, language and appearance, App Nap, the login item,
+//! opening the settings file.
+
+pub mod cf;
+pub mod iokit;
+
+use super::{FaceSource, FontSet, LoginItem, collection_index};
+use cf::Cf;
+use core_foundation_sys::base::CFTypeRef;
+use core_foundation_sys::string::CFStringRef;
+use core_foundation_sys::url::{CFURLGetFileSystemRepresentation, CFURLRef};
+use objc2::rc::Retained;
+use objc2::runtime::{AnyClass, AnyObject};
+use objc2::msg_send;
+use objc2_foundation::{NSActivityOptions, NSError, NSProcessInfo, NSString};
+use std::ffi::c_void;
+use std::path::{Path, PathBuf};
+
+#[link(name = "CoreText", kind = "framework")]
+unsafe extern "C" {
+    static kCTFontURLAttribute: CFStringRef;
+    fn CTFontCreateWithName(name: CFStringRef, size: f64, matrix: *const c_void) -> CFTypeRef;
+    fn CTFontCopyPostScriptName(font: CFTypeRef) -> CFStringRef;
+    fn CTFontCopyAttribute(font: CFTypeRef, attribute: CFStringRef) -> CFTypeRef;
+}
+
+#[link(name = "ServiceManagement", kind = "framework")]
+unsafe extern "C" {}
+
+/// Where an installed font lives. None if CoreText would substitute another font.
+fn font_file(postscript_name: &str) -> Option<PathBuf> {
+    let name = cf::string(postscript_name);
+    // SAFETY: CoreText calls with valid arguments; results are owned by Cf.
+    unsafe {
+        let font = Cf::owned(CTFontCreateWithName(name.ptr() as CFStringRef, 12.0, std::ptr::null()))?;
+        let actual = Cf::owned(CTFontCopyPostScriptName(font.ptr()) as CFTypeRef)?;
+        if cf::to_string(actual.ptr()).as_deref() != Some(postscript_name) {
+            return None;
+        }
+        let url = Cf::owned(CTFontCopyAttribute(font.ptr(), kCTFontURLAttribute))?;
+        let mut buf = [0u8; 1024];
+        if CFURLGetFileSystemRepresentation(url.ptr() as CFURLRef, 1, buf.as_mut_ptr(), buf.len() as _) == 0 {
+            return None;
+        }
+        let end = buf.iter().position(|&b| b == 0)?;
+        Some(PathBuf::from(String::from_utf8_lossy(&buf[..end]).into_owned()))
+    }
+}
+
+fn named(postscript_names: [&str; 3]) -> [Option<FaceSource>; 3] {
+    postscript_names.map(|n| {
+        let path = font_file(n)?;
+        let index = collection_index(&path, n)?;
+        Some(FaceSource { path, index, weight: None })
+    })
+}
+
+/// SF Pro Rounded for Latin text and digits (the look of the system's rounded
+/// design), PingFang SC for Chinese. Both ship with macOS; nothing is bundled.
+pub fn font_set() -> FontSet {
+    let rounded = ["/System/Library/Fonts/SFNSRounded.ttf", "/System/Library/Fonts/SFNS.ttf"]
+        .iter()
+        .map(PathBuf::from)
+        .find(|p| p.exists());
+    // Medium, Semibold and Bold as named in the font.
+    let latin = [508.0, 590.8, 700.0].map(|w| rounded.clone().map(|path| FaceSource { path, index: 0, weight: Some(w) }));
+    let mut cjk = named(["PingFangSC-Medium", "PingFangSC-Semibold", "PingFangSC-Semibold"]);
+    if cjk.iter().all(Option::is_none) {
+        cjk = named(["HiraginoSansGB-W3", "HiraginoSansGB-W6", "HiraginoSansGB-W6"]);
+    }
+    FontSet { latin, cjk }
+}
+
+/// The user's languages in order of preference, such as ["zh-Hans-CN", "en-US"].
+pub fn preferred_languages() -> Vec<String> {
+    objc2::rc::autoreleasepool(|_| {
+        objc2_foundation::NSLocale::preferredLanguages().iter().map(|s| s.to_string()).collect()
+    })
+}
+
+/// Whether the system appearance is dark right now. Reads the global preference
+/// that System Settings writes, also when it switches by itself at dusk and dawn.
+pub fn system_dark() -> bool {
+    use core_foundation_sys::preferences::{
+        CFPreferencesAppSynchronize, CFPreferencesCopyAppValue, kCFPreferencesAnyApplication,
+    };
+    let key = cf::string("AppleInterfaceStyle");
+    // SAFETY: plain preference reads; the value is owned by Cf.
+    unsafe {
+        CFPreferencesAppSynchronize(kCFPreferencesAnyApplication);
+        Cf::owned(CFPreferencesCopyAppValue(key.ptr() as CFStringRef, kCFPreferencesAnyApplication))
+            .and_then(|v| cf::to_string(v.ptr()))
+            .is_some_and(|v| v.eq_ignore_ascii_case("dark"))
+    }
+}
+
+/// Without this macOS throttles the timers of an app that has no window, and the
+/// panel falls back to its logo. Keep the returned token for as long as the app runs.
+pub fn keep_awake() -> Option<Box<dyn std::any::Any>> {
+    let info = NSProcessInfo::processInfo();
+    let token = info.beginActivityWithOptions_reason(
+        NSActivityOptions::UserInitiatedAllowingIdleSystemSleep,
+        &NSString::from_str("Keeps the USB panel updated"),
+    );
+    Some(Box::new(token))
+}
+
+fn in_app_bundle() -> bool {
+    std::env::current_exe().is_ok_and(|p| p.to_string_lossy().contains(".app/Contents/MacOS/"))
+}
+
+fn main_app_service() -> Option<(&'static AnyClass, Retained<AnyObject>)> {
+    if !in_app_bundle() {
+        return None;
+    }
+    let class = AnyClass::get(c"SMAppService")?;
+    // SAFETY: +[SMAppService mainAppService] takes no arguments and returns an object.
+    let service: Option<Retained<AnyObject>> = unsafe { msg_send![class, mainAppService] };
+    Some((class, service?))
+}
+
+pub fn login_item() -> LoginItem {
+    let Some((_, service)) = main_app_service() else { return LoginItem::Unavailable };
+    // SAFETY: -[SMAppService status] returns an NSInteger.
+    let status: isize = unsafe { msg_send![&*service, status] };
+    match status {
+        1 => LoginItem::On,
+        2 => LoginItem::NeedsApproval,
+        _ => LoginItem::Off,
+    }
+}
+
+pub fn set_login_item(on: bool) -> Result<LoginItem, String> {
+    let (class, service) = main_app_service().ok_or("run FleetStrip.app to change this")?;
+    // SAFETY: both methods take an NSError out-parameter and return BOOL.
+    let result: Result<(), Retained<NSError>> = unsafe {
+        if on { msg_send![&*service, registerAndReturnError: _] } else { msg_send![&*service, unregisterAndReturnError: _] }
+    };
+    if let Err(e) = result {
+        return Err(e.localizedDescription().to_string());
+    }
+    let state = login_item();
+    if state == LoginItem::NeedsApproval {
+        // SAFETY: class method without arguments.
+        let _: () = unsafe { msg_send![class, openSystemSettingsLoginItems] };
+    }
+    Ok(state)
+}
+
+/// Opens a text file in the user's default text editor.
+pub fn open_for_editing(path: &Path) {
+    let _ = std::process::Command::new("/usr/bin/open").arg("-t").arg(path).spawn();
+}

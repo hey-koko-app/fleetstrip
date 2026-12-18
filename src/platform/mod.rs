@@ -1,0 +1,74 @@
+//! What differs between operating systems: fonts, the user's language and
+//! appearance, keeping the app awake, the login item, opening a file.
+//! Readings of the machine live in `metrics`.
+
+use std::path::PathBuf;
+
+/// One face in a font file, with the weight to select on a variable font.
+#[derive(Clone, Debug)]
+pub struct FaceSource {
+    pub path: PathBuf,
+    pub index: u32,
+    pub weight: Option<f32>,
+}
+
+/// Faces for the three weights the screens use (medium, semibold, bold):
+/// one set for Latin text and digits, one for Chinese.
+#[derive(Default)]
+pub struct FontSet {
+    pub latin: [Option<FaceSource>; 3],
+    pub cjk: [Option<FaceSource>; 3],
+}
+
+/// Maps a font file once and keeps it for the life of the process. A CJK
+/// collection is tens of megabytes, so it is never read into memory whole:
+/// only the pages actually used are loaded.
+pub fn map_file(path: &std::path::Path) -> Option<&'static [u8]> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static FILES: OnceLock<Mutex<HashMap<PathBuf, &'static [u8]>>> = OnceLock::new();
+    let mut files = FILES.get_or_init(Default::default).lock().ok()?;
+    if let Some(d) = files.get(path) {
+        return Some(d);
+    }
+    let file = std::fs::File::open(path).ok()?;
+    // SAFETY: system font files are not modified while we run.
+    let mmap = unsafe { memmap2::Mmap::map(&file) }.ok()?;
+    let data: &'static [u8] = &Box::leak(Box::new(mmap))[..];
+    files.insert(path.to_path_buf(), data);
+    Some(data)
+}
+
+/// Index of the face called `postscript_name` inside a font collection.
+pub fn collection_index(path: &std::path::Path, postscript_name: &str) -> Option<u32> {
+    use rustybuzz::ttf_parser::{Face, fonts_in_collection, name_id};
+    let data = map_file(path)?;
+    (0..fonts_in_collection(data).unwrap_or(1)).find(|&i| {
+        Face::parse(data, i).ok().is_some_and(|f| {
+            f.names().into_iter().any(|n| {
+                n.name_id == name_id::POST_SCRIPT_NAME && n.to_string().as_deref() == Some(postscript_name)
+            })
+        })
+    })
+}
+
+#[cfg(target_os = "macos")]
+pub mod macos;
+#[cfg(target_os = "macos")]
+pub use macos::{font_set, keep_awake, login_item, open_for_editing, preferred_languages, set_login_item, system_dark};
+
+#[cfg(not(target_os = "macos"))]
+mod other;
+#[cfg(not(target_os = "macos"))]
+pub use other::{font_set, keep_awake, login_item, open_for_editing, preferred_languages, set_login_item, system_dark};
+
+/// Whether the app starts by itself after the user logs in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoginItem {
+    On,
+    Off,
+    /// Registered, but the user still has to allow it in System Settings.
+    NeedsApproval,
+    /// Not possible here, for example when not running from an app bundle.
+    Unavailable,
+}
