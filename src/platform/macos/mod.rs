@@ -1,7 +1,8 @@
 //! macOS: system fonts, language and appearance, App Nap, the login item,
-//! opening the settings file.
+//! opening the settings file, the floating window.
 
 pub mod cf;
+pub mod floating;
 pub mod iokit;
 
 use super::{FaceSource, FontSet, LoginItem, collection_index};

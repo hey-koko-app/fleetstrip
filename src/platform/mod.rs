@@ -1,5 +1,6 @@
 //! What differs between operating systems: fonts, the user's language and
-//! appearance, keeping the app awake, the login item, opening a file.
+//! appearance, keeping the app awake, the login item, opening a file, the
+//! floating window.
 //! Readings of the machine live in `metrics`.
 
 use std::path::PathBuf;
@@ -55,12 +56,16 @@ pub fn collection_index(path: &std::path::Path, postscript_name: &str) -> Option
 #[cfg(target_os = "macos")]
 pub mod macos;
 #[cfg(target_os = "macos")]
+pub use macos::floating::FloatingWindow;
+#[cfg(target_os = "macos")]
 pub use macos::{font_set, keep_awake, login_item, open_for_editing, preferred_languages, set_login_item, system_dark};
 
 #[cfg(not(target_os = "macos"))]
 mod other;
 #[cfg(not(target_os = "macos"))]
-pub use other::{font_set, keep_awake, login_item, open_for_editing, preferred_languages, set_login_item, system_dark};
+pub use other::{
+    FloatingWindow, font_set, keep_awake, login_item, open_for_editing, preferred_languages, set_login_item, system_dark,
+};
 
 /// Whether the app starts by itself after the user logs in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

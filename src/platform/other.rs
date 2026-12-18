@@ -1,6 +1,8 @@
 //! Placeholders so the crate builds on Linux and Windows. The ports fill these in.
 
 use super::{FaceSource, FontSet, LoginItem};
+use crate::config::WindowSettings;
+use crate::floating::Event;
 use std::path::{Path, PathBuf};
 
 pub fn font_set() -> FontSet {
@@ -46,4 +48,21 @@ pub fn set_login_item(_on: bool) -> Result<LoginItem, String> {
 pub fn open_for_editing(path: &Path) {
     let opener = if cfg!(windows) { "notepad" } else { "xdg-open" };
     let _ = std::process::Command::new(opener).arg(path).spawn();
+}
+
+/// No floating window yet: `floating::SUPPORTED` is false, so the menu does not offer it.
+pub struct FloatingWindow;
+
+impl FloatingWindow {
+    pub fn new(_on_event: impl Fn(Event) + 'static) -> Self {
+        Self
+    }
+
+    pub fn apply(&mut self, _settings: &WindowSettings) {}
+
+    pub fn show_picture(&mut self, _rgba: Vec<u8>, _width: u32, _height: u32) {}
+
+    pub fn view(&self) -> Option<*const std::ffi::c_void> {
+        None
+    }
 }

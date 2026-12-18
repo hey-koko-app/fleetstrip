@@ -1,0 +1,349 @@
+//! The floating window on macOS: a borderless panel above other windows and on
+//! every Space, which does not take the focus from the app in front. It shows
+//! the engine's pictures as the contents of its layer, and moves itself when
+//! dragged, snapping to the edges of the screen.
+
+use crate::config::{WindowKind, WindowSettings};
+use crate::floating::{self, Event, Frame};
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2_app_kit::{
+    NSBackingStoreType, NSColor, NSColorSpace, NSEvent, NSEventModifierFlags, NSFloatingWindowLevel, NSPanel, NSResponder, NSScreen,
+    NSView, NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowStyleMask,
+};
+use objc2_core_foundation::{CFRetained, CFType};
+use objc2_core_graphics::{
+    CGBitmapInfo, CGColorRenderingIntent, CGColorSpace, CGDataProvider, CGImage, CGImageAlphaInfo, kCGColorSpaceSRGB,
+};
+use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize};
+use objc2_quartz_core::{CALayer, CATransaction, kCACornerCurveContinuous, kCAGravityResize};
+use std::cell::Cell;
+use std::ffi::c_void;
+use std::ptr::NonNull;
+use std::rc::Rc;
+
+type OnEvent = Rc<dyn Fn(Event)>;
+
+#[derive(Clone, Copy)]
+struct Drag {
+    /// Where the mouse went down and where the window was, in screen points.
+    mouse: NSPoint,
+    origin: NSPoint,
+    moved: bool,
+}
+
+struct Ivars {
+    drag: Cell<Option<Drag>>,
+    on_event: OnEvent,
+}
+
+define_class!(
+    // SAFETY: NSView has no subclassing requirements, and FloatView does not implement Drop.
+    #[unsafe(super(NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Ivars]
+    struct FloatView;
+
+    impl FloatView {
+        /// The first click on an inactive app's window already starts a drag.
+        #[unsafe(method(acceptsFirstMouse:))]
+        fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
+            true
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: &NSEvent) {
+            if event.modifierFlags().contains(NSEventModifierFlags::Control) {
+                (self.ivars().on_event)(Event::Menu);
+                return;
+            }
+            let Some(window) = self.window() else { return };
+            let origin = window.frame().origin;
+            self.ivars().drag.set(Some(Drag { mouse: NSEvent::mouseLocation(), origin, moved: false }));
+        }
+
+        #[unsafe(method(mouseDragged:))]
+        fn mouse_dragged(&self, _event: &NSEvent) {
+            let (Some(mut drag), Some(window)) = (self.ivars().drag.get(), self.window()) else { return };
+            // Screen coordinates, so the window moving under the mouse does not feed back.
+            let mouse = NSEvent::mouseLocation();
+            let size = window.frame().size;
+            let wanted = Frame::new(
+                drag.origin.x + mouse.x - drag.mouse.x,
+                drag.origin.y + mouse.y - drag.mouse.y,
+                size.width,
+                size.height,
+            );
+            let to = match screen_at(self.mtm(), mouse) {
+                Some(screen) => floating::snap(wanted, frame(screen.visibleFrame())),
+                None => wanted,
+            };
+            window.setFrameOrigin(NSPoint::new(to.x, to.y));
+            drag.moved = true;
+            self.ivars().drag.set(Some(drag));
+        }
+
+        #[unsafe(method(mouseUp:))]
+        fn mouse_up(&self, _event: &NSEvent) {
+            let (Some(drag), Some(window)) = (self.ivars().drag.take(), self.window()) else { return };
+            if drag.moved {
+                (self.ivars().on_event)(Event::Moved(saved_position(self.mtm(), frame(window.frame()))));
+            }
+        }
+
+        #[unsafe(method(rightMouseDown:))]
+        fn right_mouse_down(&self, _event: &NSEvent) {
+            (self.ivars().on_event)(Event::Menu);
+        }
+
+        /// Dragged onto a screen with another pixel density.
+        #[unsafe(method(viewDidChangeBackingProperties))]
+        fn backing_changed(&self) {
+            if let Some(window) = self.window() {
+                (self.ivars().on_event)(Event::Backing(window.backingScaleFactor()));
+            }
+        }
+    }
+);
+
+impl FloatView {
+    fn new(mtm: MainThreadMarker, on_event: OnEvent) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(Ivars { drag: Cell::new(None), on_event });
+        let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(100.0, 100.0));
+        // SAFETY: NSView's designated initializer, on a freshly allocated view.
+        unsafe { msg_send![super(this), initWithFrame: rect] }
+    }
+}
+
+fn frame(r: NSRect) -> Frame {
+    Frame::new(r.origin.x, r.origin.y, r.size.width, r.size.height)
+}
+
+fn screens(mtm: MainThreadMarker) -> Vec<Retained<NSScreen>> {
+    NSScreen::screens(mtm).iter().collect()
+}
+
+/// The screen under a point, in screen coordinates.
+fn screen_at(mtm: MainThreadMarker, p: NSPoint) -> Option<Retained<NSScreen>> {
+    screens(mtm).into_iter().find(|s| frame(s.frame()).contains(p.x, p.y))
+}
+
+/// Height of the screen with the menu bar, whose bottom left is the origin of
+/// screen coordinates (y grows upward).
+fn primary_height(mtm: MainThreadMarker) -> f64 {
+    screens(mtm).first().map_or(0.0, |s| s.frame().size.height)
+}
+
+/// A frame's top-left corner as the settings keep it: from the top left of the main screen, y downward.
+fn saved_position(mtm: MainThreadMarker, f: Frame) -> (i32, i32) {
+    (f.x.round() as i32, (primary_height(mtm) - f.y - f.h).round() as i32)
+}
+
+/// Where a window of size `w` x `h` goes: where it was left if that is still on
+/// a screen, otherwise the top right corner of the main screen.
+fn placed(mtm: MainThreadMarker, saved: Option<(i32, i32)>, w: f64, h: f64) -> Frame {
+    if let Some((x, top)) = saved {
+        let f = Frame::new(x as f64, primary_height(mtm) - top as f64 - h, w, h);
+        let (cx, cy) = f.center();
+        if let Some(screen) = screen_at(mtm, NSPoint::new(cx, cy)) {
+            return floating::snap(f, frame(screen.visibleFrame()));
+        }
+    }
+    match screens(mtm).first() {
+        Some(screen) => {
+            let area = frame(screen.visibleFrame());
+            let corner = Frame::new(area.x + area.w - w, area.y + area.h - h, w, h);
+            floating::snap(corner, area)
+        }
+        None => Frame::new(0.0, 0.0, w, h),
+    }
+}
+
+/// An opaque RGBA picture as a CGImage, without copying the pixels.
+fn image(space: &CGColorSpace, rgba: Vec<u8>, width: u32, height: u32) -> Option<CFRetained<CGImage>> {
+    let (w, h) = (width as usize, height as usize);
+    if rgba.len() != w * h * 4 {
+        return None;
+    }
+    unsafe extern "C-unwind" fn release(info: *mut c_void, _data: NonNull<c_void>, _size: usize) {
+        // SAFETY: `info` is the box made below, released exactly once by CoreGraphics.
+        drop(unsafe { Box::from_raw(info as *mut Vec<u8>) });
+    }
+    let len = rgba.len();
+    let pixels = Box::new(rgba);
+    let data = pixels.as_ptr() as *const c_void;
+    let info = Box::into_raw(pixels) as *mut c_void;
+    // SAFETY: the provider owns the box from here and frees it through `release`.
+    // If it cannot be made the box is leaked, which only happens when memory runs out.
+    let provider = unsafe { CGDataProvider::with_data(info, data, len, Some(release)) }?;
+    // The alpha byte is ignored: the picture is opaque, which is cheaper to composite.
+    let info = CGBitmapInfo(CGImageAlphaInfo::NoneSkipLast.0);
+    // SAFETY: the sizes describe the buffer exactly; no decode array.
+    unsafe {
+        CGImage::new(
+            w,
+            h,
+            8,
+            32,
+            w * 4,
+            Some(space),
+            info,
+            Some(&provider),
+            std::ptr::null(),
+            false,
+            CGColorRenderingIntent::RenderingIntentDefault,
+        )
+    }
+}
+
+/// Runs `f` without Core Animation's implicit animations.
+fn at_once(f: impl FnOnce()) {
+    CATransaction::begin();
+    CATransaction::setDisableActions(true);
+    f();
+    CATransaction::commit();
+}
+
+struct Panel {
+    window: Retained<NSPanel>,
+    view: Retained<FloatView>,
+    layer: Retained<CALayer>,
+    /// Kind and size it shows; `WindowKind::Off` while hidden.
+    shown: (WindowKind, u32),
+    /// The shadow follows the corners once the first picture is in.
+    shadow_stale: bool,
+}
+
+pub struct FloatingWindow {
+    mtm: MainThreadMarker,
+    on_event: OnEvent,
+    space: Option<CFRetained<CGColorSpace>>,
+    panel: Option<Panel>,
+}
+
+impl FloatingWindow {
+    /// Must be made on the main thread, where AppKit runs.
+    pub fn new(on_event: impl Fn(Event) + 'static) -> Self {
+        let mtm = MainThreadMarker::new().expect("the floating window lives on the main thread");
+        // SAFETY: reading an immutable CoreGraphics constant.
+        let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }));
+        Self { mtm, on_event: Rc::new(on_event), space, panel: None }
+    }
+
+    fn create(&self) -> Panel {
+        let mtm = self.mtm;
+        let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(100.0, 100.0));
+        let style = NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel;
+        let window = NSPanel::initWithContentRect_styleMask_backing_defer(
+            NSPanel::alloc(mtm),
+            rect,
+            style,
+            NSBackingStoreType::Buffered,
+            false,
+        );
+        // SAFETY: the panel is kept in a Retained and never closed, only ordered out.
+        unsafe { window.setReleasedWhenClosed(false) };
+        window.setLevel(NSFloatingWindowLevel);
+        window.setFloatingPanel(true);
+        window.setHidesOnDeactivate(false);
+        window.setBecomesKeyOnlyIfNeeded(true);
+        window.setCollectionBehavior(
+            NSWindowCollectionBehavior::CanJoinAllSpaces
+                | NSWindowCollectionBehavior::Stationary
+                | NSWindowCollectionBehavior::FullScreenAuxiliary
+                | NSWindowCollectionBehavior::IgnoresCycle,
+        );
+        // Pictures are sRGB; with the window in sRGB too, the window server matches
+        // them to the display on the GPU instead of this process on the CPU.
+        window.setColorSpace(Some(&NSColorSpace::sRGBColorSpace()));
+        window.setOpaque(false);
+        window.setBackgroundColor(Some(&NSColor::clearColor()));
+        window.setHasShadow(true);
+        // With the default open animation the window stayed at 98% of its size, slightly blurred.
+        window.setAnimationBehavior(NSWindowAnimationBehavior::None);
+
+        let view = FloatView::new(mtm, self.on_event.clone());
+        // A layer-hosting view: AppKit leaves the layer's contents to us.
+        let layer = CALayer::new();
+        // SAFETY: plain property setters on a layer we own.
+        unsafe {
+            layer.setContentsGravity(kCAGravityResize);
+            layer.setCornerCurve(kCACornerCurveContinuous);
+        }
+        layer.setMasksToBounds(true);
+        view.setLayer(Some(&layer));
+        view.setWantsLayer(true);
+        window.setContentView(Some(&view));
+        Panel { window, view, layer, shown: (WindowKind::Off, 0), shadow_stale: true }
+    }
+
+    /// Shows, hides, resizes or places the window as the settings say. Where it
+    /// was left is read only when it first appears; after that the window itself
+    /// knows, also while hidden, so it comes back to the edges it was snapped to.
+    pub fn apply(&mut self, s: &WindowSettings) {
+        if s.show == WindowKind::Off {
+            if let Some(p) = self.panel.as_mut().filter(|p| p.shown.0 != WindowKind::Off) {
+                p.window.orderOut(None);
+                // SAFETY: clearing the contents lets the last picture go.
+                at_once(|| unsafe { p.layer.setContents(None) });
+                p.shown = (WindowKind::Off, 0);
+            }
+            return;
+        }
+        let (w, h) = floating::size(s);
+        let shown = (s.show, (s.fraction() * 100.0).round() as u32);
+        if self.panel.as_ref().is_some_and(|p| p.shown == shown) {
+            return;
+        }
+        let f = match &self.panel {
+            None => placed(self.mtm, s.position, w, h),
+            Some(p) => {
+                let now = frame(p.window.frame());
+                let (cx, cy) = now.center();
+                let area = screen_at(self.mtm, NSPoint::new(cx, cy)).map_or(now, |sc| frame(sc.visibleFrame()));
+                floating::resized(now, w, h, area)
+            }
+        };
+        if self.panel.is_none() {
+            self.panel = Some(self.create());
+        }
+        let Some(panel) = self.panel.as_mut() else { return };
+        panel.shown = shown;
+        panel.shadow_stale = true;
+        let rect = NSRect::new(NSPoint::new(f.x, f.y), NSSize::new(f.w, f.h));
+        at_once(|| {
+            panel.window.setFrame_display(rect, true);
+            panel.layer.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), rect.size));
+            panel.layer.setCornerRadius(floating::corner_radius(s));
+        });
+        panel.window.orderFrontRegardless();
+        let scale = panel.window.backingScaleFactor();
+        let position = saved_position(self.mtm, f);
+        (self.on_event)(Event::Backing(scale));
+        if s.position != Some(position) {
+            (self.on_event)(Event::Moved(position));
+        }
+    }
+
+    pub fn show_picture(&mut self, rgba: Vec<u8>, width: u32, height: u32) {
+        let (Some(panel), Some(space)) = (&mut self.panel, &self.space) else { return };
+        // A picture still on its way when the window was hidden.
+        if panel.shown.0 == WindowKind::Off {
+            return;
+        }
+        let Some(picture) = image(space, rgba, width, height) else { return };
+        let object: &AnyObject = AsRef::<CFType>::as_ref(&*picture).as_ref();
+        // SAFETY: a CGImage is what a layer's contents take.
+        at_once(|| unsafe { panel.layer.setContents(Some(object)) });
+        if panel.shadow_stale {
+            panel.window.invalidateShadow();
+            panel.shadow_stale = false;
+        }
+    }
+
+    /// The view to anchor a context menu to.
+    pub fn view(&self) -> Option<*const c_void> {
+        self.panel.as_ref().map(|p| Retained::as_ptr(&p.view) as *const c_void)
+    }
+}
