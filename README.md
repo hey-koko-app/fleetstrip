@@ -17,14 +17,14 @@ NVIDIA DGX Sparks.
 - **Your Mac**: clock, CPU per core cluster, GPU, memory and memory pressure,
   temperature, power, fan, network and disk.
 - **Your fleet**: GPU load, temperature and power, memory and CPU of every
-  machine, health alerts, and LLM serving throughput, read from
+  machine, health alerts, and LLM serving throughput, read over SSH or from
   [sparkDash](#fleet-sources). More than five machines take turns.
-- **Falls back by itself**: when the fleet source is not running, the Mac fills
-  the whole strip.
+- **Falls back by itself**: when the fleet source is not running or no machine
+  answers, the Mac fills the whole strip.
 - **Light**: about 2% of one CPU core and about 22 MB of memory while it sends a
   new picture every second (measured on a Mac mini).
 - **No drivers, no admin rights**: it talks to the panel from user space and only
-  ever reads from the fleet source.
+  ever reads from the fleet source and the machines.
 - **Your language, your appearance**: English and Simplified Chinese, light and
   dark, each following the system unless you pick one.
 
@@ -42,8 +42,24 @@ The wire format is documented in [docs/protocol.md](docs/protocol.md).
 
 ## Fleet sources
 
+- **SSH**: FleetStrip reads each machine itself, so nothing else needs to run.
+  List the machines in the settings file (see [Use](#use)). For each one it keeps
+  a single `ssh` connection open, using your own `~/.ssh/config` and keys (no
+  password prompts), and runs a small read-only script that prints a reading
+  every two seconds:
+  - Linux (DGX Spark and other NVIDIA machines): `nvidia-smi`, `/proc/stat`,
+    `/proc/meminfo`.
+  - Windows: `nvidia-smi` and CIM through PowerShell.
+  - LLM servers on the ports you list: their Prometheus `/metrics` and
+    `/v1/models`, read with `curl` on the machine itself (vLLM, SGLang,
+    llama.cpp and others that publish token counters).
+
+  Alerts follow sparkDash's rules for GPU temperature (85 °C warns, 90 °C is
+  critical) and available memory (under 3 GB warns, under 1.5 GB is critical).
+  A Spark's whole-machine power is sparkDash's estimate: GPU + 20 W.
 - **sparkDash** (REST API, `GET /api/sparks` and `GET /api/sparks/:id/metrics`),
-  default address `http://127.0.0.1:5555`. Plain http only.
+  default address `http://127.0.0.1:5555`. Plain http only. Used when no
+  machines are listed.
 
 ## Requirements
 
@@ -67,8 +83,8 @@ the panel at a time, so quit any other panel software first.
 
 ## Use
 
-FleetStrip lives in the menu bar. Its menu shows whether the panel and the fleet
-source are connected, and offers:
+FleetStrip lives in the menu bar. Its menu shows whether the panel and the
+machines or sparkDash are connected, and offers:
 
 - **Show Calibration Picture**: three coloured lines on every edge and an arrow
   pointing up, to check the picture fits and is the right way round.
@@ -94,6 +110,27 @@ address = "http://127.0.0.1:5555"
 rotate_180 = false
 output_height = 400
 ```
+
+To read the machines directly instead of through sparkDash, add one
+`[[machines]]` table per machine. When any are listed, sparkDash is not used.
+
+```toml
+[[machines]]
+name = "DGX-Spark0"        # name on the strip; default: the host name
+ssh = "me@spark0.local"    # as ssh takes it: a Host from ~/.ssh/config, user@host
+head = true                # the head node of a cluster
+llm_ports = [8000]         # LLM servers on this machine
+
+[[machines]]
+name = "RTX5090"
+ssh = "me@gaming-pc"
+os = "windows"             # linux (default) or windows
+```
+
+Each machine must accept key login without a prompt: `ssh me@spark0.local true`
+should succeed in Terminal first. Windows needs the OpenSSH server.
+`fleetstrip snapshot out.png live` reports each machine as online or gives
+ssh's error.
 
 ## Development
 
@@ -126,7 +163,7 @@ Code map:
 |---|---|
 | `src/panel/` | USB driver for the panel ([nusb](https://crates.io/crates/nusb), pure Rust) |
 | `src/metrics/` | Readings of this machine (macOS: Mach, sysctl, IOKit, SMC) |
-| `src/fleet/` | Fleet sources (sparkDash) |
+| `src/fleet/` | Fleet sources (SSH, sparkDash) |
 | `src/screens.rs` | The layouts |
 | `src/i18n.rs` | Every word the user sees, per language |
 | `src/theme.rs` | Light and dark colours |
