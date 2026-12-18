@@ -1,6 +1,25 @@
+const HELP: &str = "\
+FleetStrip — a live status strip for your Mac and the machines around it.
+
+Usage:
+  fleetstrip                       run the menu bar app
+  fleetstrip snapshot OUT.png [MODE] [--lang en|zh-Hans] [--appearance light|dark]
+                                   draw one picture to a PNG without the panel;
+                                   MODE is local, live (default), busy, many, few or calibration
+  fleetstrip --version
+";
+
 fn main() {
-    match std::env::args().nth(1).as_deref() {
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(String::as_str) {
+        Some("snapshot") => {
+            if let Err(e) = fleetstrip::snapshot::run(&args[2..]) {
+                eprintln!("{e}");
+                std::process::exit(2);
+            }
+        }
         Some("--version" | "-V") => println!("fleetstrip {}", env!("CARGO_PKG_VERSION")),
+        Some("--help" | "-h" | "help") => print!("{HELP}"),
         _ => fleetstrip::app::run(),
     }
 }
