@@ -2,9 +2,11 @@
 //! Drives USB LCD bar panels such as the Thermalright Trofeo Vision 11.3".
 
 pub mod config;
+pub mod engine;
 pub mod fleet;
 pub mod i18n;
 pub mod metrics;
+pub mod output;
 pub mod panel;
 pub mod platform;
 pub mod render;
