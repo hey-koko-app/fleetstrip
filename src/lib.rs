@@ -1,10 +1,12 @@
 //! FleetStrip: a live status strip for your Mac and the machines around it.
 //! Drives USB LCD bar panels such as the Thermalright Trofeo Vision 11.3".
 
+pub mod app;
 pub mod config;
 pub mod engine;
 pub mod fleet;
 pub mod i18n;
+pub mod icon;
 pub mod metrics;
 pub mod output;
 pub mod panel;
