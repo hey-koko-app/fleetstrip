@@ -4,6 +4,13 @@
 **Thermalright Trofeo Vision 11.3"** 这类 USB 液晶长条屏，同时显示这台 Mac 和你的
 其他机器，比如一组 NVIDIA DGX Spark。
 
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/fleet-light.png">
+  <img src="docs/images/fleet-dark.png" alt="FleetStrip 在 1920 × 400 屏上：Mac mini 加四台 DGX Spark 和一台 RTX 5090 PC" width="100%">
+</picture>
+
+<sub>1920 × 400 的 Trofeo Vision 屏上，这台 Mac 和五台机器并排显示。图中为示例数据，由 <code>fleetstrip snapshot out.png demo</code> 生成。</sub>
+
 [English](README.md)
 
 - **本机**：时钟、各类 CPU 核心、GPU、内存和内存压力、温度、功耗、风扇、网络、磁盘。

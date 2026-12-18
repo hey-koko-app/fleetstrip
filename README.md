@@ -5,6 +5,13 @@ USB LCD bar panels such as the **Thermalright Trofeo Vision 11.3"** from macOS,
 and shows this Mac next to the other machines you run, such as a cluster of
 NVIDIA DGX Sparks.
 
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/fleet-light.png">
+  <img src="docs/images/fleet-dark.png" alt="FleetStrip on a 1920 × 400 panel: a Mac mini next to four DGX Sparks and an RTX 5090 PC" width="100%">
+</picture>
+
+<sub>This Mac next to five machines on a 1920 × 400 Trofeo Vision panel. Sample data; rendered with <code>fleetstrip snapshot out.png demo</code>.</sub>
+
 [中文说明](README.zh-CN.md)
 
 - **Your Mac**: clock, CPU per core cluster, GPU, memory and memory pressure,
@@ -94,7 +101,15 @@ cargo run --release -- snapshot out.png live      # draw one picture, no panel n
 cargo run --release -- snapshot out.png busy --lang en --appearance light
 ```
 
-Snapshot modes: `local`, `live`, `busy`, `many`, `few`, `calibration`.
+The pictures in this README come from the `demo` mode, which uses fixed sample
+data only:
+
+```sh
+cargo run --release -- snapshot docs/images/fleet-dark.png demo --lang en --appearance dark
+cargo run --release -- snapshot docs/images/fleet-light.png demo --lang en --appearance light
+```
+
+Snapshot modes: `local`, `live`, `demo`, `busy`, `many`, `few`, `calibration`.
 
 Environment variables for checking a running build:
 
