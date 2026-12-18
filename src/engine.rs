@@ -1,7 +1,7 @@
 //! Once a second, on the full second: read, draw, send. Runs on its own thread.
 
-use crate::config::{Appearance, Language, Store};
-use crate::fleet::sparkdash;
+use crate::config::{Appearance, FleetSource, Language, Store};
+use crate::fleet::{sparkdash, ssh};
 use crate::i18n::Lang;
 use crate::metrics::{History, Sampler};
 use crate::output;
@@ -28,9 +28,9 @@ pub enum PanelState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
     pub panel: PanelState,
-    /// (online, total) while sparkDash answers.
+    /// (online, total) while sparkDash answers, or once the machines have been tried.
     pub fleet: Option<(usize, usize)>,
-    pub sparkdash_enabled: bool,
+    pub source: FleetSource,
     pub rotate_180: bool,
     pub language: Language,
     pub appearance: Appearance,
@@ -121,6 +121,7 @@ fn until_next_second() -> Duration {
 struct Worker {
     store: Store,
     sparkdash: sparkdash::Client,
+    machines: ssh::Client,
     sampler: Sampler,
     canvas: Result<Canvas, String>,
     panel: Option<TrofeoPanel>,
@@ -142,6 +143,8 @@ impl Worker {
     fn new() -> Self {
         let store = Store::open();
         let sparkdash = sparkdash::Client::start(store.current.sparkdash_address());
+        let machines = ssh::Client::new();
+        machines.set(&store.current.machines);
         let canvas = Canvas::new(screens::WIDTH, screens::HEIGHT);
         if let Err(e) = &canvas {
             eprintln!("FleetStrip: cannot draw: {e}");
@@ -150,6 +153,7 @@ impl Worker {
         Self {
             store,
             sparkdash,
+            machines,
             sampler: Sampler::new(),
             canvas,
             panel: None,
@@ -178,6 +182,7 @@ impl Worker {
 
     fn settings_changed(&mut self) {
         self.sparkdash.set_address(self.store.current.sparkdash_address());
+        self.machines.set(&self.store.current.machines);
         self.lang = self.store.current.language.resolve();
     }
 
@@ -190,7 +195,7 @@ impl Worker {
         Status {
             panel: self.state.clone(),
             fleet: self.fleet,
-            sparkdash_enabled: s.sparkdash_address().is_some(),
+            source: s.fleet_source(),
             rotate_180: s.display.rotate_180,
             language: s.language,
             appearance: s.appearance,
@@ -212,14 +217,21 @@ impl Worker {
             }
         }
         self.sampler.sample();
-        let fleet = self.sparkdash.fleet();
+        let (fleet, counts) = match self.store.current.fleet_source() {
+            FleetSource::Machines => (self.machines.fleet(), self.machines.counts()),
+            _ => {
+                let f = self.sparkdash.fleet();
+                let counts = f.as_ref().map(|f| (f.online_count(), f.units.len()));
+                (f, counts)
+            }
+        };
         if let Some(f) = &fleet {
             self.history.retain(|id, _| f.units.iter().any(|u| &u.id == id));
             for u in &f.units {
                 self.history.entry(u.id.clone()).or_default().add(u.gpu.unwrap_or(0.0));
             }
         }
-        self.fleet = fleet.as_ref().map(|f| (f.online_count(), f.units.len()));
+        self.fleet = counts;
         let shows_fleet = fleet.as_ref().is_some_and(|f| !f.units.is_empty());
         if self.fleet_shown != Some(shows_fleet) {
             eprintln!("FleetStrip: showing {}", if shows_fleet { "this Mac and the fleet" } else { "this Mac only" });

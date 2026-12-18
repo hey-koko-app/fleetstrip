@@ -5,13 +5,13 @@
 //!                             [--lang en|zh-Hans] [--appearance light|dark]
 //! ```
 //!
-//! "local" and "live" use real readings (live also reads sparkDash). "demo" is
+//! "local" and "live" use real readings (live also reads the fleet). "demo" is
 //! made of fixed sample data only, for the README; the others mix this Mac's
 //! readings with invented machines. Language and appearance default to the
 //! settings file.
 
-use crate::config::{Appearance, Language, Store};
-use crate::fleet::{Alert, Fleet, Llm, Unit, sparkdash};
+use crate::config::{Appearance, FleetSource, Language, Store};
+use crate::fleet::{Alert, Fleet, Llm, Unit, sparkdash, ssh};
 use crate::metrics::{CoreGroup, CoreKind, History, LocalSnapshot, Sampler};
 use crate::platform;
 use crate::render::Canvas;
@@ -65,6 +65,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
             now = LocalTime { unix: 0, hour: 14, minute: 32, month: 12, day: 17, weekday: 4 };
         }
         "local" | "live" | "calibration" => {
+            let machines = ssh::Client::new();
+            if mode == "live" && settings.fleet_source() == FleetSource::Machines {
+                machines.set(&settings.machines);
+            }
             let mut sampler = Sampler::new();
             for _ in 0..3 {
                 std::thread::sleep(Duration::from_secs(1));
@@ -72,12 +76,24 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
             local = sampler.now().clone();
             if mode == "live" {
-                let client = sparkdash::Client::idle(settings.sparkdash_address());
-                client.refresh(&sparkdash::agent());
-                fleet = client.fleet();
-                match &fleet {
-                    Some(f) => println!("sparkDash: {}/{} online", f.online_count(), f.units.len()),
-                    None => println!("sparkDash: not running"),
+                match settings.fleet_source() {
+                    FleetSource::Machines => {
+                        machines.wait(Duration::from_secs(12));
+                        for line in machines.report() {
+                            println!("{line}");
+                        }
+                        fleet = machines.fleet();
+                    }
+                    FleetSource::SparkDash => {
+                        let client = sparkdash::Client::idle(settings.sparkdash_address());
+                        client.refresh(&sparkdash::agent());
+                        fleet = client.fleet();
+                        match &fleet {
+                            Some(f) => println!("sparkDash: {}/{} online", f.online_count(), f.units.len()),
+                            None => println!("sparkDash: not running"),
+                        }
+                    }
+                    FleetSource::Off => println!("fleet: off"),
                 }
             }
         }

@@ -1,6 +1,6 @@
 //! The menu bar app: an icon with a menu, and the engine behind it.
 
-use crate::config::{self, Appearance, Language};
+use crate::config::{self, Appearance, FleetSource, Language};
 use crate::engine::{Engine, PanelState, Status};
 use crate::i18n::{Lang, Strings};
 use crate::{icon, platform};
@@ -122,10 +122,12 @@ impl Items {
             PanelState::Searching => t.panel_searching.to_string(),
             PanelState::Problem(e) => (t.panel_problem)(&e.localized(t)),
         });
-        self.fleet_line.set_text(match (s.sparkdash_enabled, s.fleet) {
-            (false, _) => t.fleet_off.to_string(),
-            (true, Some((online, total))) => (t.fleet_online)(online, total),
-            (true, None) => t.fleet_not_running.to_string(),
+        self.fleet_line.set_text(match (s.source, s.fleet) {
+            (FleetSource::Off, _) => t.fleet_off.to_string(),
+            (FleetSource::SparkDash, Some((online, total))) => (t.fleet_online)(online, total),
+            (FleetSource::SparkDash, None) => t.fleet_not_running.to_string(),
+            (FleetSource::Machines, Some((online, total))) => (t.machines_online)(online, total),
+            (FleetSource::Machines, None) => t.machines_connecting.to_string(),
         });
         self.rotate.set_checked(s.rotate_180);
         for (a, item) in &self.appearances {
