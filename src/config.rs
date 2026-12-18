@@ -124,9 +124,23 @@ pub struct SparkDashSettings {
     pub address: String,
 }
 
+/// Which way the USB panel is mounted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Orientation {
+    /// Lying on its long side: the picture is 1920 x 400.
+    #[default]
+    Horizontal,
+    /// Standing on its end, turned a quarter clockwise from lying: the picture
+    /// is 400 x 1920, its top along what was the panel's left edge.
+    /// `rotate_180` turns it the other way up.
+    Vertical,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DisplaySettings {
+    pub orientation: Orientation,
     /// For a panel mounted upside down.
     pub rotate_180: bool,
     /// Height of the picture sent over USB. The 11.3" glass shows 400 rows;
@@ -183,7 +197,7 @@ impl Default for SparkDashSettings {
 
 impl Default for DisplaySettings {
     fn default() -> Self {
-        Self { rotate_180: false, output_height: 400 }
+        Self { orientation: Orientation::Horizontal, rotate_180: false, output_height: 400 }
     }
 }
 
@@ -382,7 +396,7 @@ mod tests {
         let s = Settings {
             language: Language::ZhHans,
             appearance: Appearance::Dark,
-            display: DisplaySettings { rotate_180: true, ..Default::default() },
+            display: DisplaySettings { orientation: Orientation::Vertical, rotate_180: true, ..Default::default() },
             window: WindowSettings { show: WindowKind::Square, size: 25, position: Some((1200, -40)) },
             sparkdash: SparkDashSettings { address: "http://10.0.0.2:5555".into(), ..Default::default() },
             machines: vec![
@@ -401,6 +415,7 @@ mod tests {
         assert!(text.contains("appearance = \"dark\""));
         assert!(text.contains("[[machines]]"));
         assert!(text.contains("show = \"square\""));
+        assert!(text.contains("orientation = \"vertical\""));
         assert!(text.contains("position = [1200, -40]"));
         assert_eq!(toml::from_str::<Settings>(&text).unwrap(), s);
     }
@@ -435,6 +450,7 @@ mod tests {
     fn missing_keys_fall_back_to_defaults() {
         let s: Settings = toml::from_str("[display]\nrotate_180 = true\n").unwrap();
         assert!(s.display.rotate_180);
+        assert_eq!(s.display.orientation, Orientation::Horizontal);
         assert_eq!(s.language, Language::Auto);
         assert_eq!(s.appearance, Appearance::Auto);
         assert_eq!(s.output_height(), 400);

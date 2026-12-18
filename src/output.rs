@@ -4,24 +4,37 @@ use crate::panel::MAX_JPEG;
 use std::borrow::Cow;
 use tiny_skia::Pixmap;
 
-/// Rotates by 180° and pads to `height` rows (centred, black) as the settings ask.
-/// Returns RGBA bytes with the width and height; the picture itself when nothing changes.
-pub fn orient(p: &Pixmap, rotate_180: bool, height: u32) -> (Cow<'_, [u8]>, u32, u32) {
-    let (w, h) = (p.width(), p.height());
-    if !rotate_180 && height <= h {
-        return (Cow::Borrowed(p.data()), w, h);
+/// Turns the picture the way the panel is mounted and pads it to `height` rows
+/// (centred, black) as the settings ask. A `standing` picture, drawn taller than
+/// wide, is turned a quarter counter-clockwise so that its top lies along the
+/// panel's left edge; `rotate_180` then turns the whole upside down. Returns
+/// RGBA bytes with the width and height; the picture itself when nothing changes.
+pub fn orient(p: &Pixmap, standing: bool, rotate_180: bool, height: u32) -> (Cow<'_, [u8]>, u32, u32) {
+    let (pw, ph) = (p.width() as usize, p.height() as usize);
+    let (w, h) = if standing { (ph, pw) } else { (pw, ph) };
+    if !standing && !rotate_180 && height as usize <= h {
+        return (Cow::Borrowed(p.data()), w as u32, h as u32);
     }
-    let out_h = height.max(h);
-    let mut out = vec![0u8; (w * out_h * 4) as usize];
+    let out_h = (height as usize).max(h);
+    let mut out = vec![0u8; w * out_h * 4];
     for px in out.chunks_exact_mut(4) {
         px[3] = 255;
     }
-    let top = ((out_h - h) / 2) as usize;
-    let row = (w * 4) as usize;
+    let top = (out_h - h) / 2;
+    let row = w * 4;
     let src = p.data();
-    for y in 0..h as usize {
+    for y in 0..h {
         let dst = &mut out[(top + y) * row..(top + y + 1) * row];
-        dst.copy_from_slice(&src[y * row..(y + 1) * row]);
+        if standing {
+            // The panel's row y is the picture's column pw - 1 - y, read from the top down.
+            let column = pw - 1 - y;
+            for (x, px) in dst.chunks_exact_mut(4).enumerate() {
+                let i = (x * pw + column) * 4;
+                px.copy_from_slice(&src[i..i + 4]);
+            }
+        } else {
+            dst.copy_from_slice(&src[y * row..(y + 1) * row]);
+        }
     }
     if rotate_180 {
         // Reversing the bytes reverses the pixel order and each pixel's channels;
@@ -31,7 +44,7 @@ pub fn orient(p: &Pixmap, rotate_180: bool, height: u32) -> (Cow<'_, [u8]>, u32,
             px.reverse();
         }
     }
-    (Cow::Owned(out), w, out_h)
+    (Cow::Owned(out), w as u32, out_h as u32)
 }
 
 /// Full colour resolution (4:4:4) keeps small coloured text sharp. Quality steps
@@ -72,11 +85,39 @@ mod tests {
     fn rotation_and_padding() {
         let mut p = Pixmap::new(2, 1).unwrap();
         p.data_mut().copy_from_slice(&[1, 1, 1, 255, 2, 2, 2, 255]);
-        let (v, w, h) = orient(&p, true, 3);
+        let (v, w, h) = orient(&p, false, true, 3);
         assert_eq!((w, h), (2, 3));
         // Row 1 holds the picture, reversed; rows 0 and 2 are black.
         assert_eq!(&v[8..16], &[2, 2, 2, 255, 1, 1, 1, 255]);
         assert_eq!(&v[0..4], &[0, 0, 0, 255]);
+    }
+
+    /// A picture 2 wide and 3 high, each pixel's red its number, row by row.
+    fn standing_picture() -> Pixmap {
+        let mut p = Pixmap::new(2, 3).unwrap();
+        for (n, px) in p.data_mut().chunks_exact_mut(4).enumerate() {
+            px.copy_from_slice(&[n as u8, 0, 0, 255]);
+        }
+        p
+    }
+
+    fn reds(v: &[u8]) -> Vec<u8> {
+        v.chunks_exact(4).map(|px| px[0]).collect()
+    }
+
+    #[test]
+    fn a_standing_picture_lies_with_its_top_on_the_left() {
+        let p = standing_picture();
+        // 0 1      1 3 5
+        // 2 3  ->  0 2 4
+        // 4 5
+        let (v, w, h) = orient(&p, true, false, 2);
+        assert_eq!((w, h), (3, 2));
+        assert_eq!(reds(&v), [1, 3, 5, 0, 2, 4]);
+        // Upside down, its top is on the right; padded, it keeps to the middle rows.
+        let (v, w, h) = orient(&p, true, true, 4);
+        assert_eq!((w, h), (3, 4));
+        assert_eq!(reds(&v), [0, 0, 0, 4, 2, 0, 5, 3, 1, 0, 0, 0]);
     }
 
     #[test]

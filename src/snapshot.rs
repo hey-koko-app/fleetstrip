@@ -12,10 +12,10 @@
 //! draw the floating window's square picture. `--scale` draws at that many
 //! pixels per unit, as the floating window does. `--vertical` draws the panel's
 //! picture standing, 400 x 1920, as it is drawn for a panel mounted on its end,
-//! before it is turned to be sent. Language and appearance default to the
-//! settings file.
+//! before it is turned to be sent. Language, appearance and orientation default
+//! to the settings file.
 
-use crate::config::{Appearance, FleetSource, Language, Store};
+use crate::config::{Appearance, FleetSource, Language, Orientation, Store};
 use crate::fleet::{Alert, Fleet, Llm, Unit, sparkdash, ssh};
 use crate::metrics::{CoreGroup, CoreKind, History, LocalSnapshot, Sampler};
 use crate::platform;
@@ -31,7 +31,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let settings = Store::open().current;
     let (mut language, mut appearance) = (settings.language, settings.appearance);
     let mut scale = 1.0f32;
-    let mut vertical = false;
+    let mut vertical = settings.display.orientation == Orientation::Vertical;
     let mut positional = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -160,7 +160,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let cached = t.elapsed();
     canvas.pixmap.save_png(out).map_err(|e| e.to_string())?;
     let t = Instant::now();
-    let (rgba, w, h) = output::orient(&canvas.pixmap, false, canvas.pixmap.height());
+    let (rgba, w, h) = output::orient(&canvas.pixmap, false, false, canvas.pixmap.height());
     let jpeg = output::jpeg(&rgba, w, h).map(|j| j.len()).unwrap_or(0);
     println!(
         "{w}x{h}, JPEG {jpeg} bytes; draw {:.1} ms first, {:.1} ms cached; encode {:.1} ms",

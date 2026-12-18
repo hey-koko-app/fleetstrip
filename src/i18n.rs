@@ -273,6 +273,7 @@ pub static EN: Strings = Strings {
 # llm_ports  ports of LLM servers on that machine, for example [8000]
 #
 # [display]
+# orientation    horizontal (default), or vertical for a panel standing on its end
 # rotate_180     true for a panel mounted upside down
 # output_height  height of the picture sent to the panel: 400 for the 11.3\" panel (400 to 480)
 #
@@ -401,6 +402,7 @@ pub static ZH_HANS: Strings = Strings {
 # llm_ports  这台机器上 LLM 服务的端口，例如 [8000]
 #
 # [display]
+# orientation    horizontal（横向，默认），屏幕竖着放时设为 vertical（竖向）
 # rotate_180     屏幕倒装时设为 true
 # output_height  发给屏幕的画面高度，11.3 寸屏是 400（可选 400～480）
 #

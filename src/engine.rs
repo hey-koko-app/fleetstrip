@@ -1,7 +1,7 @@
 //! Once a second, on the full second: read, draw, send. Runs on its own thread.
 //! Draws the panel's picture and, while it is shown, the floating window's.
 
-use crate::config::{Appearance, FleetSource, Language, Store, WindowKind, WindowSettings};
+use crate::config::{Appearance, FleetSource, Language, Orientation, Store, WindowKind, WindowSettings};
 use crate::fleet::{Fleet, sparkdash, ssh};
 use crate::floating;
 use crate::i18n::Lang;
@@ -33,6 +33,7 @@ pub struct Status {
     /// (online, total) while sparkDash answers, or once the machines have been tried.
     pub fleet: Option<(usize, usize)>,
     pub source: FleetSource,
+    pub orientation: Orientation,
     pub rotate_180: bool,
     pub language: Language,
     pub appearance: Appearance,
@@ -50,6 +51,7 @@ pub struct Frame {
 
 enum Command {
     Calibrate(Duration),
+    Orientation(Orientation),
     Rotate(bool),
     Language(Language),
     Appearance(Appearance),
@@ -95,6 +97,7 @@ impl Engine {
                                 w.calibrate_until = Some(Instant::now() + d);
                                 true
                             }
+                            Ok(Command::Orientation(o)) => w.change(|s| s.display.orientation = o),
                             Ok(Command::Rotate(on)) => w.change(|s| s.display.rotate_180 = on),
                             Ok(Command::Language(l)) => w.change(|s| s.language = l),
                             Ok(Command::Appearance(a)) => w.change(|s| s.appearance = a),
@@ -127,6 +130,10 @@ impl Engine {
 
     pub fn calibrate(&self, seconds: u64) {
         let _ = self.tx.send(Command::Calibrate(Duration::from_secs(seconds)));
+    }
+
+    pub fn set_orientation(&self, orientation: Orientation) {
+        let _ = self.tx.send(Command::Orientation(orientation));
     }
 
     pub fn set_rotate(&self, on: bool) {
@@ -205,12 +212,9 @@ impl Worker {
         let sparkdash = sparkdash::Client::start(store.current.sparkdash_address());
         let machines = ssh::Client::new();
         machines.set(&store.current.machines);
-        let canvas = Canvas::new(screens::WIDTH, screens::HEIGHT);
-        if let Err(e) = &canvas {
-            eprintln!("FleetStrip: cannot draw: {e}");
-        }
+        let canvas = Err("not made yet".into());
         let lang = store.current.language.resolve();
-        Self {
+        let mut w = Self {
             store,
             sparkdash,
             machines,
@@ -233,6 +237,20 @@ impl Worker {
             ticks: 0,
             dump: std::env::var_os("FLEETSTRIP_DUMP").map(Into::into),
             timing: std::env::var_os("FLEETSTRIP_TIMING").is_some(),
+        };
+        w.fit_canvas();
+        w
+    }
+
+    /// Makes the panel's canvas the shape the panel is mounted in, if it is not yet.
+    fn fit_canvas(&mut self) {
+        let (w, h) = panel_size(self.store.current.display.orientation);
+        if matches!(&self.canvas, Ok(c) if (c.width(), c.height()) == (w as f32, h as f32)) {
+            return;
+        }
+        self.canvas = Canvas::new(w, h);
+        if let Err(e) = &self.canvas {
+            eprintln!("FleetStrip: cannot draw: {e}");
         }
     }
 
@@ -255,6 +273,7 @@ impl Worker {
         self.sparkdash.set_address(self.store.current.sparkdash_address());
         self.machines.set(&self.store.current.machines);
         self.lang = self.store.current.language.resolve();
+        self.fit_canvas();
     }
 
     fn mode(&self) -> Mode {
@@ -267,6 +286,7 @@ impl Worker {
             panel: self.state.clone(),
             fleet: self.fleet,
             source: s.fleet_source(),
+            orientation: s.display.orientation,
             rotate_180: s.display.rotate_180,
             language: s.language,
             appearance: s.appearance,
@@ -332,7 +352,8 @@ impl Worker {
         }
         let drawn = Instant::now();
         let s = &self.store.current;
-        let (rgba, w, h) = output::orient(&canvas.pixmap, s.display.rotate_180, s.output_height());
+        let standing = s.display.orientation == Orientation::Vertical;
+        let (rgba, w, h) = output::orient(&canvas.pixmap, standing, s.display.rotate_180, s.output_height());
         let Some(jpeg) = output::jpeg(&rgba, w, h) else { return };
         let encoded = Instant::now();
         if let Some(path) = &self.dump {
@@ -360,7 +381,8 @@ impl Worker {
 
     /// Draws the floating window's picture at the size it is shown, if it is.
     /// Returns true if that is also the panel's picture: the strip at one pixel
-    /// per unit (50% on a Retina screen) is drawn once, on the panel's canvas.
+    /// per unit (50% on a Retina screen), with the panel lying down, is drawn
+    /// once, on the panel's canvas.
     fn draw_window(&mut self) -> bool {
         let ws = &self.store.current.window;
         if !floating::SUPPORTED || ws.show == WindowKind::Off {
@@ -373,7 +395,8 @@ impl Worker {
         }
         let kind = ws.show;
         let scale = (ws.fraction() * self.backing.clamp(1.0, 4.0)) as f32;
-        let shared = kind == WindowKind::Strip && scale == 1.0;
+        let lying = self.store.current.display.orientation == Orientation::Horizontal;
+        let shared = kind == WindowKind::Strip && scale == 1.0 && lying;
         let key = (kind, scale.to_bits());
         if shared {
             self.window = None;
@@ -426,6 +449,14 @@ impl Worker {
                 self.next_attempt = Instant::now() + Duration::from_secs(2);
             }
         }
+    }
+}
+
+/// The size of the panel's picture, in pixels, as the panel is mounted.
+fn panel_size(orientation: Orientation) -> (u32, u32) {
+    match orientation {
+        Orientation::Horizontal => (screens::WIDTH, screens::HEIGHT),
+        Orientation::Vertical => (screens::HEIGHT, screens::WIDTH),
     }
 }
 
