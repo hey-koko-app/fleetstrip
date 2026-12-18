@@ -1,0 +1,873 @@
+//! Reads the machines directly over SSH, the way sparkDash collects them, so
+//! sparkDash need not run.
+//!
+//! One long-lived `ssh` per machine runs a small read-only script that prints
+//! a reading every two seconds: `nvidia-smi`, `/proc/stat` and `/proc/meminfo`
+//! (PowerShell and CIM on Windows), and the Prometheus `/metrics` of the LLM
+//! servers listed for it. Hosts, users, ports and keys come from the user's
+//! own ssh setup: FleetStrip stores no secret and never asks for a password.
+//!
+//! A lost connection must not leave the script running. On Linux the shell
+//! ends with the session. Windows keeps it running (and does not pass on the
+//! end of its input), so there FleetStrip sends a newline every second and the
+//! script stops ten seconds after the last one. Either way it also stops by
+//! itself after about half an hour and is started again.
+
+use super::{Alert, Fleet, Llm, Unit};
+use crate::config::{MachineSettings, Os};
+use std::collections::{HashMap, VecDeque};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::process::{Child, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// Seconds between readings, as sparkDash polls.
+const INTERVAL: u32 = 2;
+/// Readings before the remote script ends by itself (about half an hour).
+const ROUNDS: u32 = 900;
+/// The LLM servers' model names are asked for every this many readings.
+const MODELS_EVERY: u32 = 15;
+/// No reading for this long: the connection is closed and opened again.
+const STALE: Duration = Duration::from_secs(12);
+/// LLM rates are taken over about this long, to smooth single requests.
+const RATE_WINDOW: Duration = Duration::from_secs(6);
+/// Waits between failed connections, growing to the last.
+const RETRY: [u64; 5] = [2, 5, 10, 20, 30];
+/// Alert thresholds, as sparkDash's health rules use them.
+const TEMP_WARN: f64 = 85.0;
+const TEMP_CRITICAL: f64 = 90.0;
+const MEM_WARN_MB: f64 = 3072.0;
+const MEM_CRITICAL_MB: f64 = 1536.0;
+/// Whole-machine power on a Spark, as sparkDash estimates it: the GPU plus
+/// 20 W for the network card and the rest.
+const SPARK_EXTRA_WATTS: f64 = 20.0;
+/// Limits on what is kept of one reading.
+const MAX_LINE: u64 = 64 * 1024;
+const MAX_LINES: usize = 2000;
+
+const GPU_QUERY: &str = "--query-gpu=utilization.gpu,temperature.gpu,power.draw,memory.used,memory.total --format=csv,noheader,nounits";
+/// Counter and gauge names kept from /metrics, across vLLM, SGLang, llama.cpp and
+/// others: `prefix:name`.
+const METRICS_PATTERN: &str = "^[A-Za-z_]+:[A-Za-z_]*(tokens_total|tokens_predicted_total|requests_[a-z]+|_reqs)[{ ]";
+
+/// Reads the listed machines, each on its own thread.
+#[derive(Default)]
+pub struct Client {
+    machines: Mutex<Vec<Machine>>,
+}
+
+struct Machine {
+    settings: MachineSettings,
+    shared: Arc<Shared>,
+}
+
+struct Shared {
+    stop: AtomicBool,
+    child: Mutex<Option<Child>>,
+    state: Mutex<State>,
+}
+
+struct State {
+    unit: Unit,
+    /// Readings over the current connection.
+    readings: u32,
+    /// The first connection has either given a reading or failed.
+    settled: bool,
+    error: Option<String>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Client {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Starts reading the machines listed, keeps those already read, and stops the rest.
+    pub fn set(&self, list: &[MachineSettings]) {
+        let mut wanted = Vec::new();
+        for m in list {
+            if m.is_valid() {
+                wanted.push(m.clone());
+            } else {
+                eprintln!("FleetStrip: machine skipped, ssh = {:?} is not a destination", m.ssh);
+            }
+        }
+        let mut machines = lock(&self.machines);
+        if machines.iter().map(|m| &m.settings).eq(wanted.iter()) {
+            return;
+        }
+        let mut old = std::mem::take(&mut *machines);
+        for s in wanted {
+            match old.iter().position(|m| m.settings == s) {
+                Some(i) => machines.push(old.remove(i)),
+                None => machines.push(Machine::start(s)),
+            }
+        }
+        for m in old {
+            m.stop();
+        }
+    }
+
+    /// The machines, or None while none of them answers.
+    pub fn fleet(&self) -> Option<Fleet> {
+        let units: Vec<Unit> = lock(&self.machines).iter().map(|m| lock(&m.shared.state).unit.clone()).collect();
+        units.iter().any(|u| u.online).then_some(Fleet { units })
+    }
+
+    /// (online, total), or None until a first connection has ended one way or the other.
+    pub fn counts(&self) -> Option<(usize, usize)> {
+        let machines = lock(&self.machines);
+        if machines.is_empty() {
+            return Some((0, 0));
+        }
+        let states: Vec<_> = machines.iter().map(|m| lock(&m.shared.state)).collect();
+        if !states.iter().any(|s| s.settled) {
+            return None;
+        }
+        Some((states.iter().filter(|s| s.unit.online).count(), states.len()))
+    }
+
+    /// Waits until every machine has given two readings (CPU use needs two) or failed.
+    pub fn wait(&self, timeout: Duration) {
+        let end = Instant::now() + timeout;
+        while Instant::now() < end {
+            let done = lock(&self.machines).iter().all(|m| {
+                let s = lock(&m.shared.state);
+                s.readings >= 2 || (s.settled && s.error.is_some())
+            });
+            if done {
+                return;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// One line per machine: its name and whether it answers, for the command line.
+    pub fn report(&self) -> Vec<String> {
+        lock(&self.machines)
+            .iter()
+            .map(|m| {
+                let s = lock(&m.shared.state);
+                let how = match (&s.error, s.unit.online, s.settled) {
+                    (_, true, _) => "online".to_string(),
+                    (Some(e), _, _) => e.clone(),
+                    (None, _, false) => "no answer yet".to_string(),
+                    (None, _, true) => "offline".to_string(),
+                };
+                format!("{} ({}): {how}", s.unit.name, m.settings.ssh)
+            })
+            .collect()
+    }
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        for m in lock(&self.machines).drain(..) {
+            m.stop();
+        }
+    }
+}
+
+impl Machine {
+    fn start(settings: MachineSettings) -> Self {
+        let unit = offline(&settings, false);
+        let shared = Arc::new(Shared {
+            stop: AtomicBool::new(false),
+            child: Mutex::new(None),
+            state: Mutex::new(State { unit, readings: 0, settled: false, error: None }),
+        });
+        let (s, sh) = (settings.clone(), shared.clone());
+        if let Err(e) = thread::Builder::new().name(format!("ssh {}", settings.display_name())).spawn(move || watch(s, sh)) {
+            eprintln!("FleetStrip: cannot read {}: {e}", settings.display_name());
+        }
+        Self { settings, shared }
+    }
+
+    fn stop(self) {
+        self.shared.stop.store(true, Ordering::SeqCst);
+        if let Some(mut c) = lock(&self.shared.child).take() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+}
+
+fn offline(settings: &MachineSettings, unified_memory: bool) -> Unit {
+    Unit {
+        id: settings.ssh.clone(),
+        name: settings.display_name(),
+        role: if settings.head { "head".into() } else { String::new() },
+        unified_memory,
+        ..Default::default()
+    }
+}
+
+/// Connects, reads, and connects again, until stopped.
+fn watch(settings: MachineSettings, shared: Arc<Shared>) {
+    let mut failures = 0usize;
+    let mut last_error: Option<String> = None;
+    while !shared.stop.load(Ordering::SeqCst) {
+        let (result, readings) = session(&settings, &shared);
+        if shared.stop.load(Ordering::SeqCst) {
+            return;
+        }
+        // A script that ran its rounds is started again at once, keeping the last reading.
+        if result.is_ok() && readings > 0 {
+            failures = 0;
+            continue;
+        }
+        let error = result.err().unwrap_or_else(|| "connection closed".into());
+        if last_error.as_ref() != Some(&error) {
+            eprintln!("FleetStrip: {} ({}): {error}", settings.display_name(), settings.ssh);
+            last_error = Some(error.clone());
+        }
+        {
+            let mut s = lock(&shared.state);
+            s.unit = offline(&settings, s.unit.unified_memory);
+            s.settled = true;
+            s.error = Some(error);
+        }
+        if readings > 0 {
+            failures = 0;
+        }
+        let wait = Duration::from_secs(RETRY[failures.min(RETRY.len() - 1)]);
+        failures += 1;
+        let until = Instant::now() + wait;
+        while Instant::now() < until {
+            if shared.stop.load(Ordering::SeqCst) {
+                return;
+            }
+            thread::sleep(Duration::from_millis(200));
+        }
+    }
+}
+
+/// One connection. Returns how it ended and how many readings it gave.
+fn session(settings: &MachineSettings, shared: &Shared) -> (Result<(), String>, u32) {
+    let windows = settings.os == Os::Windows;
+    let mut cmd = Command::new("ssh");
+    cmd.args(["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=5"])
+        .args(["-o", "ServerAliveCountMax=3", "-o", "LogLevel=ERROR", "--"])
+        .arg(&settings.ssh)
+        .arg(remote_command(settings))
+        .stdin(if windows { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => return (Err(format!("cannot start ssh: {e}")), 0),
+    };
+    let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return (Err("cannot start ssh".into()), 0);
+    };
+    let mut stdin = child.stdin.take();
+    {
+        let mut slot = lock(&shared.child);
+        if shared.stop.load(Ordering::SeqCst) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return (Ok(()), 0);
+        }
+        *slot = Some(child);
+    }
+    let (tx, rx) = mpsc::channel();
+    let (etx, erx) = mpsc::channel();
+    let started = thread::Builder::new()
+        .name("ssh reader".into())
+        .spawn(move || read_frames(stdout, tx))
+        .and_then(|_| thread::Builder::new().name("ssh errors".into()).spawn(move || etx.send(last_line(stderr))));
+    if let Err(e) = started {
+        // The loop below then ends at once: nothing can arrive.
+        eprintln!("FleetStrip: cannot start reader threads: {e}");
+    }
+
+    let mut probe = Probe::new(settings);
+    let mut readings = 0u32;
+    let mut last = Instant::now();
+    let result = loop {
+        if shared.stop.load(Ordering::SeqCst) {
+            break Ok(());
+        }
+        match rx.recv_timeout(Duration::from_secs(1)) {
+            Ok(frame) => {
+                let now = Instant::now();
+                last = now;
+                readings += 1;
+                let unit = probe.read(&frame, now);
+                let mut s = lock(&shared.state);
+                s.unit = unit;
+                s.readings = readings;
+                s.settled = true;
+                s.error = None;
+            }
+            Err(RecvTimeoutError::Timeout) if last.elapsed() > STALE => {
+                break Err(format!("no reading for {} s", STALE.as_secs()));
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break Ok(()),
+        }
+        // The Windows script stops when these newlines stop coming.
+        if let Some(w) = stdin.as_mut() {
+            if w.write_all(b"\n").and_then(|_| w.flush()).is_err() {
+                stdin = None;
+            }
+        }
+    };
+    drop(stdin);
+    let ended = matches!(result, Ok(())) && !shared.stop.load(Ordering::SeqCst);
+    let status = lock(&shared.child).take().map(|mut c| {
+        // Output closed: ssh is ending by itself; let it, to learn how it ended.
+        let end = Instant::now() + if ended { Duration::from_secs(2) } else { Duration::ZERO };
+        while Instant::now() < end && matches!(c.try_wait(), Ok(None)) {
+            thread::sleep(Duration::from_millis(20));
+        }
+        let _ = c.kill();
+        c.wait()
+    });
+    // A helper of ssh's (a ProxyCommand) may keep stderr open; do not wait for it long.
+    let message = erx.recv_timeout(Duration::from_secs(1)).ok().flatten();
+    let result = match result {
+        Err(e) => Err(e),
+        Ok(()) if shared.stop.load(Ordering::SeqCst) => Ok(()),
+        Ok(()) => match status {
+            Some(Ok(s)) if s.success() => Ok(()),
+            Some(Ok(s)) => Err(message.unwrap_or_else(|| format!("ssh ended with {s}"))),
+            _ => Err(message.unwrap_or_else(|| "connection closed".into())),
+        },
+    };
+    lock(&shared.state).readings = 0;
+    (result, readings)
+}
+
+/// Sends each reading, the lines between `@@frame` and `@@end`.
+fn read_frames(stdout: ChildStdout, tx: Sender<Vec<String>>) {
+    let mut r = BufReader::new(stdout);
+    let mut frame: Option<Vec<String>> = None;
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        match (&mut r).take(MAX_LINE).read_until(b'\n', &mut buf) {
+            Ok(0) | Err(_) => return,
+            Ok(_) => {}
+        }
+        let text = String::from_utf8_lossy(&buf);
+        let line = text.trim_start_matches('\u{feff}').trim_end_matches(['\r', '\n']);
+        match line {
+            "@@frame" => frame = Some(Vec::new()),
+            "@@end" => {
+                if let Some(f) = frame.take() {
+                    if tx.send(f).is_err() {
+                        return;
+                    }
+                }
+            }
+            _ => {
+                if let Some(f) = frame.as_mut().filter(|f| f.len() < MAX_LINES) {
+                    f.push(line.to_string());
+                }
+            }
+        }
+    }
+}
+
+/// The last line ssh or the remote side wrote to stderr, such as "Permission denied (publickey).".
+fn last_line(stderr: impl Read) -> Option<String> {
+    let mut last = None;
+    let r = BufReader::new(stderr);
+    for line in r.split(b'\n').map_while(Result::ok) {
+        let line = String::from_utf8_lossy(&line).trim().to_string();
+        if !line.is_empty() && !line.starts_with('<') && !line.starts_with('#') {
+            last = Some(line.chars().take(300).collect());
+        }
+    }
+    last
+}
+
+/// What ssh runs on the machine: the script, as its shell takes it.
+fn remote_command(settings: &MachineSettings) -> String {
+    match settings.os {
+        Os::Linux => format!("sh -c '{}'", linux_script(&settings.llm_ports)),
+        Os::Windows => format!(
+            "powershell -NoLogo -NoProfile -NonInteractive -EncodedCommand {}",
+            base64(&windows_script(&settings.llm_ports).encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>())
+        ),
+    }
+}
+
+/// One line of POSIX sh, without single quotes, so any login shell passes it to `sh -c '…'`.
+fn linux_script(ports: &[u16]) -> String {
+    let mut s = format!(
+        ": fleetstrip; t=; command -v timeout >/dev/null 2>&1 && t=\"timeout 5\"; i=0; \
+         while [ $i -lt {ROUNDS} ]; do \
+         echo @@frame; echo @@gpu; $t nvidia-smi {GPU_QUERY} 2>/dev/null; \
+         echo @@cpu; head -n 1 /proc/stat; \
+         echo @@mem; grep -E \"^(MemTotal|MemAvailable):\" /proc/meminfo; "
+    );
+    if !ports.is_empty() {
+        let list: Vec<String> = ports.iter().map(u16::to_string).collect();
+        s += &format!(
+            "for p in {}; do \
+             if m=$(curl -sf -m 1 http://127.0.0.1:$p/metrics 2>/dev/null); then \
+             echo \"@@llm $p\"; printf \"%s\\n\" \"$m\" | grep -E \"{METRICS_PATTERN}\"; fi; \
+             if [ $((i % {MODELS_EVERY})) -eq 0 ] && j=$(curl -sf -m 1 http://127.0.0.1:$p/v1/models 2>/dev/null); then \
+             echo \"@@models $p\"; printf \"%s\" \"$j\" | head -c 65536; echo; fi; \
+             done; ",
+            list.join(" ")
+        );
+    }
+    s += &format!("echo @@end; i=$((i+1)); sleep {INTERVAL}; done");
+    s
+}
+
+fn windows_script(ports: &[u16]) -> String {
+    let list: Vec<String> = ports.iter().map(u16::to_string).collect();
+    format!(
+        "$ProgressPreference='SilentlyContinue';$ErrorActionPreference='SilentlyContinue'
+[Console]::OutputEncoding=New-Object Text.UTF8Encoding $false
+$in=[Console]::OpenStandardInput();$buf=New-Object byte[] 256;$rd=$in.ReadAsync($buf,0,256);$beat=[DateTime]::UtcNow
+$out=[Console]::Out
+for($i=0;$i -lt {ROUNDS};$i++){{
+while($rd.IsCompleted){{if($rd.Result -le 0){{exit 0}};$beat=[DateTime]::UtcNow;$rd=$in.ReadAsync($buf,0,256)}}
+if(([DateTime]::UtcNow-$beat).TotalSeconds -gt 10){{exit 0}}
+$f=[Collections.Generic.List[string]]::new();$f.Add('@@frame');$f.Add('@@gpu')
+nvidia-smi {GPU_QUERY}|%{{$f.Add($_)}}
+$f.Add('@@cpu');$f.Add([string](Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter \"Name='_Total'\").PercentProcessorTime)
+$o=Get-CimInstance Win32_OperatingSystem
+$f.Add('@@mem');$f.Add(\"MemTotal: $($o.TotalVisibleMemorySize) kB\");$f.Add(\"MemAvailable: $($o.FreePhysicalMemory) kB\")
+foreach($p in @({ports})){{
+$m=curl.exe -sf -m 1 \"http://127.0.0.1:$p/metrics\"
+if($LASTEXITCODE -eq 0){{$f.Add(\"@@llm $p\");$m|Select-String -CaseSensitive -Pattern '{METRICS_PATTERN}'|%{{$f.Add($_.Line)}}}}
+if($i % {MODELS_EVERY} -eq 0){{$j=curl.exe -sf -m 1 \"http://127.0.0.1:$p/v1/models\";if($LASTEXITCODE -eq 0){{$f.Add(\"@@models $p\");$f.Add(($j -join ''))}}}}
+}}
+$f.Add('@@end');$out.Write(($f -join \"`n\")+\"`n\");$out.Flush()
+Start-Sleep -Seconds {INTERVAL}
+}}
+",
+        ports = list.join(",")
+    )
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for c in bytes.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            s.push(if i <= c.len() { A[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
+        }
+    }
+    s
+}
+
+/// Turns readings into a `Unit`, remembering what rates and CPU use need.
+struct Probe {
+    base: Unit,
+    ports: Vec<u16>,
+    /// A card with its own memory was seen: a brief nvidia-smi failure must not
+    /// turn its VRAM into system memory.
+    has_vram: bool,
+    /// (total, idle) jiffies of the last /proc/stat.
+    last_stat: Option<(u64, u64)>,
+    llm: HashMap<u16, Endpoint>,
+}
+
+#[derive(Default)]
+struct Endpoint {
+    model: Option<String>,
+    /// (time, generated tokens, prompt tokens), oldest first.
+    samples: VecDeque<(Instant, f64, f64)>,
+}
+
+#[derive(Default)]
+struct Gpu {
+    usage: Option<f64>,
+    temp: Option<f64>,
+    power: Option<f64>,
+    vram_used: Option<f64>,
+    vram_total: Option<f64>,
+}
+
+impl Probe {
+    fn new(settings: &MachineSettings) -> Self {
+        Self { base: offline(settings, false), ports: settings.llm_ports.clone(), has_vram: false, last_stat: None, llm: HashMap::new() }
+    }
+
+    fn read(&mut self, lines: &[String], now: Instant) -> Unit {
+        let mut sections: Vec<(&str, &str, Vec<&str>)> = Vec::new();
+        for l in lines {
+            if let Some(head) = l.strip_prefix("@@") {
+                let (name, arg) = head.split_once(' ').unwrap_or((head, ""));
+                sections.push((name, arg.trim(), Vec::new()));
+            } else if let Some(s) = sections.last_mut() {
+                s.2.push(l.as_str());
+            }
+        }
+        let section = |name: &str| sections.iter().find(|s| s.0 == name).map(|s| s.2.as_slice()).unwrap_or(&[]);
+
+        let gpu = parse_gpu(section("gpu"));
+        let (mem_total, mem_available) = parse_meminfo(section("mem"));
+        let cpu = self.cpu(section("cpu"));
+        // A GB10 reports no memory of its own: CPU and GPU share the system's.
+        self.has_vram |= gpu.vram_total.is_some();
+        let unified = !self.has_vram;
+        let mut u = Unit { online: true, unified_memory: unified, ..self.base.clone() };
+        u.gpu = gpu.usage;
+        u.gpu_temp = gpu.temp.filter(|t| *t > 0.0);
+        u.gpu_power = gpu.power;
+        u.system_power = if unified && gpu.usage.is_some() { gpu.power.map(|w| w + SPARK_EXTRA_WATTS) } else { None };
+        u.cpu = cpu;
+        if unified {
+            u.mem_total = mem_total;
+            u.mem_used = mem_total.zip(mem_available).map(|(t, a)| (t - a).max(0.0));
+        } else {
+            u.mem_used = gpu.vram_used;
+            u.mem_total = gpu.vram_total;
+        }
+        u.alert = alert(u.gpu_temp, mem_available);
+
+        for (name, arg, body) in &sections {
+            let Ok(port) = arg.parse::<u16>() else { continue };
+            if *name == "models" {
+                if let Some(m) = model_name(&body.join("")) {
+                    self.llm.entry(port).or_default().model = Some(m);
+                }
+            }
+        }
+        for &port in &self.ports {
+            let Some((_, _, body)) = sections.iter().find(|s| s.0 == "llm" && s.1 == port.to_string()) else {
+                // Not answering: forget the rate's start, keep the model name.
+                if let Some(e) = self.llm.get_mut(&port) {
+                    e.samples.clear();
+                }
+                continue;
+            };
+            let c = parse_metrics(body);
+            let e = self.llm.entry(port).or_default();
+            let (generating, prefilling) = e.rates(now, c.generated, c.prompt);
+            u.llm.push(Llm {
+                model: e.model.clone().unwrap_or_else(|| format!(":{port}")),
+                generating,
+                prefilling,
+                running: c.running.unwrap_or(0.0) as u32,
+                waiting: c.waiting.unwrap_or(0.0) as u32,
+            });
+        }
+        u
+    }
+
+    fn cpu(&mut self, lines: &[&str]) -> Option<f64> {
+        let line = lines.iter().map(|l| l.trim()).find(|l| !l.is_empty())?;
+        if let Some(rest) = line.strip_prefix("cpu ") {
+            // user nice system idle iowait irq softirq steal; guest time is already in user.
+            let v: Vec<u64> = rest.split_whitespace().take(8).filter_map(|x| x.parse().ok()).collect();
+            if v.len() < 5 {
+                return None;
+            }
+            let total: u64 = v.iter().sum();
+            let idle = v[3] + v[4];
+            let last = self.last_stat.replace((total, idle))?;
+            let (dt, di) = (total.checked_sub(last.0)?, idle.checked_sub(last.1)?);
+            return (dt > 0).then(|| (100.0 * (dt - di.min(dt)) as f64 / dt as f64).clamp(0.0, 100.0));
+        }
+        line.parse::<f64>().ok().filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 100.0))
+    }
+}
+
+impl Endpoint {
+    /// Tokens per second generated and prefilled, from the counters' growth.
+    fn rates(&mut self, now: Instant, generated: Option<f64>, prompt: Option<f64>) -> (f64, f64) {
+        let (g, p) = (generated.unwrap_or(0.0), prompt.unwrap_or(0.0));
+        // A counter going down means the server restarted.
+        if self.samples.back().is_some_and(|&(_, g0, p0)| g < g0 || p < p0) {
+            self.samples.clear();
+        }
+        self.samples.push_back((now, g, p));
+        while self.samples.len() > 2 && now.duration_since(self.samples[1].0) >= RATE_WINDOW {
+            self.samples.pop_front();
+        }
+        let &(t0, g0, p0) = self.samples.front().expect("just pushed");
+        let dt = now.duration_since(t0).as_secs_f64();
+        if dt < 0.5 {
+            return (0.0, 0.0);
+        }
+        (((g - g0) / dt).max(0.0), ((p - p0) / dt).max(0.0))
+    }
+}
+
+/// A number from nvidia-smi; "[N/A]" and the like are None.
+fn smi_number(s: &str) -> Option<f64> {
+    s.trim().parse::<f64>().ok().filter(|v| v.is_finite())
+}
+
+fn parse_gpu(lines: &[&str]) -> Gpu {
+    // Several cards fold into one, as sparkDash does: busiest, hottest, summed power and memory.
+    let mut g = Gpu::default();
+    let mut cards = 0;
+    let (mut used, mut total, mut memory_known) = (0.0, 0.0, true);
+    for l in lines {
+        let f: Vec<&str> = l.split(',').collect();
+        if f.len() != 5 {
+            continue;
+        }
+        let usage = smi_number(f[0]);
+        if usage.is_none() && smi_number(f[1]).is_none() {
+            continue;
+        }
+        cards += 1;
+        g.usage = max(g.usage, usage);
+        g.temp = max(g.temp, smi_number(f[1]));
+        if let Some(w) = smi_number(f[2]) {
+            g.power = Some(g.power.unwrap_or(0.0) + w);
+        }
+        match (smi_number(f[3]), smi_number(f[4])) {
+            (Some(u), Some(t)) if t > 0.0 => {
+                used += u;
+                total += t;
+            }
+            _ => memory_known = false,
+        }
+    }
+    if cards > 0 && memory_known {
+        g.vram_used = Some(used);
+        g.vram_total = Some(total);
+    }
+    g
+}
+
+fn max(a: Option<f64>, b: Option<f64>) -> Option<f64> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
+    }
+}
+
+/// (MemTotal, MemAvailable) in MB.
+fn parse_meminfo(lines: &[&str]) -> (Option<f64>, Option<f64>) {
+    let kb = |key: &str| {
+        lines.iter().find_map(|l| l.strip_prefix(key)?.split_whitespace().next()?.parse::<f64>().ok()).map(|kb| kb / 1024.0)
+    };
+    (kb("MemTotal:").filter(|t| *t > 0.0), kb("MemAvailable:"))
+}
+
+fn alert(gpu_temp: Option<f64>, mem_available: Option<f64>) -> Alert {
+    let temp = match gpu_temp {
+        Some(t) if t >= TEMP_CRITICAL => Alert::Critical,
+        Some(t) if t >= TEMP_WARN => Alert::Warning,
+        _ => Alert::None,
+    };
+    let mem = match mem_available {
+        Some(a) if a < MEM_CRITICAL_MB => Alert::Critical,
+        Some(a) if a < MEM_WARN_MB => Alert::Warning,
+        _ => Alert::None,
+    };
+    temp.max(mem)
+}
+
+#[derive(Default, Debug, PartialEq)]
+struct Counters {
+    generated: Option<f64>,
+    prompt: Option<f64>,
+    running: Option<f64>,
+    waiting: Option<f64>,
+}
+
+/// Sums the series that matter, whatever the server's prefix (`vllm:`, `sglang:`, `llamacpp:`…).
+fn parse_metrics(lines: &[&str]) -> Counters {
+    let mut c = Counters::default();
+    for l in lines {
+        let l = l.trim();
+        let (name, rest) = match l.find(['{', ' ']) {
+            Some(i) if l.as_bytes()[i] == b'{' => match l[i..].find('}') {
+                Some(j) => (&l[..i], &l[i + j + 1..]),
+                None => continue,
+            },
+            Some(i) => (&l[..i], &l[i..]),
+            None => continue,
+        };
+        let Some(value) = rest.split_whitespace().next().and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite()) else {
+            continue;
+        };
+        let short = name.split_once(':').map_or(name, |(_, n)| n);
+        let slot = match short {
+            "generation_tokens_total" | "tokens_predicted_total" => &mut c.generated,
+            "prompt_tokens_total" => &mut c.prompt,
+            "num_requests_running" | "requests_running" | "num_running_reqs" | "requests_processing" => &mut c.running,
+            "num_requests_waiting" | "requests_waiting" | "num_queue_reqs" | "requests_deferred" => &mut c.waiting,
+            _ => continue,
+        };
+        *slot = Some(slot.unwrap_or(0.0) + value);
+    }
+    c
+}
+
+/// The first model an OpenAI-style /v1/models lists, without its organisation.
+fn model_name(json: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(json.trim()).ok()?;
+    let id = v.get("data")?.get(0)?.get("id")?.as_str()?;
+    let short = id.trim_end_matches('/').rsplit('/').next().unwrap_or(id);
+    (!short.is_empty()).then(|| short.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn machine(os: Os, ports: &[u16]) -> MachineSettings {
+        MachineSettings { name: "DGX-Spark0".into(), ssh: "sts@spark0".into(), os, head: true, llm_ports: ports.to_vec() }
+    }
+
+    fn frame(text: &str) -> Vec<String> {
+        text.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect()
+    }
+
+    const SPARK: &str = "
+        @@gpu
+        97, 71, 115.50, [N/A], [N/A]
+        @@cpu
+        cpu  1000 0 1000 8000 0 0 0 0 0 0
+        @@mem
+        MemTotal:       127598640 kB
+        MemAvailable:    2500000 kB
+        @@llm 8080
+        tensorfold:requests_running 2
+        tensorfold:requests_waiting 1
+        tensorfold:generation_tokens_total 1000
+        tensorfold:prompt_tokens_total 50000
+        @@models 8080
+        {\"object\":\"list\",\"data\":[{\"id\":\"org/DeepSeek-V4.1-Flash\"}]}
+    ";
+
+    #[test]
+    fn reads_a_spark() {
+        let mut p = Probe::new(&machine(Os::Linux, &[8080]));
+        let t0 = Instant::now();
+        let u = p.read(&frame(SPARK), t0);
+        assert!(u.online && u.unified_memory && u.is_head());
+        assert_eq!(u.name, "DGX-Spark0");
+        assert_eq!((u.gpu, u.gpu_temp, u.gpu_power), (Some(97.0), Some(71.0), Some(115.5)));
+        assert_eq!(u.system_power, Some(135.5));
+        assert_eq!(u.mem_total, Some(127_598_640.0 / 1024.0));
+        assert_eq!(u.mem_used, Some((127_598_640.0 - 2_500_000.0) / 1024.0));
+        // CPU use needs two readings.
+        assert_eq!(u.cpu, None);
+        // Under 3 GB available.
+        assert_eq!(u.alert, Alert::Warning);
+        assert_eq!(u.llm[0].model, "DeepSeek-V4.1-Flash");
+        assert_eq!((u.llm[0].running, u.llm[0].waiting), (2, 1));
+
+        let next = SPARK
+            .replace("cpu  1000 0 1000 8000", "cpu  1500 0 1500 8500")
+            .replace("generation_tokens_total 1000", "generation_tokens_total 1400")
+            .replace("prompt_tokens_total 50000", "prompt_tokens_total 58000")
+            .replace("@@models 8080", "")
+            .replace("{\"object\":\"list\",\"data\":[{\"id\":\"org/DeepSeek-V4.1-Flash\"}]}", "");
+        let u = p.read(&frame(&next), t0 + Duration::from_secs(2));
+        assert!((u.cpu.unwrap() - 200.0 / 3.0).abs() < 1e-9);
+        assert_eq!(u.llm[0].model, "DeepSeek-V4.1-Flash");
+        assert_eq!(u.llm[0].generating, 200.0);
+        assert_eq!(u.llm[0].prefilling, 4000.0);
+    }
+
+    #[test]
+    fn reads_a_windows_pc() {
+        let mut p = Probe::new(&MachineSettings { head: false, ..machine(Os::Windows, &[]) });
+        let u = p.read(
+            &frame("@@gpu\n100, 69.07, 480.04, 31535, 32607\n@@cpu\n4\n@@mem\nMemTotal: 66642292 kB\nMemAvailable: 40262728 kB"),
+            Instant::now(),
+        );
+        assert!(!u.unified_memory && !u.is_head());
+        assert_eq!((u.mem_used, u.mem_total), (Some(31535.0), Some(32607.0)));
+        assert_eq!(u.cpu, Some(4.0));
+        // No estimate for the whole machine: the GPU's power stands in.
+        assert_eq!((u.system_power, u.power()), (None, Some(480.04)));
+        assert_eq!(u.alert, Alert::None);
+        assert!(u.llm.is_empty());
+    }
+
+    #[test]
+    fn no_gpu_and_a_hot_one() {
+        let mut p = Probe::new(&machine(Os::Linux, &[]));
+        let u = p.read(&frame("@@gpu\n@@mem\nMemTotal: 1024000 kB\nMemAvailable: 512000 kB"), Instant::now());
+        assert!(u.online && u.unified_memory);
+        assert_eq!((u.gpu, u.gpu_power, u.system_power), (None, None, None));
+        assert_eq!(u.mem_used, Some(500.0));
+        assert_eq!(alert(Some(91.0), Some(100_000.0)), Alert::Critical);
+        assert_eq!(alert(Some(86.0), Some(100_000.0)), Alert::Warning);
+        assert_eq!(alert(None, Some(1000.0)), Alert::Critical);
+    }
+
+    #[test]
+    fn several_cards_fold_into_one() {
+        let g = parse_gpu(&["10, 50, 100.0, 1000, 24000", "80, 65, 250.5, 2000, 24000", "NVIDIA-SMI has failed"]);
+        assert_eq!((g.usage, g.temp, g.power), (Some(80.0), Some(65.0), Some(350.5)));
+        assert_eq!((g.vram_used, g.vram_total), (Some(3000.0), Some(48000.0)));
+    }
+
+    #[test]
+    fn metrics_of_several_servers() {
+        let vllm = parse_metrics(&[
+            "vllm:num_requests_running{engine=\"0\",model_name=\"Qwen/Qwen3 8B\"} 3.0",
+            "vllm:num_requests_waiting{engine=\"0\",model_name=\"Qwen/Qwen3 8B\"} 0.0",
+            "vllm:generation_tokens_total{engine=\"0\"} 100.0",
+            "vllm:generation_tokens_total{engine=\"1\"} 50.0",
+            "vllm:prompt_tokens_total{engine=\"0\"} 7.0",
+        ]);
+        assert_eq!(vllm, Counters { generated: Some(150.0), prompt: Some(7.0), running: Some(3.0), waiting: Some(0.0) });
+        let llama = parse_metrics(&["llamacpp:tokens_predicted_total 9", "llamacpp:requests_processing 1", "llamacpp:requests_deferred 2"]);
+        assert_eq!(llama, Counters { generated: Some(9.0), prompt: None, running: Some(1.0), waiting: Some(2.0) });
+        let sglang = parse_metrics(&["sglang:num_running_reqs{model_name=\"m\"} 4", "sglang:num_queue_reqs{model_name=\"m\"} 5"]);
+        assert_eq!((sglang.running, sglang.waiting), (Some(4.0), Some(5.0)));
+    }
+
+    #[test]
+    fn rates_survive_a_restart_and_use_a_window() {
+        let mut e = Endpoint::default();
+        let t = Instant::now();
+        let s = |n: u64| t + Duration::from_secs(n);
+        assert_eq!(e.rates(t, Some(0.0), Some(0.0)), (0.0, 0.0));
+        assert_eq!(e.rates(s(2), Some(100.0), Some(0.0)), (50.0, 0.0));
+        assert_eq!(e.rates(s(4), Some(100.0), Some(0.0)), (25.0, 0.0));
+        assert_eq!(e.rates(s(6), Some(100.0), Some(0.0)), (100.0 / 6.0, 0.0));
+        // The window moves on: the burst at 2 s ages out.
+        assert_eq!(e.rates(s(8), Some(100.0), Some(0.0)), (0.0, 0.0));
+        assert_eq!(e.rates(s(10), Some(5.0), Some(0.0)), (0.0, 0.0));
+        assert_eq!(e.rates(s(12), Some(25.0), Some(0.0)), (10.0, 0.0));
+    }
+
+    #[test]
+    fn scripts_pass_through_any_shell() {
+        let linux = remote_command(&machine(Os::Linux, &[8080, 8000]));
+        let inner = linux.strip_prefix("sh -c '").and_then(|s| s.strip_suffix('\'')).unwrap();
+        assert!(!inner.contains(['\'', '\n', '!']));
+        assert!(inner.contains("for p in 8080 8000; do"));
+        assert!(!remote_command(&machine(Os::Linux, &[])).contains("curl"));
+        let windows = remote_command(&machine(Os::Windows, &[8888]));
+        // cmd.exe takes at most 8191 characters.
+        assert!(windows.len() < 8000, "{}", windows.len());
+        assert!(windows_script(&[8888]).contains("foreach($p in @(8888))"));
+    }
+
+    #[test]
+    fn base64_matches_the_standard() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn model_names() {
+        assert_eq!(model_name("{\"data\":[{\"id\":\"Qwen/Qwen3-8B\"}]}").as_deref(), Some("Qwen3-8B"));
+        assert_eq!(model_name("{\"data\":[]}"), None);
+        assert_eq!(model_name("not json"), None);
+    }
+}

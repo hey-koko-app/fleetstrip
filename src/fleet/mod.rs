@@ -1,6 +1,8 @@
-//! Other machines, read from a fleet source. The first source is sparkDash.
+//! Other machines, read from a fleet source: sparkDash, or the machines
+//! themselves over SSH.
 
 pub mod sparkdash;
+pub mod ssh;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Alert {
@@ -31,8 +33,8 @@ pub struct Unit {
     pub gpu: Option<f64>,
     pub gpu_temp: Option<f64>,
     pub gpu_power: Option<f64>,
-    /// The whole machine's power in watts, as the source reports it. sparkDash
-    /// estimates it on a Spark as GPU + CPU + 20 W for the network card and the rest.
+    /// The whole machine's power in watts, as the source reports it. For a Spark
+    /// read over SSH, sparkDash's estimate: GPU + 20 W for the network card and the rest.
     pub system_power: Option<f64>,
     pub cpu: Option<f64>,
     /// MB.
