@@ -47,6 +47,72 @@ pub struct Settings {
     pub appearance: Appearance,
     pub sparkdash: SparkDashSettings,
     pub display: DisplaySettings,
+    /// Machines FleetStrip reads itself over SSH. When any are listed, sparkDash is not asked.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub machines: Vec<MachineSettings>,
+}
+
+/// Where the other machines are read from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FleetSource {
+    Off,
+    SparkDash,
+    /// FleetStrip's own `[[machines]]`, read over SSH.
+    Machines,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Os {
+    #[default]
+    Linux,
+    Windows,
+}
+
+impl Os {
+    fn is_linux(&self) -> bool {
+        *self == Os::Linux
+    }
+}
+
+/// One machine read over SSH.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MachineSettings {
+    /// Shown on the strip; the host name when left out.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    /// Where to connect, as `ssh` takes it: a Host from ~/.ssh/config, user@host,
+    /// or ssh://user@host:port. Keys and passwords stay with ssh.
+    pub ssh: String,
+    #[serde(default, skip_serializing_if = "Os::is_linux")]
+    pub os: Os,
+    /// The head node of a cluster.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub head: bool,
+    /// Ports of LLM servers on that machine whose Prometheus /metrics to read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub llm_ports: Vec<u16>,
+}
+
+impl MachineSettings {
+    /// Something `ssh` will take as a destination and never as an option.
+    pub fn is_valid(&self) -> bool {
+        let d = self.ssh.as_str();
+        !d.is_empty() && !d.starts_with('-') && !d.chars().any(|c| c.is_whitespace() || c.is_control())
+    }
+
+    pub fn display_name(&self) -> String {
+        if !self.name.trim().is_empty() {
+            return self.name.trim().to_string();
+        }
+        let (uri, rest) = match self.ssh.strip_prefix("ssh://") {
+            Some(r) => (true, r),
+            None => (false, self.ssh.as_str()),
+        };
+        let host = rest.rsplit('@').next().unwrap_or(rest);
+        let host = if uri { host.split([':', '/']).next().unwrap_or(host) } else { host };
+        host.to_string()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -114,12 +180,22 @@ impl Settings {
     }
 
     /// The sparkDash base address without a trailing slash, or None if it is
-    /// switched off or not a plain http address.
+    /// switched off, not a plain http address, or not used because machines are listed.
     pub fn sparkdash_address(&self) -> Option<String> {
-        if !self.sparkdash.enabled {
+        if !self.sparkdash.enabled || !self.machines.is_empty() {
             return None;
         }
         normalize_address(&self.sparkdash.address)
+    }
+
+    pub fn fleet_source(&self) -> FleetSource {
+        if !self.machines.is_empty() {
+            FleetSource::Machines
+        } else if self.sparkdash_address().is_some() {
+            FleetSource::SparkDash
+        } else {
+            FleetSource::Off
+        }
     }
 }
 
@@ -266,11 +342,48 @@ mod tests {
             appearance: Appearance::Dark,
             display: DisplaySettings { rotate_180: true, ..Default::default() },
             sparkdash: SparkDashSettings { address: "http://10.0.0.2:5555".into(), ..Default::default() },
+            machines: vec![
+                MachineSettings {
+                    name: "DGX-Spark0".into(),
+                    ssh: "me@spark0".into(),
+                    os: Os::Linux,
+                    head: true,
+                    llm_ports: vec![8000],
+                },
+                MachineSettings { name: String::new(), ssh: "pc".into(), os: Os::Windows, head: false, llm_ports: vec![] },
+            ],
         };
         let text = render(&s).unwrap();
         assert!(text.contains("language = \"zh-Hans\""));
         assert!(text.contains("appearance = \"dark\""));
+        assert!(text.contains("[[machines]]"));
         assert_eq!(toml::from_str::<Settings>(&text).unwrap(), s);
+    }
+
+    #[test]
+    fn listed_machines_replace_sparkdash() {
+        let mut s: Settings = toml::from_str("[[machines]]\nssh = \"spark0\"\nllm_ports = [8000]\n").unwrap();
+        assert_eq!(s.machines[0].os, Os::Linux);
+        assert_eq!(s.fleet_source(), FleetSource::Machines);
+        assert_eq!(s.sparkdash_address(), None);
+        s.machines.clear();
+        assert_eq!(s.fleet_source(), FleetSource::SparkDash);
+        s.sparkdash.enabled = false;
+        assert_eq!(s.fleet_source(), FleetSource::Off);
+        // A machine without an ssh destination makes the file not understood, as any wrong value does.
+        assert!(toml::from_str::<Settings>("[[machines]]\nname = \"x\"\n").is_err());
+    }
+
+    #[test]
+    fn machine_destinations() {
+        let m = |ssh: &str| MachineSettings { name: String::new(), ssh: ssh.into(), os: Os::Linux, head: false, llm_ports: vec![] };
+        assert!(m("sts@DGX-Spark0").is_valid());
+        assert!(!m("-oProxyCommand=x").is_valid());
+        assert!(!m("a b").is_valid());
+        assert!(!m("").is_valid());
+        assert_eq!(m("sts@DGX-Spark0").display_name(), "DGX-Spark0");
+        assert_eq!(m("ssh://me@10.0.0.7:2222").display_name(), "10.0.0.7");
+        assert_eq!(MachineSettings { name: " RTX5090 ".into(), ..m("pc") }.display_name(), "RTX5090");
     }
 
     #[test]
@@ -296,7 +409,7 @@ mod tests {
         assert_eq!(s.current.language, Language::ZhHans);
         assert!(s.current.display.rotate_180);
         // Written with the current comments; the old file stays for older versions.
-        assert!(std::fs::read_to_string(&path).unwrap().contains("# [display]"));
+        assert!(std::fs::read_to_string(&path).unwrap().contains("[[machines]]"));
         assert!(legacy.exists());
 
         // Once there, the new file wins.

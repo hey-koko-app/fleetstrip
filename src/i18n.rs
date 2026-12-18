@@ -248,6 +248,15 @@ pub static EN: Strings = Strings {
 # enabled     read the machines listed in sparkDash
 # address     sparkDash address, default http://127.0.0.1:5555
 #
+# [[machines]]  read a machine directly over SSH, without sparkDash; one table per machine.
+#               When any are listed, sparkDash is not used.
+# ssh        where to connect, as ssh takes it: a Host from ~/.ssh/config or user@host
+#            (key login, no password prompt)
+# name       name on the strip (default: the host name)
+# os         linux (default) or windows
+# head       true for the head node of a cluster
+# llm_ports  ports of LLM servers on that machine, for example [8000]
+#
 # [display]
 # rotate_180     true for a panel mounted upside down
 # output_height  height of the picture sent to the panel: 400 for the 11.3\" panel (400 to 480)
@@ -352,6 +361,15 @@ pub static ZH_HANS: Strings = Strings {
 # [sparkdash]
 # enabled     是否读取 sparkDash 里的机器
 # address     sparkDash 的地址，默认 http://127.0.0.1:5555
+#
+# [[machines]]  不经 sparkDash，直接通过 SSH 读取一台机器；每台机器写一段。
+#               只要写了一台，就不再使用 sparkDash。
+# ssh        连接目标，写法同 ssh 命令：~/.ssh/config 里的 Host，或 user@host
+#            （用密钥登录，不会询问密码）
+# name       屏幕上显示的名字（默认取主机名）
+# os         linux（默认）或 windows
+# head       集群的主节点设为 true
+# llm_ports  这台机器上 LLM 服务的端口，例如 [8000]
 #
 # [display]
 # rotate_180     屏幕倒装时设为 true
