@@ -21,6 +21,10 @@ NVIDIA DGX Sparks.
   [sparkDash](#fleet-sources). More than five machines take turns.
 - **Falls back by itself**: when the fleet source is not running or no machine
   answers, the Mac fills the whole strip.
+- **On your screen too, if you like**: a floating window shows the same strip,
+  or this Mac alone in a square, at 75%, 50% or 25%. It stays above other
+  windows without taking the focus, snaps to the edges of the screen, and works
+  without a panel.
 - **Light**: about 2% of one CPU core and about 22 MB of memory while it sends a
   new picture every second (measured on a Mac mini).
 - **No drivers, no admin rights**: it talks to the panel from user space and only
@@ -89,6 +93,10 @@ machines or sparkDash are connected, and offers:
 - **Show Calibration Picture**: three coloured lines on every edge and an arrow
   pointing up, to check the picture fits and is the right way round.
 - **Rotate Picture 180°**: for a panel mounted upside down.
+- **Floating Window**: off, the strip (the panel's picture) or a square (this
+  Mac only), at 75%, 50% or 25% of 1920 × 400 or 400 × 400 points. Drag it
+  anywhere; near an edge of the screen it snaps to it. Right-click it (or
+  Control-click) for this menu.
 - **Appearance**: match the system, light or dark.
 - **Language**: match the system, English or 简体中文.
 - **Edit Settings…**: opens the settings file. Changes apply within a few seconds.
@@ -109,6 +117,10 @@ address = "http://127.0.0.1:5555"
 [display]
 rotate_180 = false
 output_height = 400
+
+[window]
+show = "off"           # off, strip, square
+size = 50              # 75, 50, 25
 ```
 
 To read the machines directly instead of through sparkDash, add one
@@ -150,7 +162,9 @@ cargo run --release --example device-frame -- docs/images/fleet-dark.png docs/im
 cargo run --release --example device-frame -- docs/images/fleet-light.png docs/images/fleet-light.png
 ```
 
-Snapshot modes: `local`, `live`, `demo`, `busy`, `many`, `few`, `calibration`.
+Snapshot modes: `local`, `live`, `demo`, `busy`, `many`, `few`, `calibration`,
+and `square` and `demo-square` for the floating window's square. `--scale 1.5`
+draws at that many pixels per unit, as the floating window does.
 
 Environment variables for checking a running build:
 
@@ -170,6 +184,7 @@ Code map:
 | `src/render/` | Drawing and text on a CPU canvas ([tiny-skia](https://crates.io/crates/tiny-skia), [rustybuzz](https://crates.io/crates/rustybuzz)) |
 | `src/output.rs` | Rotation, padding and JPEG encoding ([mozjpeg](https://crates.io/crates/mozjpeg)) |
 | `src/engine.rs` | The once-a-second loop |
+| `src/floating.rs` | Size of the floating window and where it snaps (the window itself is in `src/platform/`) |
 | `src/app.rs` | Menu bar icon and menu ([tray-icon](https://crates.io/crates/tray-icon)) |
 | `src/platform/` | What differs per operating system |
 
