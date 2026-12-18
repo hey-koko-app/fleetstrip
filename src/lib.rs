@@ -5,6 +5,7 @@ pub mod app;
 pub mod config;
 pub mod engine;
 pub mod fleet;
+pub mod floating;
 pub mod i18n;
 pub mod icon;
 pub mod metrics;

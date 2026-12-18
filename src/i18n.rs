@@ -267,6 +267,11 @@ pub static EN: Strings = Strings {
 # [display]
 # rotate_180     true for a panel mounted upside down
 # output_height  height of the picture sent to the panel: 400 for the 11.3\" panel (400 to 480)
+#
+# [window]  a small window on this Mac's own screen, above other windows
+# show      off, strip (the panel's picture) or square (this Mac only)
+# size      75, 50 or 25 (percent of 1920 x 400 or 400 x 400 points)
+# position  where it was left: [x, y] in points from the top left of the main screen
 
 ",
 };
@@ -386,6 +391,11 @@ pub static ZH_HANS: Strings = Strings {
 # [display]
 # rotate_180     屏幕倒装时设为 true
 # output_height  发给屏幕的画面高度，11.3 寸屏是 400（可选 400～480）
+#
+# [window]  悬浮窗：显示在 Mac 自己的屏幕上，总在其他窗口之上
+# show      off（关闭）、strip（横条，与 USB 屏幕相同）、square（方块，仅本机）
+# size      75、50 或 25（1920 x 400 或 400 x 400 点的百分比）
+# position  上次放的位置：[x, y]，从主屏幕左上角算起，单位为点
 
 ",
 };

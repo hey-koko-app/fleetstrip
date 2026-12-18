@@ -47,6 +47,7 @@ pub struct Settings {
     pub appearance: Appearance,
     pub sparkdash: SparkDashSettings,
     pub display: DisplaySettings,
+    pub window: WindowSettings,
     /// Machines FleetStrip reads itself over SSH. When any are listed, sparkDash is not asked.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub machines: Vec<MachineSettings>,
@@ -131,6 +132,47 @@ pub struct DisplaySettings {
     /// Height of the picture sent over USB. The 11.3" glass shows 400 rows;
     /// other panels of the same family may need more. Allowed: 400 to 480.
     pub output_height: u32,
+}
+
+/// What the floating window shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WindowKind {
+    #[default]
+    Off,
+    /// The panel's picture.
+    Strip,
+    /// This machine alone, in a square.
+    Square,
+}
+
+/// A small window on the computer's own screen, kept above other windows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WindowSettings {
+    pub show: WindowKind,
+    /// Percent of the picture's size in points (1920 x 400 or 400 x 400): 75, 50 or 25.
+    pub size: u32,
+    /// Top-left corner where the window was left, in points from the top left
+    /// of the main screen. None until it is first moved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position: Option<(i32, i32)>,
+}
+
+impl WindowSettings {
+    pub const SIZES: [u32; 3] = [75, 50, 25];
+
+    /// The size as a fraction, the nearest allowed one for a value typed by hand.
+    pub fn fraction(&self) -> f64 {
+        let size = Self::SIZES.into_iter().min_by_key(|s| s.abs_diff(self.size)).unwrap_or(50);
+        size as f64 / 100.0
+    }
+}
+
+impl Default for WindowSettings {
+    fn default() -> Self {
+        Self { show: WindowKind::Off, size: 50, position: None }
+    }
 }
 
 impl Default for SparkDashSettings {
@@ -341,6 +383,7 @@ mod tests {
             language: Language::ZhHans,
             appearance: Appearance::Dark,
             display: DisplaySettings { rotate_180: true, ..Default::default() },
+            window: WindowSettings { show: WindowKind::Square, size: 25, position: Some((1200, -40)) },
             sparkdash: SparkDashSettings { address: "http://10.0.0.2:5555".into(), ..Default::default() },
             machines: vec![
                 MachineSettings {
@@ -357,6 +400,8 @@ mod tests {
         assert!(text.contains("language = \"zh-Hans\""));
         assert!(text.contains("appearance = \"dark\""));
         assert!(text.contains("[[machines]]"));
+        assert!(text.contains("show = \"square\""));
+        assert!(text.contains("position = [1200, -40]"));
         assert_eq!(toml::from_str::<Settings>(&text).unwrap(), s);
     }
 
@@ -430,6 +475,18 @@ mod tests {
         if cfg!(target_os = "macos") {
             assert!(path().unwrap().ends_with(".config/fleetstrip/settings.toml"));
         }
+    }
+
+    #[test]
+    fn window_sizes() {
+        let w = |size| WindowSettings { size, ..Default::default() };
+        assert_eq!(WindowSettings::default().fraction(), 0.5);
+        assert_eq!(w(75).fraction(), 0.75);
+        assert_eq!(w(30).fraction(), 0.25);
+        assert_eq!(w(100).fraction(), 0.75);
+        assert_eq!(w(0).fraction(), 0.25);
+        let s: Settings = toml::from_str("[window]\nshow = \"strip\"\n").unwrap();
+        assert_eq!(s.window, WindowSettings { show: WindowKind::Strip, size: 50, position: None });
     }
 
     #[test]
