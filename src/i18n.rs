@@ -4,6 +4,7 @@
 //! To add a language: add a variant to `Lang`, a `Strings` table, and a match
 //! arm in `Lang::strings` and `Lang::from_tag`.
 
+use crate::feeds::weather::Sky;
 use crate::metrics::CoreKind;
 use crate::timefmt::LocalTime;
 
@@ -99,6 +100,27 @@ pub struct Strings {
     pub critical: &'static str,
     pub warning: &'static str,
     pub offline: &'static str,
+    pub network: &'static str,
+    pub gpu_average: &'static str,
+    pub memory_average: &'static str,
+    pub no_machines: &'static str,
+    pub no_other_machines: &'static str,
+    pub machine: &'static str,
+    pub choose_machine: &'static str,
+    pub not_found: &'static str,
+
+    // Panel: weather
+    pub weather: &'static str,
+    pub weather_loading: &'static str,
+    pub weather_unavailable: &'static str,
+    pub city_not_found: fn(&str) -> String,
+    /// Today's highest and lowest temperature.
+    pub high_low: fn(&str, &str) -> String,
+    pub sky: fn(Sky) -> &'static str,
+    pub now: &'static str,
+    pub hour: fn(u32) -> String,
+    pub today: &'static str,
+    pub weekday_short: fn(u32) -> &'static str,
 
     // Calibration picture
     pub calibration_up: &'static str,
@@ -218,6 +240,43 @@ pub static EN: Strings = Strings {
     critical: "▲ Crit",
     warning: "▲ Warn",
     offline: "Offline",
+    network: "Network",
+    gpu_average: "GPU, average",
+    memory_average: "Memory, average",
+    no_machines: "No machines",
+    no_other_machines: "No other machines",
+    machine: "Machine",
+    choose_machine: "Right-click to choose a machine",
+    not_found: "Not found",
+
+    weather: "Weather",
+    weather_loading: "Getting the weather…",
+    weather_unavailable: "Weather unavailable",
+    city_not_found: |c| if c.is_empty() { "Set a city for the weather".into() } else { format!("No place called {c}") },
+    high_low: |h, l| format!("H:{h}  L:{l}"),
+    sky: |k| match k {
+        Sky::Clear => "Clear",
+        Sky::MostlyClear => "Mostly Clear",
+        Sky::PartlyCloudy => "Partly Cloudy",
+        Sky::Overcast => "Cloudy",
+        Sky::Fog => "Fog",
+        Sky::Drizzle => "Drizzle",
+        Sky::Rain => "Rain",
+        Sky::FreezingRain => "Freezing Rain",
+        Sky::Snow => "Snow",
+        Sky::Showers => "Showers",
+        Sky::SnowShowers => "Snow Showers",
+        Sky::Thunder => "Thunderstorms",
+    },
+    now: "Now",
+    hour: |h| match h % 24 {
+        0 => "12AM".into(),
+        12 => "12PM".into(),
+        h if h < 12 => format!("{h}AM"),
+        h => format!("{}PM", h - 12),
+    },
+    today: "Today",
+    weekday_short: |d| ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d as usize % 7],
 
     calibration_up: "↑ Top",
     calibration_hint: "Each edge should show 3 lines: red, yellow, green",
@@ -368,6 +427,38 @@ pub static ZH_HANS: Strings = Strings {
     critical: "▲ 严重",
     warning: "▲ 注意",
     offline: "离线",
+    network: "网络",
+    gpu_average: "GPU 平均",
+    memory_average: "内存平均",
+    no_machines: "没有机器",
+    no_other_machines: "没有其他机器",
+    machine: "机器",
+    choose_machine: "右键选择一台机器",
+    not_found: "未找到",
+
+    weather: "天气",
+    weather_loading: "正在获取天气…",
+    weather_unavailable: "暂时无法获取天气",
+    city_not_found: |c| if c.is_empty() { "请设置天气的城市".into() } else { format!("找不到“{c}”") },
+    high_low: |h, l| format!("最高{h} 最低{l}"),
+    sky: |k| match k {
+        Sky::Clear => "晴",
+        Sky::MostlyClear => "大部晴朗",
+        Sky::PartlyCloudy => "局部多云",
+        Sky::Overcast => "阴",
+        Sky::Fog => "雾",
+        Sky::Drizzle => "毛毛雨",
+        Sky::Rain => "雨",
+        Sky::FreezingRain => "冻雨",
+        Sky::Snow => "雪",
+        Sky::Showers => "阵雨",
+        Sky::SnowShowers => "阵雪",
+        Sky::Thunder => "雷雨",
+    },
+    now: "现在",
+    hour: |h| format!("{}时", h % 24),
+    today: "今天",
+    weekday_short: |d| ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][d as usize % 7],
 
     calibration_up: "↑ 上",
     calibration_hint: "四边应各看到 3 条线：红、黄、绿",

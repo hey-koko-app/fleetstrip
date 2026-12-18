@@ -1,0 +1,170 @@
+//! The widgets. Each draws its card into the rectangle its cells cover, in a
+//! form made for that size: the same widget is a small tile, a wide card or a
+//! full-height card depending on where it is put.
+
+mod fleet;
+mod local;
+mod stocks;
+mod weather;
+
+use crate::feeds;
+use crate::fleet::Fleet;
+use crate::i18n::Strings;
+use crate::layout::Widget;
+use crate::metrics::{History, LocalSnapshot};
+use crate::render::{Canvas, Rect, Style, Weight};
+use crate::theme::{Rgba, Theme};
+use crate::timefmt::LocalTime;
+use std::collections::HashMap;
+
+/// Below this height a card is one row of cells.
+const ONE_ROW: f32 = 130.0;
+/// Below this height, two rows.
+const TWO_ROWS: f32 = 236.0;
+/// Below this width, two columns.
+const NARROW: f32 = 300.0;
+/// Pages of machines or quotes that do not all fit take turns this often.
+const PAGE_SECONDS: i64 = 10;
+const GIB: f64 = 1_073_741_824.0;
+
+/// Everything widgets show.
+pub struct Data<'a> {
+    pub local: &'a LocalSnapshot,
+    pub fleet: Option<&'a Fleet>,
+    /// GPU load over two minutes, by machine.
+    pub history: &'a HashMap<String, History>,
+    pub now: &'a LocalTime,
+    pub weather: &'a feeds::weather::Book,
+    pub quotes: &'a feeds::stocks::Book,
+    pub fahrenheit: bool,
+    /// Rising prices in red and falling ones in green, as in China; otherwise the other way round.
+    pub red_rises: bool,
+}
+
+/// Adds to `key` what, besides the layout, decides how a widget's cards look:
+/// borders lit by alerts, and how a group of machines is split into cards.
+/// `pinned` are the machines other widgets of the layout show.
+pub fn chrome(w: &Widget, d: &Data, pinned: &[&str], r: Rect, key: &mut String) {
+    match w {
+        Widget::Machine { name } => fleet::machine_chrome(d, name, key),
+        Widget::Machines => fleet::machines_chrome(d, pinned, r, key),
+        _ => {}
+    }
+}
+
+pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, w: &Widget, pinned: &[&str], r: Rect) {
+    let m = d.local;
+    match w {
+        Widget::Clock => local::clock(c, t, m, d.now, r),
+        Widget::Cpu => local::cpu(c, t, m, r),
+        Widget::Gpu => local::gpu(c, t, m, r),
+        Widget::Memory => local::memory(c, t, m, r),
+        Widget::Sensors => local::sensors(c, t, m, r),
+        Widget::Network => local::network(c, t, m, r),
+        Widget::Disk => local::disk(c, t, m, r),
+        Widget::ThisMac => local::this_mac(c, t, m, d.now, r),
+        Widget::Fleet => fleet::summary(c, t, d.fleet, r),
+        Widget::Machine { name } => fleet::machine(c, t, d, name, r),
+        Widget::Machines => fleet::machines(c, t, d, pinned, r),
+        Widget::Weather { city } => weather::draw(c, t, d, city, r),
+        Widget::Stocks { symbols } => stocks::draw(c, t, d, symbols, r),
+    }
+}
+
+// MARK: Shared by the widgets
+
+fn pct(v: f64) -> String {
+    format!("{v:.0}")
+}
+
+fn gb(bytes: f64) -> String {
+    format!("{:.1}", bytes / GIB)
+}
+
+fn rate(b: f64) -> (String, &'static str) {
+    if b >= 1e9 {
+        (format!("{:.2}", b / 1e9), "GB/s")
+    } else if b >= 1e8 {
+        (format!("{:.0}", b / 1e6), "MB/s")
+    } else if b >= 1e6 {
+        (format!("{:.1}", b / 1e6), "MB/s")
+    } else {
+        (format!("{:.0}", b / 1e3), "KB/s")
+    }
+}
+
+fn reading(v: f64, decimals: usize) -> String {
+    if v > 0.0 { format!("{v:.decimals$}") } else { "—".into() }
+}
+
+/// Memory colour says how the system copes, not how full it is: macOS keeps memory full on purpose.
+/// Returns the colour for words, and whether pressure is critical (Some(true)) or high (Some(false)).
+fn memory_state(m: &LocalSnapshot, th: &Theme) -> (Rgba, Option<bool>) {
+    if m.mem_pressure >= 4 {
+        (th.critical_text, Some(true))
+    } else if m.mem_pressure >= 2 {
+        (th.warning_text, Some(false))
+    } else {
+        (th.memory, None)
+    }
+}
+
+fn temperature_state(t: f64, th: &Theme) -> Option<Rgba> {
+    if t >= 100.0 {
+        Some(th.critical_text)
+    } else if t >= 90.0 {
+        Some(th.warning_text)
+    } else {
+        None
+    }
+}
+
+fn s(size: f32) -> Style {
+    Style::new(size)
+}
+
+/// A card's title with a dot in the colour of what it shows; `pad` from the card's left edge.
+fn heading(c: &mut Canvas, r: Rect, pad: f32, dot: Rgba, title: &str) {
+    let l = r.x + pad;
+    c.dot(l + 6.0, r.y + 30.0, 6.0, dot, false);
+    c.text_max(title, l + 22.0, r.y + 38.0, s(24.0).semibold().color(c.theme().ink2), r.w - 2.0 * pad - 22.0);
+}
+
+/// The first of `sizes` at which `text` is no wider than `max`, else the last.
+fn fit(c: &mut Canvas, text: &str, sizes: &[f32], weight: Weight, max: f32) -> f32 {
+    sizes.iter().copied().find(|&n| c.text_width(text, n, weight) <= max).or(sizes.last().copied()).unwrap_or(20.0)
+}
+
+/// Which page of `n` items, `per_page` at a time, is shown now.
+fn page(n: usize, per_page: usize, now: &LocalTime) -> usize {
+    let pages = n.div_ceil(per_page.max(1));
+    if pages > 1 { (now.unix / PAGE_SECONDS) as usize % pages } else { 0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rates_pick_a_readable_unit() {
+        assert_eq!(rate(512.0), ("1".into(), "KB/s"));
+        assert_eq!(rate(2_500_000.0), ("2.5".into(), "MB/s"));
+        assert_eq!(rate(112_400_000.0), ("112".into(), "MB/s"));
+        assert_eq!(rate(1_250_000_000.0), ("1.25".into(), "GB/s"));
+    }
+
+    #[test]
+    fn missing_readings_show_a_dash() {
+        assert_eq!(reading(0.0, 0), "—");
+        assert_eq!(reading(8.26, 1), "8.3");
+    }
+
+    #[test]
+    fn pages_take_turns() {
+        let at = |unix| LocalTime { unix, hour: 0, minute: 0, month: 1, day: 1, weekday: 0 };
+        assert_eq!(page(5, 5, &at(25)), 0);
+        assert_eq!(page(7, 5, &at(5)), 0);
+        assert_eq!(page(7, 5, &at(15)), 1);
+        assert_eq!(page(7, 5, &at(25)), 0);
+    }
+}

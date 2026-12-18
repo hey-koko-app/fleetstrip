@@ -1,33 +1,39 @@
 //! Draws one picture to a PNG without touching the panel, to check the layout:
 //!
 //! ```text
-//! fleetstrip snapshot OUT.png [local|live|demo|demo-local|busy|many|few|calibration|square|demo-square]
+//! fleetstrip snapshot OUT.png [local|live|demo|demo-local|demo-widgets|busy|many|few|calibration|square|demo-square]
 //!                             [--lang en|zh-Hans] [--appearance light|dark] [--scale N]
 //!                             [--vertical|--horizontal]
 //! ```
 //!
-//! "local" and "live" use real readings (live also reads the fleet). "demo" and
-//! "demo-local" are made of fixed sample data only, for the README; the others
-//! mix this Mac's readings with invented machines. "square" and "demo-square"
-//! draw the floating window's square picture. `--scale` draws at that many
-//! pixels per unit, as the floating window does. `--vertical` draws the panel's
-//! picture standing, 400 x 1920, as it is drawn for a panel mounted on its end,
-//! before it is turned to be sent. Language, appearance and orientation default
-//! to the settings file.
+//! "local" and "live" use real readings (live also reads the fleet) and the
+//! layouts of the settings file, with real weather and quotes if they show
+//! any. "demo", "demo-local" and "demo-widgets" are made of fixed sample data
+//! only, in the default layouts or (demo-widgets) one with every kind of
+//! widget, for the README; the others mix this Mac's readings with invented
+//! machines. "square" and "demo-square" draw the floating window's square
+//! picture. `--scale` draws at that many pixels per unit, as the floating
+//! window does. `--vertical` draws the panel's picture standing, 400 x 1920, as
+//! it is drawn for a panel mounted on its end, before it is turned to be sent.
+//! Language, appearance and orientation default to the settings file.
 
 use crate::config::{Appearance, FleetSource, Language, Orientation, Store};
+use crate::feeds::stocks::{self, Quote};
+use crate::feeds::weather::{self, Day, Forecast, Hour, Report, Sky};
 use crate::fleet::{Alert, Fleet, Llm, Unit, sparkdash, ssh};
+use crate::layout::{Board, DEFAULT_SYMBOLS, Placed, Scene, Widget};
 use crate::metrics::{CoreGroup, CoreKind, History, LocalSnapshot, Sampler};
 use crate::platform;
 use crate::render::Canvas;
 use crate::theme::Theme;
 use crate::timefmt::LocalTime;
+use crate::widgets::Data;
 use crate::{output, screens};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 pub fn run(args: &[String]) -> Result<(), String> {
-    let usage = "fleetstrip snapshot OUT.png [local|live|demo|demo-local|busy|many|few|calibration|square|demo-square] [--lang en|zh-Hans] [--appearance light|dark] [--scale N] [--vertical|--horizontal]";
+    let usage = "fleetstrip snapshot OUT.png [local|live|demo|demo-local|demo-widgets|busy|many|few|calibration|square|demo-square] [--lang en|zh-Hans] [--appearance light|dark] [--scale N] [--vertical|--horizontal]";
     let settings = Store::open().current;
     let (mut language, mut appearance) = (settings.language, settings.appearance);
     let mut scale = 1.0f32;
@@ -60,7 +66,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     let out = *positional.first().ok_or(usage)?;
     let mode = positional.get(1).copied().unwrap_or("live");
-    let strings = language.resolve().strings();
+    let lang = language.resolve();
+    let strings = lang.strings();
     let theme = Theme::get(appearance.resolve(platform::system_dark));
     let mut fleet = None;
     let mut history = HashMap::new();
@@ -71,7 +78,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             local = demo_local();
             now = LocalTime { unix: 0, hour: 14, minute: 32, month: 12, day: 17, weekday: 4 };
         }
-        "demo" | "demo-square" => {
+        "demo" | "demo-square" | "demo-widgets" => {
             local = demo_local();
             let units = demo_fleet();
             for (n, u) in units.iter().enumerate() {
@@ -133,23 +140,44 @@ pub fn run(args: &[String]) -> Result<(), String> {
         _ => return Err(usage.into()),
     }
 
-    let square = mode.ends_with("square");
-    let mut canvas = if square {
-        Canvas::scaled(screens::SQUARE, screens::SQUARE, scale)?
+    let board = if mode.ends_with("square") {
+        Board::Square
     } else if vertical {
-        Canvas::scaled(screens::HEIGHT, screens::WIDTH, scale)?
+        Board::Standing
     } else {
-        Canvas::scaled(screens::WIDTH, screens::HEIGHT, scale)?
+        Board::Strip
     };
+    let scene = if fleet.as_ref().is_some_and(|f| !f.units.is_empty()) { Scene::Fleet } else { Scene::Alone };
+    let items = match mode {
+        "demo-widgets" => showcase(board),
+        m if m.starts_with("demo") => crate::layout::default_layout(board, scene),
+        _ => settings.layout.get(board, scene),
+    };
+    let (forecasts, quotes) = if mode.starts_with("demo") {
+        let forecast = Report::Ready(demo_forecast(lang == crate::i18n::Lang::ZhHans));
+        (weather::Book::from([(String::new(), forecast)]), demo_quotes())
+    } else {
+        fetch_feeds(&items, lang)
+    };
+    let (w, h) = board.size();
+    let mut canvas = Canvas::scaled(w, h, scale)?;
     canvas.set_theme(theme);
+    let data = Data {
+        local: &local,
+        fleet: fleet.as_ref(),
+        history: &history,
+        now: &now,
+        weather: &forecasts,
+        quotes: &quotes,
+        fahrenheit: settings.weather.unit.fahrenheit(),
+        red_rises: settings.stocks.rising.red(lang),
+    };
     let frame = |c: &mut Canvas| {
         if mode == "calibration" {
             screens::calibration(c, strings);
-        } else if square {
-            screens::square(c, strings, &local);
-        } else {
-            screens::draw(c, strings, &local, fleet.as_ref(), &history, &now);
+            return;
         }
+        screens::draw(c, strings, &data, board, &items);
     };
     let t = Instant::now();
     frame(&mut canvas);
@@ -329,4 +357,103 @@ fn demo_units() -> Vec<Unit> {
         ..Default::default()
     };
     vec![a, b, c, d, e]
+}
+
+/// A layout with every kind of widget, in several sizes.
+fn showcase(board: Board) -> Vec<Placed> {
+    use Widget::*;
+    let p = Placed::new;
+    let weather = Weather { city: String::new() };
+    let stocks = Stocks { symbols: Vec::new() };
+    let spark = Machine { name: "DGX-Spark0".into() };
+    match board {
+        Board::Strip => vec![
+            p(weather, [0, 0], [4, 4]),
+            p(stocks, [4, 0], [4, 4]),
+            p(Clock, [8, 0], [4, 2]),
+            p(Network, [8, 2], [4, 2]),
+            p(Cpu, [12, 0], [2, 2]),
+            p(Gpu, [14, 0], [2, 2]),
+            p(Memory, [12, 2], [2, 2]),
+            p(Sensors, [14, 2], [2, 2]),
+            p(spark, [16, 0], [4, 3]),
+            p(Fleet, [16, 3], [4, 1]),
+        ],
+        Board::Standing => vec![
+            p(Clock, [0, 0], [4, 2]),
+            p(weather, [0, 2], [4, 4]),
+            p(stocks, [0, 6], [4, 3]),
+            p(Cpu, [0, 9], [2, 2]),
+            p(Gpu, [2, 9], [2, 2]),
+            p(Memory, [0, 11], [2, 2]),
+            p(Disk, [2, 11], [2, 2]),
+            p(Fleet, [0, 13], [4, 1]),
+            p(Machines, [0, 14], [4, 6]),
+        ],
+        Board::Square => vec![p(weather, [0, 0], [4, 2]), p(Clock, [0, 2], [2, 2]), p(stocks, [2, 2], [2, 2])],
+    }
+}
+
+/// Real weather and quotes for the widgets of `items`, waiting up to 15 seconds for them.
+fn fetch_feeds(items: &[Placed], lang: crate::i18n::Lang) -> (weather::Book, stocks::Book) {
+    let (mut cities, mut symbols) = (Vec::new(), Vec::new());
+    for p in items {
+        match &p.widget {
+            Widget::Weather { city } => cities.push(city.trim().to_string()),
+            Widget::Stocks { symbols: s } if s.is_empty() => symbols.extend(DEFAULT_SYMBOLS.iter().map(|s| s.to_string())),
+            Widget::Stocks { symbols: s } => symbols.extend(s.iter().cloned()),
+            _ => {}
+        }
+    }
+    let (mut w, mut q) = (weather::Client::new(), stocks::Client::new());
+    let some = !cities.is_empty() || !symbols.is_empty();
+    w.set(cities, lang);
+    q.set(symbols);
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while some && Instant::now() < deadline {
+        let done = w.book().values().all(|r| !matches!(r, Report::Loading)) && q.book().values().all(Option::is_some);
+        if done {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    (w.book(), q.book())
+}
+
+/// Chicago on a cold, partly cloudy afternoon. Sample data only.
+fn demo_forecast(chinese: bool) -> Forecast {
+    let hours = [(14, -1.0, Sky::PartlyCloudy), (15, -0.6, Sky::PartlyCloudy), (16, -1.4, Sky::Overcast), (17, -2.2, Sky::Overcast), (18, -2.9, Sky::Snow), (19, -3.3, Sky::Snow)];
+    let days = [(4, 1.4, -2.0, Sky::PartlyCloudy), (5, 4.5, -3.0, Sky::Snow), (6, 6.5, 0.0, Sky::Overcast), (0, 6.7, 2.6, Sky::Rain), (1, 12.7, 6.5, Sky::Clear), (2, 12.0, 0.8, Sky::Thunder)];
+    Forecast {
+        place: if chinese { "芝加哥" } else { "Chicago" }.into(),
+        temp: -1.0,
+        sky: Sky::PartlyCloudy,
+        day: true,
+        hours: hours.iter().map(|&(hour, temp, sky)| Hour { hour, temp, sky, day: hour < 17 }).collect(),
+        days: days.iter().map(|&(weekday, high, low, sky)| Day { weekday, high, low, sky }).collect(),
+    }
+}
+
+/// A few quotes through a trading day. Sample data only, not real prices.
+fn demo_quotes() -> stocks::Book {
+    let quote = |symbol: &str, name: &str, previous: f64, price: f64, seed: f64| {
+        let n = 60;
+        let points = (0..=n)
+            .map(|i| {
+                let f = i as f64 / n as f64;
+                let drift = previous + (price - previous) * f;
+                let wobble = (previous * 0.004) * ((f * 9.0 + seed).sin() + 0.5 * (f * 23.0 + seed).sin()) * (1.0 - f);
+                ((f * 0.8) as f32, drift + wobble)
+            })
+            .collect();
+        (symbol.to_string(), Some(Quote { symbol: symbol.into(), name: name.into(), price, previous, points, open: true }))
+    };
+    [
+        quote("^GSPC", "S&P 500", 7196.6, 7301.3, 0.3),
+        quote("^IXIC", "NASDAQ Composite", 24410.2, 24876.5, 1.1),
+        quote("AAPL", "Apple Inc.", 328.73, 337.76, 2.0),
+        quote("NVDA", "NVIDIA Corporation", 145.9, 141.2, 3.1),
+    ]
+    .into_iter()
+    .collect()
 }

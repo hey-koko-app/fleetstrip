@@ -2,9 +2,11 @@
 //! Draws the panel's picture and, while it is shown, the floating window's.
 
 use crate::config::{Appearance, FleetSource, Language, Orientation, Store, WindowKind, WindowSettings};
+use crate::feeds::{stocks, weather};
 use crate::fleet::{Fleet, sparkdash, ssh};
 use crate::floating;
 use crate::i18n::Lang;
+use crate::layout::{Board, DEFAULT_SYMBOLS, Placed, Scene, Widget};
 use crate::metrics::{History, Sampler};
 use crate::output;
 use crate::panel::PanelError;
@@ -14,6 +16,7 @@ use crate::render::Canvas;
 use crate::screens;
 use crate::theme::{Mode, Rgba, Theme};
 use crate::timefmt::LocalTime;
+use crate::widgets::Data;
 use std::collections::HashMap;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
@@ -40,6 +43,10 @@ pub struct Status {
     /// The language in use, with `Language::Auto` resolved.
     pub lang: Lang,
     pub window: WindowSettings,
+    /// Which of its layouts the panel shows.
+    pub scene: Scene,
+    /// The machines of the fleet, by the names they are shown with.
+    pub units: Vec<String>,
 }
 
 /// A picture for the floating window: premultiplied RGBA, opaque, with the
@@ -196,9 +203,16 @@ struct Worker {
     machines_now: Option<Fleet>,
     fleet_shown: Option<bool>,
     fleet: Option<(usize, usize)>,
-    /// The floating window's canvas, with the kind and scale it was made for.
-    window: Option<((WindowKind, u32), Canvas)>,
+    /// The floating window's canvas, with the picture and scale it was made for.
+    window: Option<((Board, u32), Canvas)>,
     backing: f64,
+    /// Which of its layouts each picture shows now.
+    scene: Scene,
+    weather: weather::Client,
+    stocks: stocks::Client,
+    weather_now: weather::Book,
+    quotes_now: stocks::Book,
+    fahrenheit: bool,
     on_frame: Box<dyn Fn(Frame) + Send>,
     lang: Lang,
     system_dark: bool,
@@ -233,6 +247,12 @@ impl Worker {
             window: None,
             // Most Macs have a Retina screen; the window says otherwise once it is up.
             backing: 2.0,
+            scene: Scene::Alone,
+            weather: weather::Client::new(),
+            stocks: stocks::Client::new(),
+            weather_now: weather::Book::new(),
+            quotes_now: stocks::Book::new(),
+            fahrenheit: false,
             on_frame,
             lang,
             system_dark: platform::system_dark(),
@@ -241,7 +261,38 @@ impl Worker {
             timing: std::env::var_os("FLEETSTRIP_TIMING").is_some(),
         };
         w.fit_canvas();
+        w.fahrenheit = w.store.current.weather.unit.fahrenheit();
+        w.want_feeds();
         w
+    }
+
+    /// Asks the weather and stocks clients for what the layouts show, and
+    /// nothing when they show none of it.
+    fn want_feeds(&mut self) {
+        let (mut cities, mut symbols) = (Vec::new(), Vec::new());
+        for w in self.store.current.layout.all_widgets() {
+            match w {
+                Widget::Weather { city } => cities.push(city.trim().to_string()),
+                Widget::Stocks { symbols: s } if s.is_empty() => symbols.extend(DEFAULT_SYMBOLS.iter().map(|s| s.to_string())),
+                Widget::Stocks { symbols: s } => symbols.extend(s),
+                _ => {}
+            }
+        }
+        self.weather.set(cities, self.lang);
+        self.stocks.set(symbols);
+    }
+
+    /// The picture the panel shows, as it is mounted.
+    fn panel_board(&self) -> Board {
+        match self.store.current.display.orientation {
+            Orientation::Horizontal => Board::Strip,
+            Orientation::Vertical => Board::Standing,
+        }
+    }
+
+    /// The layout a picture shows now.
+    fn items(&self, board: Board) -> Vec<Placed> {
+        self.store.current.layout.get(board, self.scene)
     }
 
     /// Makes the panel's canvas the shape the panel is mounted in, if it is not yet.
@@ -275,7 +326,9 @@ impl Worker {
         self.sparkdash.set_address(self.store.current.sparkdash_address());
         self.machines.set(&self.store.current.machines);
         self.lang = self.store.current.language.resolve();
+        self.fahrenheit = self.store.current.weather.unit.fahrenheit();
         self.fit_canvas();
+        self.want_feeds();
     }
 
     fn mode(&self) -> Mode {
@@ -294,6 +347,8 @@ impl Worker {
             appearance: s.appearance,
             lang: self.lang,
             window: s.window.clone(),
+            scene: self.scene,
+            units: self.machines_now.iter().flat_map(|f| f.units.iter().map(|u| u.name.clone())).collect(),
         }
     }
 
@@ -306,8 +361,10 @@ impl Worker {
         // The system's appearance and languages change rarely; look every few seconds.
         if self.ticks % 5 == 0 {
             self.system_dark = platform::system_dark();
-            if self.store.current.language == Language::Auto {
+            self.fahrenheit = self.store.current.weather.unit.fahrenheit();
+            if self.store.current.language == Language::Auto && self.lang != Language::Auto.resolve() {
                 self.lang = Language::Auto.resolve();
+                self.want_feeds();
             }
         }
         self.sampler.sample();
@@ -332,6 +389,9 @@ impl Worker {
             self.fleet_shown = Some(shows_fleet);
         }
         self.machines_now = fleet;
+        self.scene = if shows_fleet { Scene::Fleet } else { Scene::Alone };
+        self.weather_now = self.weather.book();
+        self.quotes_now = self.stocks.book();
         if self.calibrate_until.is_some_and(|t| Instant::now() >= t) {
             self.calibrate_until = None;
         }
@@ -344,14 +404,15 @@ impl Worker {
             return;
         }
         let draw_start = Instant::now();
-        let mode = self.mode();
-        let strings = self.lang.strings();
-        let Ok(canvas) = &mut self.canvas else { return };
         if !shared {
-            canvas.set_theme(Theme::get(mode));
-            let calibrating = self.calibrate_until.is_some();
-            draw_strip(canvas, strings, calibrating, self.sampler.now(), self.machines_now.as_ref(), &self.history);
+            let (board, calibrating) = (self.panel_board(), self.calibrate_until.is_some());
+            let mut canvas = std::mem::replace(&mut self.canvas, Err(String::new()));
+            if let Ok(c) = &mut canvas {
+                self.paint(c, board, calibrating);
+            }
+            self.canvas = canvas;
         }
+        let Ok(canvas) = &self.canvas else { return };
         let drawn = Instant::now();
         let s = &self.store.current;
         let standing = s.display.orientation == Orientation::Vertical;
@@ -381,6 +442,28 @@ impl Worker {
         }
     }
 
+    /// Draws `board` on `canvas`: the layout it shows now, or the calibration picture.
+    fn paint(&self, canvas: &mut Canvas, board: Board, calibrating: bool) {
+        canvas.set_theme(Theme::get(self.mode()));
+        let strings = self.lang.strings();
+        if calibrating {
+            screens::calibration(canvas, strings);
+            return;
+        }
+        let now = LocalTime::now();
+        let data = Data {
+            local: self.sampler.now(),
+            fleet: self.machines_now.as_ref(),
+            history: &self.history,
+            now: &now,
+            weather: &self.weather_now,
+            quotes: &self.quotes_now,
+            fahrenheit: self.fahrenheit,
+            red_rises: self.store.current.stocks.rising.red(self.lang),
+        };
+        screens::draw(canvas, strings, &data, board, &self.items(board));
+    }
+
     /// Draws the floating window's picture at the size it is shown, if it is.
     /// Returns true if that is also the panel's picture: the strip at one pixel
     /// per unit (50% on a Retina screen), with the panel lying down, is drawn
@@ -395,15 +478,14 @@ impl Worker {
         if self.ticks == 0 {
             return false;
         }
-        let kind = ws.show;
+        let board = if ws.show == WindowKind::Square { Board::Square } else { Board::Strip };
         let scale = (ws.fraction() * self.backing.clamp(1.0, 4.0)) as f32;
-        let lying = self.store.current.display.orientation == Orientation::Horizontal;
-        let shared = kind == WindowKind::Strip && scale == 1.0 && lying;
-        let key = (kind, scale.to_bits());
+        let shared = board == Board::Strip && scale == 1.0 && self.panel_board() == Board::Strip;
+        let key = (board, scale.to_bits());
         if shared {
             self.window = None;
         } else if self.window.as_ref().map(|(k, _)| *k) != Some(key) {
-            let (w, h) = floating::layout(kind);
+            let (w, h) = board.size();
             self.window = match Canvas::scaled(w, h, scale) {
                 Ok(c) => Some((key, c)),
                 Err(e) => {
@@ -412,24 +494,31 @@ impl Worker {
                 }
             };
         }
-        let mode = self.mode();
-        let strings = self.lang.strings();
-        let canvas = match (&mut self.window, &mut self.canvas) {
-            (Some((_, c)), _) => c,
-            (None, Ok(c)) if shared => c,
-            _ => return false,
+        let calibrating = self.calibrate_until.is_some() && board == Board::Strip;
+        let frame = |c: &Canvas| {
+            let p = &c.pixmap;
+            Frame { rgba: p.data().to_vec(), width: p.width(), height: p.height(), outline: c.theme().outline }
         };
-        canvas.set_theme(Theme::get(mode));
-        match kind {
-            WindowKind::Square => screens::square(canvas, strings, self.sampler.now()),
-            _ => {
-                let calibrating = self.calibrate_until.is_some();
-                draw_strip(canvas, strings, calibrating, self.sampler.now(), self.machines_now.as_ref(), &self.history);
-            }
+        let picture = if shared {
+            let mut canvas = std::mem::replace(&mut self.canvas, Err(String::new()));
+            let f = canvas.as_mut().ok().map(|c| {
+                self.paint(c, board, calibrating);
+                frame(c)
+            });
+            self.canvas = canvas;
+            f
+        } else {
+            let mut window = self.window.take();
+            let f = window.as_mut().map(|(_, c)| {
+                self.paint(c, board, calibrating);
+                frame(c)
+            });
+            self.window = window;
+            f
+        };
+        if let Some(f) = picture {
+            (self.on_frame)(f);
         }
-        let p = &canvas.pixmap;
-        let outline = canvas.theme().outline;
-        (self.on_frame)(Frame { rgba: p.data().to_vec(), width: p.width(), height: p.height(), outline });
         shared
     }
 
@@ -460,21 +549,5 @@ fn panel_size(orientation: Orientation) -> (u32, u32) {
     match orientation {
         Orientation::Horizontal => (screens::WIDTH, screens::HEIGHT),
         Orientation::Vertical => (screens::HEIGHT, screens::WIDTH),
-    }
-}
-
-/// The panel's picture: the calibration picture, or this machine with the fleet.
-fn draw_strip(
-    canvas: &mut Canvas,
-    strings: &crate::i18n::Strings,
-    calibrating: bool,
-    local: &crate::metrics::LocalSnapshot,
-    fleet: Option<&Fleet>,
-    history: &HashMap<String, History>,
-) {
-    if calibrating {
-        screens::calibration(canvas, strings);
-    } else {
-        screens::draw(canvas, strings, local, fleet, history, &LocalTime::now());
     }
 }
