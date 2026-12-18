@@ -38,6 +38,20 @@ pub fn draw(
     }
 }
 
+/// Names what decides the cards of a fleet picture: how many slots, and which
+/// machines have their card's border lit by an alert.
+fn fleet_layout(name: &str, slots: usize, shown: &[&Unit]) -> String {
+    let mut layout = format!("{name} {slots}");
+    for u in shown {
+        layout.push(match (u.online, u.alert) {
+            (false, _) | (true, Alert::None) => '.',
+            (true, Alert::Warning) => 'w',
+            (true, Alert::Critical) => 'c',
+        });
+    }
+    layout
+}
+
 /// The units on the page shown now, and how many slots the page has.
 fn page<'a>(fleet: &'a Fleet, now: &LocalTime) -> (Vec<&'a Unit>, usize) {
     let pages = fleet.units.len().div_ceil(UNITS_PER_PAGE);
@@ -116,82 +130,115 @@ fn heading(c: &mut Canvas, r: Rect, pad: f32, dot: Rgba, title: &str) {
 }
 
 fn draw_local(c: &mut Canvas, t: &Strings, m: &LocalSnapshot, now: &LocalTime) {
-    let th = c.theme();
     let mut x = MARGIN;
-
-    // Clock
     let r = column(c, &mut x, 404.0);
-    c.text(&now.clock(), r.mid_x(), 156.0, s(128.0).bold().center());
-    c.text(&(t.date_and_weekday)(now), r.mid_x(), 212.0, s(30.0).color(th.ink2).center());
-    c.rule(r.x + 28.0, 244.0, r.w - 56.0);
-    c.text(&m.model, r.mid_x(), 294.0, s(32.0).semibold().center());
-    let memory = format!("{} · {} GB", m.chip, (m.mem_total / GIB).round() as u64);
-    c.text(&memory, r.mid_x(), 328.0, s(22.0).color(th.ink2).center());
-    c.text(&(t.uptime)(m.uptime), r.mid_x(), 360.0, s(22.0).color(th.ink3).center());
-
-    // CPU
+    clock_card(c, t, m, now, r);
     let r = column(c, &mut x, 470.0);
+    cpu_card(c, t, m, r);
+    let r = column(c, &mut x, 300.0);
+    gpu_card(c, t, m, r);
+    let r = column(c, &mut x, 330.0);
+    memory_card(c, t, m, r);
+    let side = Rect::new(x, MARGIN, c.width() - MARGIN - x, 130.0);
+    c.plain_card(side);
+    readings_card(c, t, m, side);
+    let low = Rect::new(x, side.max_y() + GAP, side.w, CARD_HEIGHT - side.h - GAP);
+    c.plain_card(low);
+    network_card(c, t, m, low);
+}
+
+/// The time and date, and which Mac this is. 368 units high.
+fn clock_card(c: &mut Canvas, t: &Strings, m: &LocalSnapshot, now: &LocalTime, r: Rect) {
+    let th = c.theme();
+    let clock = now.clock();
+    let size = [128.0, 116.0, 104.0].into_iter().find(|&n| c.text_width(&clock, n, Weight::Bold) <= r.w - 32.0).unwrap_or(96.0);
+    c.text(&clock, r.mid_x(), r.y + 140.0, s(size).bold().center());
+    c.text(&(t.date_and_weekday)(now), r.mid_x(), r.y + 196.0, s(30.0).color(th.ink2).center());
+    c.rule(r.x + 28.0, r.y + 228.0, r.w - 56.0);
+    c.text_max(&m.model, r.mid_x(), r.y + 278.0, s(32.0).semibold().center(), r.w - 48.0);
+    let memory = format!("{} · {} GB", m.chip, (m.mem_total / GIB).round() as u64);
+    c.text_max(&memory, r.mid_x(), r.y + 312.0, s(22.0).color(th.ink2).center(), r.w - 48.0);
+    c.text(&(t.uptime)(m.uptime), r.mid_x(), r.y + 344.0, s(22.0).color(th.ink3).center());
+}
+
+/// The CPU: its load now and over two minutes, and each core. Wide cards put
+/// the chart beside the number, narrow ones under it.
+fn cpu_card(c: &mut Canvas, t: &Strings, m: &LocalSnapshot, r: Rect) {
+    let th = c.theme();
     let (l, w) = (r.x + 24.0, r.w - 48.0);
     heading(c, r, 24.0, th.cpu, t.cpu);
-    c.text(&(t.load)(m.load_average), r.max_x() - 24.0, 54.0, s(20.0).color(th.ink3).right());
-    c.value(&pct(m.cpu), "%", l, 124.0, 76.0, 38.0, th.ink, Align::Left);
-    c.area(Rect::new(l + 180.0, 76.0, w - 180.0, 128.0), &m.cpu_history, 100.0, th.cpu, 2.5, true);
-    c.text(t.last_two_minutes, l, 200.0, s(18.0).color(th.ink3));
+    c.text(&(t.load)(m.load_average), r.max_x() - 24.0, r.y + 38.0, s(20.0).color(th.ink3).right());
+    c.value(&pct(m.cpu), "%", l, r.y + 108.0, 76.0, 38.0, th.ink, Align::Left);
+    let bars_top = if w >= 400.0 {
+        c.area(Rect::new(l + 180.0, r.y + 60.0, w - 180.0, 128.0), &m.cpu_history, 100.0, th.cpu, 2.5, true);
+        c.text(t.last_two_minutes, l, r.y + 184.0, s(18.0).color(th.ink3));
+        r.y + 212.0
+    } else {
+        c.area(Rect::new(l, r.y + 132.0, w, 112.0), &m.cpu_history, 100.0, th.cpu, 2.5, true);
+        c.text(t.last_two_minutes, l, r.y + 270.0, s(18.0).color(th.ink3));
+        r.y + 292.0
+    };
     let cores: usize = m.groups.iter().map(|g| g.loads.len()).sum();
-    if cores > 0 {
-        let (group_gap, bar_gap) = (22.0, 6.0);
-        let groups = m.groups.len() as f32;
-        let bar = (w - group_gap * (groups - 1.0) - bar_gap * (cores as f32 - groups)) / cores as f32;
-        let mut bx = l;
-        for g in &m.groups {
-            let start = bx;
-            for &load in &g.loads {
-                let full = Rect::new(bx, 228.0, bar, 104.0);
-                c.pill(full, th.cpu.alpha(0.16), Some(5.0));
-                let h = full.h * load.min(100.0) as f32 / 100.0;
-                if h >= 1.5 {
-                    c.pill(Rect::new(bx, full.max_y() - h, bar, h), th.cpu, Some(5.0));
-                }
-                bx += bar + bar_gap;
-            }
-            let wide = bx - bar_gap - start;
-            let (name, short) = (t.core_kind)(g.kind);
-            let label = if c.text_width(name, 18.0, Weight::Medium) <= wide + 14.0 { name } else { short };
-            c.text(label, start + wide / 2.0, 362.0, s(18.0).color(th.ink2).center());
-            bx += group_gap - bar_gap;
-        }
+    if cores == 0 {
+        return;
     }
+    let (group_gap, bar_gap) = (22.0, 6.0);
+    let groups = m.groups.len() as f32;
+    let bar = (w - group_gap * (groups - 1.0) - bar_gap * (cores as f32 - groups)) / cores as f32;
+    let bars_h = r.max_y() - 52.0 - bars_top;
+    let mut bx = l;
+    for g in &m.groups {
+        let start = bx;
+        for &load in &g.loads {
+            let full = Rect::new(bx, bars_top, bar, bars_h);
+            c.pill(full, th.cpu.alpha(0.16), Some(5.0));
+            let h = full.h * load.min(100.0) as f32 / 100.0;
+            if h >= 1.5 {
+                c.pill(Rect::new(bx, full.max_y() - h, bar, h), th.cpu, Some(5.0));
+            }
+            bx += bar + bar_gap;
+        }
+        let wide = bx - bar_gap - start;
+        let (name, short) = (t.core_kind)(g.kind);
+        let label = if c.text_width(name, 18.0, Weight::Medium) <= wide + 14.0 { name } else { short };
+        c.text(label, start + wide / 2.0, r.max_y() - 22.0, s(18.0).color(th.ink2).center());
+        bx += group_gap - bar_gap;
+    }
+}
 
-    // GPU
-    let r = column(c, &mut x, 300.0);
+/// The GPU: its load now and over two minutes, and the memory it holds.
+fn gpu_card(c: &mut Canvas, t: &Strings, m: &LocalSnapshot, r: Rect) {
+    let th = c.theme();
     let (l, w) = (r.x + 24.0, r.w - 48.0);
     heading(c, r, 24.0, th.gpu, t.gpu);
     if m.gpu_cores > 0 {
-        c.text(&(t.cores)(m.gpu_cores), r.max_x() - 24.0, 54.0, s(20.0).color(th.ink3).right());
+        c.text(&(t.cores)(m.gpu_cores), r.max_x() - 24.0, r.y + 38.0, s(20.0).color(th.ink3).right());
     }
-    c.value(&pct(m.gpu), "%", l, 124.0, 76.0, 38.0, th.ink, Align::Left);
-    c.area(Rect::new(l, 152.0, w, 168.0), &m.gpu_history, 100.0, th.gpu, 2.5, true);
-    c.text(t.gpu_memory_in_use, l, 360.0, s(20.0).color(th.ink2));
-    c.text(&format!("{} GB", gb(m.gpu_memory)), r.max_x() - 24.0, 360.0, s(20.0).semibold().right());
+    c.value(&pct(m.gpu), "%", l, r.y + 108.0, 76.0, 38.0, th.ink, Align::Left);
+    c.area(Rect::new(l, r.y + 136.0, w, r.h - 200.0), &m.gpu_history, 100.0, th.gpu, 2.5, true);
+    c.text(t.gpu_memory_in_use, l, r.max_y() - 24.0, s(20.0).color(th.ink2));
+    c.text(&format!("{} GB", gb(m.gpu_memory)), r.max_x() - 24.0, r.max_y() - 24.0, s(20.0).semibold().right());
+}
 
-    // Memory
-    let r = column(c, &mut x, 330.0);
+/// Memory: how full, how it is used, and how the system copes. 368 units high.
+fn memory_card(c: &mut Canvas, t: &Strings, m: &LocalSnapshot, r: Rect) {
+    let th = c.theme();
     let (l, w, right) = (r.x + 24.0, r.w - 48.0, r.max_x() - 24.0);
     let (state_color, state) = memory_state(m, th);
     heading(c, r, 24.0, th.memory, t.memory);
     if let Some(critical) = state {
         let word = if critical { t.pressure_critical } else { t.pressure_high };
-        c.text(&format!("▲ {word}"), right, 54.0, s(20.0).semibold().color(state_color).right());
+        c.text(&format!("▲ {word}"), right, r.y + 38.0, s(20.0).semibold().color(state_color).right());
     }
-    c.value(&pct(m.mem_percent()), "%", l, 124.0, 76.0, 38.0, th.ink, Align::Left);
-    c.text(&gb(m.mem_used()), right, 96.0, s(24.0).semibold().right());
-    c.text(&(t.total_memory)((m.mem_total / GIB).round() as u64), right, 124.0, s(20.0).color(th.ink3).right());
+    c.value(&pct(m.mem_percent()), "%", l, r.y + 108.0, 76.0, 38.0, th.ink, Align::Left);
+    c.text(&gb(m.mem_used()), right, r.y + 80.0, s(24.0).semibold().right());
+    c.text(&(t.total_memory)((m.mem_total / GIB).round() as u64), right, r.y + 108.0, s(20.0).color(th.ink3).right());
     let parts = [
         (t.mem_app, m.mem_app, th.memory),
         (t.mem_wired, m.mem_wired, th.memory_light),
         (t.mem_compressed, m.mem_compressed, th.memory_dark),
     ];
-    let whole = Rect::new(l, 152.0, w, 24.0);
+    let whole = Rect::new(l, r.y + 136.0, w, 24.0);
     let widths: Vec<(f32, Rgba)> = if m.mem_total > 0.0 {
         parts.iter().map(|p| (whole.w * (p.1 / m.mem_total) as f32, p.2)).collect()
     } else {
@@ -200,51 +247,53 @@ fn draw_local(c: &mut Canvas, t: &Strings, m: &LocalSnapshot, now: &LocalTime) {
     c.segmented(whole, 8.0, th.memory.alpha(0.14), &widths);
     let rows = parts.iter().copied().chain([(t.swap, m.swap, th.ink3)]);
     for (i, (name, bytes, dot)) in rows.enumerate() {
-        let y = 220.0 + i as f32 * 46.0;
+        let y = r.y + 204.0 + i as f32 * 46.0;
         if i < 3 {
             c.pill(Rect::new(l, y - 15.0, 14.0, 14.0), dot, Some(4.0));
         }
         c.text(name, l + 26.0, y, s(22.0).color(th.ink2));
         c.text(&format!("{} GB", gb(bytes)), right, y, s(22.0).semibold().right());
     }
+}
 
-    // Temperature, power, fan
-    let side = Rect::new(x, MARGIN, c.width() - MARGIN - x, 130.0);
-    c.plain_card(side);
+/// Temperature, power and fan side by side. 130 units high.
+fn readings_card(c: &mut Canvas, t: &Strings, m: &LocalSnapshot, r: Rect) {
+    let th = c.theme();
     let stats = [
         (t.temperature, reading(m.chip_temp, 0), if m.chip_temp > 0.0 { "°C" } else { "" }, temperature_state(m.chip_temp, th)),
         (t.power, reading(m.power, if m.power < 10.0 { 1 } else { 0 }), if m.power > 0.0 { "W" } else { "" }, None),
         (t.fan, reading(m.fan, 0), if m.fan > 0.0 { t.rpm } else { "" }, None),
     ];
-    let third = (side.w - 20.0) / 3.0;
+    let third = (r.w - 20.0) / 3.0;
     for (i, (name, v, unit, state)) in stats.iter().enumerate() {
-        let cx = side.x + 10.0 + third * (i as f32 + 0.5);
-        c.text(name, cx, 56.0, s(22.0).semibold().color(th.ink2).center());
+        let cx = r.x + 10.0 + third * (i as f32 + 0.5);
+        c.text(name, cx, r.y + 40.0, s(22.0).semibold().color(th.ink2).center());
         let sizes = [(42.0, 20.0), (36.0, 18.0), (32.0, 16.0), (28.0, 14.0)];
-        c.value_fit(v, unit, cx, 112.0, &sizes, third - 6.0, state.unwrap_or(th.ink), Align::Center);
+        c.value_fit(v, unit, cx, r.y + 96.0, &sizes, third - 6.0, state.unwrap_or(th.ink), Align::Center);
     }
+}
 
-    // Network and disk
-    let low = Rect::new(x, side.max_y() + GAP, side.w, CARD_HEIGHT - side.h - GAP);
-    c.plain_card(low);
-    let (l, w, right) = (low.x + 24.0, low.w - 48.0, low.max_x() - 24.0);
+/// Network traffic over two minutes, and the disk. 224 units high.
+fn network_card(c: &mut Canvas, t: &Strings, m: &LocalSnapshot, r: Rect) {
+    let th = c.theme();
+    let (l, w, right) = (r.x + 24.0, r.w - 48.0, r.max_x() - 24.0);
     let label_w = [t.download, t.upload].iter().map(|n| c.text_width(n, 22.0, Weight::Medium)).fold(48.0, f32::max) + 14.0;
     let peak = m.down_history.max().max(m.up_history.max()).max(100_000.0);
     for (i, (name, v, h)) in [(t.download, m.net_down, &m.down_history), (t.upload, m.net_up, &m.up_history)].into_iter().enumerate() {
-        let y = low.y + 46.0 + i as f32 * 48.0;
+        let y = r.y + 46.0 + i as f32 * 48.0;
         let (n, unit) = rate(v);
         c.text(name, l, y, s(22.0).color(th.ink2));
         c.area(Rect::new(l + label_w, y - 28.0, w - label_w - 128.0, 32.0), h, peak, th.neutral, 2.0, false);
         c.value(&n, unit, right, y, 26.0, 17.0, th.ink, Align::Right);
     }
-    c.rule(l, low.y + 116.0, w);
-    c.text(t.disk, l, low.y + 154.0, s(22.0).color(th.ink2));
-    c.text(&(t.disk_free)((m.disk_free / 1e9) as u64), right, low.y + 154.0, s(22.0).semibold().right());
+    c.rule(l, r.y + 116.0, w);
+    c.text(t.disk, l, r.y + 154.0, s(22.0).color(th.ink2));
+    c.text(&(t.disk_free)((m.disk_free / 1e9) as u64), right, r.y + 154.0, s(22.0).semibold().right());
     let full = m.disk_percent();
-    c.meter(Rect::new(l, low.y + 170.0, w, 10.0), Some(full), if full >= 95.0 { th.critical } else { th.neutral });
+    c.meter(Rect::new(l, r.y + 170.0, w, 10.0), Some(full), if full >= 95.0 { th.critical } else { th.neutral });
     let (rd, wr) = (rate(m.disk_read), rate(m.disk_write));
-    c.text(&format!("{} {} {}", t.disk_read, rd.0, rd.1), l, low.y + 208.0, s(18.0).color(th.ink3));
-    c.text(&format!("{} {} {}", t.disk_write, wr.0, wr.1), right, low.y + 208.0, s(18.0).color(th.ink3).right());
+    c.text(&format!("{} {} {}", t.disk_read, rd.0, rd.1), l, r.y + 208.0, s(18.0).color(th.ink3));
+    c.text(&format!("{} {} {}", t.disk_write, wr.0, wr.1), right, r.y + 208.0, s(18.0).color(th.ink3).right());
 }
 
 // MARK: This machine next to the fleet
@@ -252,15 +301,7 @@ fn draw_local(c: &mut Canvas, t: &Strings, m: &LocalSnapshot, now: &LocalTime) {
 fn draw_fleet(c: &mut Canvas, t: &Strings, m: &LocalSnapshot, fleet: &Fleet, history: &HashMap<String, History>, now: &LocalTime) {
     let th = c.theme();
     let (shown, slots) = page(fleet, now);
-    let mut layout = format!("fleet {slots}");
-    for u in &shown {
-        layout.push(match (u.online, u.alert) {
-            (false, _) | (true, Alert::None) => '.',
-            (true, Alert::Warning) => 'w',
-            (true, Alert::Critical) => 'c',
-        });
-    }
-    c.begin(&layout);
+    c.begin(&fleet_layout("fleet", slots, &shown));
 
     // This machine
     let r = Rect::new(MARGIN, MARGIN, 480.0, CARD_HEIGHT);
@@ -358,7 +399,9 @@ fn draw_fleet(c: &mut Canvas, t: &Strings, m: &LocalSnapshot, fleet: &Fleet, his
     }
 }
 
-fn draw_unit(c: &mut Canvas, t: &Strings, u: &Unit, history: Option<&History>, r: Rect) {
+/// A machine's card with its name and tag drawn. Returns false, with the card
+/// finished, for a machine that is offline. `offline_y` is where that word goes.
+fn unit_card(c: &mut Canvas, t: &Strings, u: &Unit, r: Rect, offline_y: f32) -> bool {
     let th = c.theme();
     let (alert_mark, alert_text) = match u.alert {
         Alert::Critical => (th.critical, th.critical_text),
@@ -372,8 +415,8 @@ fn draw_unit(c: &mut Canvas, t: &Strings, u: &Unit, history: Option<&History>, r
 
     if !u.online {
         c.text_max(&u.name, l + 20.0, y + 39.0, s(24.0).semibold().color(th.ink2), r.w - 60.0);
-        c.text(t.offline, r.mid_x(), y + 170.0, s(40.0).semibold().color(th.ink3).center());
-        return;
+        c.text(t.offline, r.mid_x(), offline_y, s(40.0).semibold().color(th.ink3).center());
+        return false;
     }
     let (tag, tag_color) = match u.alert {
         Alert::Critical => (t.critical, alert_text),
@@ -383,9 +426,12 @@ fn draw_unit(c: &mut Canvas, t: &Strings, u: &Unit, history: Option<&History>, r
     };
     let tw = if tag.is_empty() { 0.0 } else { c.text(tag, right, y + 38.0, s(18.0).color(tag_color).right()) + 10.0 };
     c.text_max(&u.name, l + 20.0, y + 39.0, s(24.0).semibold(), right - l - 20.0 - tw);
+    true
+}
 
-    // GPU
-    let (cx, cy) = (l + 56.0, y + 122.0);
+/// The GPU's load in a ring centred on (cx, cy).
+fn gpu_ring(c: &mut Canvas, t: &Strings, u: &Unit, cx: f32, cy: f32) {
+    let th = c.theme();
     c.ring(cx, cy, 49.0, 13.0, u.gpu, th.gpu);
     match u.gpu {
         Some(g) => {
@@ -397,15 +443,31 @@ fn draw_unit(c: &mut Canvas, t: &Strings, u: &Unit, history: Option<&History>, r
         }
     }
     c.text(t.gpu, cx, cy + 30.0, s(16.0).semibold().color(th.ink2).center());
-    let sx = l + 132.0;
-    let temp = u.gpu_temp.unwrap_or(0.0);
-    let temp_color = if temp >= 90.0 {
+}
+
+/// The colour for a GPU's temperature, as sparkDash warns of it.
+fn gpu_temp_color(temp: f64, th: &Theme) -> Rgba {
+    if temp >= 90.0 {
         th.critical_text
     } else if temp >= 85.0 {
         th.warning_text
     } else {
         th.ink
-    };
+    }
+}
+
+fn draw_unit(c: &mut Canvas, t: &Strings, u: &Unit, history: Option<&History>, r: Rect) {
+    let th = c.theme();
+    if !unit_card(c, t, u, r, r.y + 170.0) {
+        return;
+    }
+    let (l, right, y) = (r.x + 20.0, r.max_x() - 20.0, r.y);
+
+    // GPU
+    gpu_ring(c, t, u, l + 56.0, y + 122.0);
+    let sx = l + 132.0;
+    let temp = u.gpu_temp.unwrap_or(0.0);
+    let temp_color = gpu_temp_color(temp, th);
     c.text(t.temperature, sx, y + 86.0, s(18.0).color(th.ink2));
     c.value(&reading(temp, 0), if u.gpu_temp.is_some() { "°C" } else { "" }, sx, y + 116.0, 30.0, 18.0, temp_color, Align::Left);
     c.text(if u.system_power.is_some() { t.system_power } else { t.gpu_power }, sx, y + 146.0, s(18.0).color(th.ink2));
