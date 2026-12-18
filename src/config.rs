@@ -1,8 +1,13 @@
 //! Settings, kept in a small TOML file the user may edit by hand.
 //!
-//! macOS: ~/Library/Application Support/FleetStrip/settings.toml
+//! macOS: ~/.config/fleetstrip/settings.toml
 //! Linux: $XDG_CONFIG_HOME/fleetstrip/settings.toml (default ~/.config)
 //! Windows: %APPDATA%\FleetStrip\settings.toml
+//!
+//! On macOS XDG_CONFIG_HOME is not followed: the app, started from Finder or at
+//! login, does not see the shell's variables, and it must read the same file as
+//! the command line. Settings left by earlier versions in
+//! ~/Library/Application Support/FleetStrip are copied over once.
 
 use crate::i18n::Lang;
 use crate::platform;
@@ -135,10 +140,13 @@ pub fn normalize_address(s: &str) -> Option<String> {
     Some(s)
 }
 
+fn home() -> Option<PathBuf> {
+    std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from)
+}
+
 pub fn dir() -> Option<PathBuf> {
-    let home = || std::env::var_os("HOME").map(PathBuf::from);
     if cfg!(target_os = "macos") {
-        Some(home()?.join("Library/Application Support/FleetStrip"))
+        Some(home()?.join(".config/fleetstrip"))
     } else if cfg!(windows) {
         Some(PathBuf::from(std::env::var_os("APPDATA")?).join("FleetStrip"))
     } else {
@@ -149,6 +157,11 @@ pub fn dir() -> Option<PathBuf> {
 
 pub fn path() -> Option<PathBuf> {
     Some(dir()?.join("settings.toml"))
+}
+
+/// Where earlier versions kept the settings on macOS.
+fn legacy_path() -> Option<PathBuf> {
+    cfg!(target_os = "macos").then(|| Some(home()?.join("Library/Application Support/FleetStrip/settings.toml")))?
 }
 
 /// The settings file as text, with a comment in the user's language on top.
@@ -166,10 +179,31 @@ pub struct Store {
 
 impl Store {
     pub fn open() -> Self {
-        let path = path();
+        Self::open_at(path(), legacy_path())
+    }
+
+    /// Opens `path`, creating it from the settings at `legacy` if there are any,
+    /// otherwise from the defaults. The legacy file is left for older versions.
+    fn open_at(path: Option<PathBuf>, legacy: Option<PathBuf>) -> Self {
         let mut s = Self { path, modified: None, current: Settings::default() };
-        if s.path.as_ref().is_some_and(|p| !p.exists()) {
-            let _ = s.save();
+        if let Some(p) = s.path.clone().filter(|p| !p.exists()) {
+            let old = legacy.as_ref().and_then(|l| std::fs::read_to_string(l).ok());
+            let written = match &old {
+                Some(text) => match toml::from_str::<Settings>(text) {
+                    Ok(settings) => {
+                        s.current = settings;
+                        s.save()
+                    }
+                    // Not understood: copied as it is, for the user to fix.
+                    Err(_) => p.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&p, text)),
+                },
+                None => s.save(),
+            };
+            match written {
+                Ok(()) if old.is_some() => eprintln!("FleetStrip: settings copied to {}", p.display()),
+                Ok(()) => {}
+                Err(e) => eprintln!("FleetStrip: cannot write {}: {e}", p.display()),
+            }
         }
         s.reload();
         s
@@ -247,6 +281,42 @@ mod tests {
         assert_eq!(s.appearance, Appearance::Auto);
         assert_eq!(s.output_height(), 400);
         assert_eq!(s.sparkdash_address().as_deref(), Some(DEFAULT_SPARKDASH));
+    }
+
+    #[test]
+    fn earlier_settings_are_copied_once() {
+        let root = std::env::temp_dir().join(format!("fleetstrip-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let legacy = root.join("Application Support/FleetStrip/settings.toml");
+        std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        std::fs::write(&legacy, "language = \"zh-Hans\"\n[display]\nrotate_180 = true\n").unwrap();
+        let path = root.join(".config/fleetstrip/settings.toml");
+
+        let s = Store::open_at(Some(path.clone()), Some(legacy.clone()));
+        assert_eq!(s.current.language, Language::ZhHans);
+        assert!(s.current.display.rotate_180);
+        // Written with the current comments; the old file stays for older versions.
+        assert!(std::fs::read_to_string(&path).unwrap().contains("# [display]"));
+        assert!(legacy.exists());
+
+        // Once there, the new file wins.
+        std::fs::write(&legacy, "language = \"en\"\n").unwrap();
+        assert_eq!(Store::open_at(Some(path.clone()), Some(legacy.clone())).current.language, Language::ZhHans);
+
+        // Nothing earlier: the defaults.
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_file(&legacy).unwrap();
+        let s = Store::open_at(Some(path.clone()), Some(legacy));
+        assert_eq!(s.current, Settings::default());
+        assert!(path.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_app_and_the_command_line_share_one_file() {
+        if cfg!(target_os = "macos") {
+            assert!(path().unwrap().ends_with(".config/fleetstrip/settings.toml"));
+        }
     }
 
     #[test]

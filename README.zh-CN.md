@@ -66,7 +66,8 @@ FleetStrip 只在菜单栏显示一个图标，菜单里有：
 - **编辑设置…**：打开设置文件，保存后几秒内生效
 - **登录时自动启动**
 
-设置文件在 `~/Library/Application Support/FleetStrip/settings.toml`。
+设置文件在 `~/.config/fleetstrip/settings.toml`，App 和 `fleetstrip` 命令读的是同一份。
+（旧版本放在 `~/Library/Application Support/FleetStrip` 里的设置会自动复制过来一次。）
 
 ## 开发
 

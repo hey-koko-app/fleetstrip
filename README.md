@@ -78,7 +78,9 @@ source are connected, and offers:
 - **Edit Settings…**: opens the settings file. Changes apply within a few seconds.
 - **Start at Login**.
 
-Settings live in `~/Library/Application Support/FleetStrip/settings.toml`:
+Settings live in `~/.config/fleetstrip/settings.toml`, read by both the app
+and the `fleetstrip` command. (Settings from earlier versions, in
+`~/Library/Application Support/FleetStrip`, are copied there once.)
 
 ```toml
 language = "auto"      # auto, en, zh-Hans
