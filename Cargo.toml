@@ -1,0 +1,37 @@
+[package]
+name = "fleetstrip"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "A live status strip for your Mac and the machines around it. Drives USB LCD bar panels such as the Thermalright Trofeo Vision 11.3\"."
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/hey-koko-app/fleetstrip"
+readme = "README.md"
+keywords = ["usb-lcd", "monitoring", "status", "macos", "dgx-spark"]
+categories = ["visualization", "hardware-support"]
+publish = false
+
+[dependencies]
+nusb = "0.2"
+tiny-skia = "0.12"
+rustybuzz = "0.20"
+memmap2 = "0.9"
+# sparkDash is read over plain http on the local network; no TLS stack is linked.
+ureq = { version = "3", default-features = false, features = ["json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+libc = "0.2"
+tray-icon = "0.28"
+tao = "0.38"
+mozjpeg = "0.10"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation-sys = "0.8"
+objc2 = "0.6"
+objc2-foundation = "0.3"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

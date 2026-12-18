@@ -1,0 +1,2 @@
+//! FleetStrip: a live status strip for your Mac and the machines around it.
+//! Drives USB LCD bar panels such as the Thermalright Trofeo Vision 11.3".
