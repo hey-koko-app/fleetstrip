@@ -1,6 +1,6 @@
 //! The menu bar app: an icon with a menu, the floating window, and the engine behind them.
 
-use crate::config::{self, Appearance, FleetSource, Language, WindowKind, WindowSettings};
+use crate::config::{self, Appearance, FleetSource, Language, Orientation, WindowKind, WindowSettings};
 use crate::engine::{Engine, Frame, PanelState, Status};
 use crate::i18n::{Lang, Strings};
 use crate::{floating, icon, platform};
@@ -29,6 +29,8 @@ struct Items {
     panel_line: MenuItem,
     fleet_line: MenuItem,
     calibrate: MenuItem,
+    orientation: Submenu,
+    orientations: Vec<(Orientation, CheckMenuItem)>,
     rotate: CheckMenuItem,
     window: Submenu,
     window_kinds: Vec<(WindowKind, CheckMenuItem)>,
@@ -54,6 +56,11 @@ impl Items {
             panel_line: MenuItem::new(t.panel_searching, false, None),
             fleet_line: MenuItem::new(t.fleet_connecting, false, None),
             calibrate: MenuItem::new(t.show_calibration, true, None),
+            orientation: Submenu::new(t.orientation, true),
+            orientations: vec![
+                (Orientation::Horizontal, CheckMenuItem::new(t.horizontal, true, false, None)),
+                (Orientation::Vertical, CheckMenuItem::new(t.vertical, true, false, None)),
+            ],
             rotate: CheckMenuItem::new(t.rotate, true, false, None),
             window: Submenu::new(t.floating_window, true),
             window_kinds: vec![
@@ -87,6 +94,9 @@ impl Items {
 
     fn menu(&self) -> Menu {
         let menu = Menu::new();
+        for (_, item) in &self.orientations {
+            let _ = self.orientation.append(item);
+        }
         for (_, item) in &self.appearances {
             let _ = self.appearance.append(item);
         }
@@ -107,6 +117,7 @@ impl Items {
             &self.fleet_line,
             &PredefinedMenuItem::separator(),
             &self.calibrate,
+            &self.orientation,
             &self.rotate,
         ]);
         if floating::SUPPORTED {
@@ -128,6 +139,13 @@ impl Items {
     /// Puts every label in the language `t`.
     fn relabel(&self, t: &Strings) {
         self.calibrate.set_text(t.show_calibration);
+        self.orientation.set_text(t.orientation);
+        for (o, item) in &self.orientations {
+            item.set_text(match o {
+                Orientation::Horizontal => t.horizontal,
+                Orientation::Vertical => t.vertical,
+            });
+        }
         self.rotate.set_text(t.rotate);
         self.window.set_text(t.floating_window);
         for (k, item) in &self.window_kinds {
@@ -166,6 +184,9 @@ impl Items {
             (FleetSource::Machines, Some((online, total))) => (t.machines_online)(online, total),
             (FleetSource::Machines, None) => t.machines_connecting.to_string(),
         });
+        for (o, item) in &self.orientations {
+            item.set_checked(*o == s.orientation);
+        }
         self.rotate.set_checked(s.rotate_180);
         self.check_window(s.window.show, (s.window.fraction() * 100.0).round() as u32);
         for (a, item) in &self.appearances {
@@ -174,6 +195,10 @@ impl Items {
         for (l, item) in &self.languages {
             item.set_checked(*l == s.language);
         }
+    }
+
+    fn orientation_for(&self, id: &MenuId) -> Option<Orientation> {
+        self.orientations.iter().find(|(_, i)| i.id() == id).map(|(o, _)| *o)
     }
 
     fn appearance_for(&self, id: &MenuId) -> Option<Appearance> {
@@ -275,6 +300,11 @@ pub fn run() -> ! {
                 let Some(eng) = &engine else { return };
                 if e.id == items.calibrate.id() {
                     eng.calibrate(15);
+                } else if let Some(o) = items.orientation_for(&e.id) {
+                    for (other, item) in &items.orientations {
+                        item.set_checked(*other == o);
+                    }
+                    eng.set_orientation(o);
                 } else if e.id == items.rotate.id() {
                     eng.set_rotate(items.rotate.is_checked());
                 } else if let Some(a) = items.appearance_for(&e.id) {
