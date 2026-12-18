@@ -33,6 +33,14 @@ pub fn system_dark() -> bool {
     false
 }
 
+/// From LC_ALL or LANG, for example "en_US.UTF-8".
+pub fn fahrenheit() -> bool {
+    ["LC_ALL", "LC_MEASUREMENT", "LANG"]
+        .iter()
+        .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
+        .is_some_and(|v| super::fahrenheit_region(&v))
+}
+
 pub fn keep_awake() -> Option<Box<dyn std::any::Any>> {
     None
 }

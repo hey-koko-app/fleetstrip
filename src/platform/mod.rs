@@ -58,14 +58,23 @@ pub mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::floating::FloatingWindow;
 #[cfg(target_os = "macos")]
-pub use macos::{font_set, keep_awake, login_item, open_for_editing, preferred_languages, set_login_item, system_dark};
+pub use macos::{
+    fahrenheit, font_set, keep_awake, login_item, open_for_editing, preferred_languages, set_login_item, system_dark,
+};
 
 #[cfg(not(target_os = "macos"))]
 mod other;
 #[cfg(not(target_os = "macos"))]
 pub use other::{
-    FloatingWindow, font_set, keep_awake, login_item, open_for_editing, preferred_languages, set_login_item, system_dark,
+    FloatingWindow, fahrenheit, font_set, keep_awake, login_item, open_for_editing, preferred_languages, set_login_item,
+    system_dark,
 };
+
+/// Whether a locale such as "en_US" or "en-US" is of a region that measures in Fahrenheit.
+pub fn fahrenheit_region(locale: &str) -> bool {
+    let region = locale.split(['_', '-', '.', '@']).nth(1).unwrap_or("");
+    ["US", "LR", "MM", "BS", "BZ", "KY", "PW", "FM", "MH"].contains(&region)
+}
 
 /// Whether the app starts by itself after the user logs in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,4 +85,18 @@ pub enum LoginItem {
     NeedsApproval,
     /// Not possible here, for example when not running from an app bundle.
     Unavailable,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn regions_that_use_fahrenheit() {
+        assert!(fahrenheit_region("en_US"));
+        assert!(fahrenheit_region("es-US"));
+        assert!(!fahrenheit_region("zh_CN"));
+        assert!(!fahrenheit_region("en_GB.UTF-8"));
+        assert!(!fahrenheit_region(""));
+    }
 }

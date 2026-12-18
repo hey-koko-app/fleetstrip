@@ -79,19 +79,33 @@ pub fn preferred_languages() -> Vec<String> {
     })
 }
 
-/// Whether the system appearance is dark right now. Reads the global preference
-/// that System Settings writes, also when it switches by itself at dusk and dawn.
-pub fn system_dark() -> bool {
+/// A text value of the global preferences, which System Settings writes.
+fn global_preference(key: &str) -> Option<String> {
     use core_foundation_sys::preferences::{
         CFPreferencesAppSynchronize, CFPreferencesCopyAppValue, kCFPreferencesAnyApplication,
     };
-    let key = cf::string("AppleInterfaceStyle");
+    let key = cf::string(key);
     // SAFETY: plain preference reads; the value is owned by Cf.
     unsafe {
         CFPreferencesAppSynchronize(kCFPreferencesAnyApplication);
         Cf::owned(CFPreferencesCopyAppValue(key.ptr() as CFStringRef, kCFPreferencesAnyApplication))
             .and_then(|v| cf::to_string(v.ptr()))
-            .is_some_and(|v| v.eq_ignore_ascii_case("dark"))
+    }
+}
+
+/// Whether the system appearance is dark right now. Reads the global preference
+/// that System Settings writes, also when it switches by itself at dusk and dawn.
+pub fn system_dark() -> bool {
+    global_preference("AppleInterfaceStyle").is_some_and(|v| v.eq_ignore_ascii_case("dark"))
+}
+
+/// Whether temperatures are shown in Fahrenheit: as chosen in Language & Region,
+/// or as the region does when nothing is chosen there.
+pub fn fahrenheit() -> bool {
+    match global_preference("AppleTemperatureUnit").as_deref() {
+        Some("Fahrenheit") => true,
+        Some("Celsius") => false,
+        _ => super::fahrenheit_region(&global_preference("AppleLocale").unwrap_or_default()),
     }
 }
 
