@@ -4,10 +4,11 @@ FleetStrip — a live status strip for your Mac and the machines around it.
 Usage:
   fleetstrip                       run the menu bar app
   fleetstrip snapshot OUT.png [MODE] [--lang en|zh-Hans] [--appearance light|dark] [--scale N]
+                              [--vertical|--horizontal]
                                    draw one picture to a PNG without the panel;
                                    MODE is local, live (default), demo, demo-local, busy, many,
                                    few, calibration, or square and demo-square for the floating
-                                   window
+                                   window; --vertical draws the picture for a panel on its end
   fleetstrip --version
 ";
 

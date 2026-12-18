@@ -3,14 +3,17 @@
 //! ```text
 //! fleetstrip snapshot OUT.png [local|live|demo|demo-local|busy|many|few|calibration|square|demo-square]
 //!                             [--lang en|zh-Hans] [--appearance light|dark] [--scale N]
+//!                             [--vertical|--horizontal]
 //! ```
 //!
 //! "local" and "live" use real readings (live also reads the fleet). "demo" and
 //! "demo-local" are made of fixed sample data only, for the README; the others
 //! mix this Mac's readings with invented machines. "square" and "demo-square"
 //! draw the floating window's square picture. `--scale` draws at that many
-//! pixels per unit, as the floating window does. Language and appearance
-//! default to the settings file.
+//! pixels per unit, as the floating window does. `--vertical` draws the panel's
+//! picture standing, 400 x 1920, as it is drawn for a panel mounted on its end,
+//! before it is turned to be sent. Language and appearance default to the
+//! settings file.
 
 use crate::config::{Appearance, FleetSource, Language, Store};
 use crate::fleet::{Alert, Fleet, Llm, Unit, sparkdash, ssh};
@@ -24,10 +27,11 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 pub fn run(args: &[String]) -> Result<(), String> {
-    let usage = "fleetstrip snapshot OUT.png [local|live|demo|demo-local|busy|many|few|calibration|square|demo-square] [--lang en|zh-Hans] [--appearance light|dark] [--scale N]";
+    let usage = "fleetstrip snapshot OUT.png [local|live|demo|demo-local|busy|many|few|calibration|square|demo-square] [--lang en|zh-Hans] [--appearance light|dark] [--scale N] [--vertical|--horizontal]";
     let settings = Store::open().current;
     let (mut language, mut appearance) = (settings.language, settings.appearance);
     let mut scale = 1.0f32;
+    let mut vertical = false;
     let mut positional = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -46,6 +50,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     _ => return Err(usage.into()),
                 }
             }
+            "--vertical" => vertical = true,
+            "--horizontal" => vertical = false,
             "--scale" => {
                 scale = it.next().and_then(|v| v.parse().ok()).filter(|v| (0.1..=4.0).contains(v)).ok_or(usage)?;
             }
@@ -130,6 +136,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let square = mode.ends_with("square");
     let mut canvas = if square {
         Canvas::scaled(screens::SQUARE, screens::SQUARE, scale)?
+    } else if vertical {
+        Canvas::scaled(screens::HEIGHT, screens::WIDTH, scale)?
     } else {
         Canvas::scaled(screens::WIDTH, screens::HEIGHT, scale)?
     };

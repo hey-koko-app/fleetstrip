@@ -1,9 +1,9 @@
 //! The pictures: this machine alone, this machine next to the fleet, and a
-//! calibration picture, laid out for a 1920 x 400 panel; and this machine in a
-//! 400 x 400 square for the floating window. In either theme and any language
-//! of `i18n`.
+//! calibration picture, laid out for a 1920 x 400 panel, or for 400 x 1920
+//! when the panel stands on its end; and this machine in a 400 x 400 square
+//! for the floating window. In either theme and any language of `i18n`.
 
-use crate::fleet::{Alert, Fleet, Unit};
+use crate::fleet::{Alert, Fleet, Llm, Unit};
 use crate::i18n::Strings;
 use crate::metrics::{History, LocalSnapshot};
 use crate::render::{Align, Canvas, Rect, Style, Weight};
@@ -29,13 +29,23 @@ pub fn draw(
     history: &HashMap<String, History>,
     now: &LocalTime,
 ) {
-    match fleet {
-        Some(f) if !f.units.is_empty() => draw_fleet(c, t, local, f, history, now),
-        _ => {
+    match (fleet, standing(c)) {
+        (Some(f), false) if !f.units.is_empty() => draw_fleet(c, t, local, f, history, now),
+        (Some(f), true) if !f.units.is_empty() => draw_fleet_standing(c, t, local, f, history, now),
+        (_, false) => {
             c.begin("local");
             draw_local(c, t, local, now);
         }
+        (_, true) => {
+            c.begin("local standing");
+            draw_local_standing(c, t, local, now);
+        }
     }
+}
+
+/// Whether the picture is taller than wide: for a panel mounted on its end.
+fn standing(c: &Canvas) -> bool {
+    c.height() > c.width()
 }
 
 /// Names what decides the cards of a fleet picture: how many slots, and which
@@ -491,6 +501,197 @@ fn draw_unit(c: &mut Canvas, t: &Strings, u: &Unit, history: Option<&History>, r
     c.meter(Rect::new(l, y + 262.0, right - l, 8.0), u.cpu, th.cpu);
 }
 
+// MARK: Standing on end
+
+/// A card the width of the picture, below the last; `y` moves past it.
+fn row(c: &mut Canvas, y: &mut f32, h: f32) -> Rect {
+    let r = Rect::new(MARGIN, *y, c.width() - 2.0 * MARGIN, h);
+    *y += h + GAP;
+    c.plain_card(r);
+    r
+}
+
+/// This machine alone, its cards one above the other.
+fn draw_local_standing(c: &mut Canvas, t: &Strings, m: &LocalSnapshot, now: &LocalTime) {
+    // The CPU card takes what the others leave.
+    let (clock, gpu, memory, readings, network) = (368.0, 308.0, 368.0, 130.0, 224.0);
+    let cpu = c.height() - 2.0 * MARGIN - 5.0 * GAP - (clock + gpu + memory + readings + network);
+    let mut y = MARGIN;
+    let r = row(c, &mut y, clock);
+    clock_card(c, t, m, now, r);
+    let r = row(c, &mut y, cpu);
+    cpu_card(c, t, m, r);
+    let r = row(c, &mut y, gpu);
+    gpu_card(c, t, m, r);
+    let r = row(c, &mut y, memory);
+    memory_card(c, t, m, r);
+    let r = row(c, &mut y, readings);
+    readings_card(c, t, m, r);
+    let r = row(c, &mut y, network);
+    network_card(c, t, m, r);
+}
+
+const THIS_MAC_STANDING: f32 = 416.0;
+/// The fleet's line, and its height with the LLM lines under it.
+const SUMMARY: f32 = 66.0;
+const SUMMARY_LLM: f32 = 214.0;
+/// A machine's card needs this much; any more goes to its GPU chart.
+const UNIT_STANDING: f32 = 240.0;
+
+/// This machine on top, the fleet's line, then one card per machine.
+fn draw_fleet_standing(c: &mut Canvas, t: &Strings, m: &LocalSnapshot, fleet: &Fleet, history: &HashMap<String, History>, now: &LocalTime) {
+    let (shown, slots) = page(fleet, now);
+    let llm: Vec<&Llm> = fleet.llm().collect();
+    let name = if llm.is_empty() { "fleet standing" } else { "fleet standing llm" };
+    c.begin(&fleet_layout(name, slots, &shown));
+    let mut y = MARGIN;
+    let r = row(c, &mut y, THIS_MAC_STANDING);
+    this_mac_standing(c, t, m, now, r);
+    let r = row(c, &mut y, if llm.is_empty() { SUMMARY } else { SUMMARY_LLM });
+    summary_standing(c, t, fleet, &llm, r);
+
+    let slots = slots as f32;
+    let h = (c.height() - MARGIN - y - GAP * (slots - 1.0)) / slots;
+    for (i, u) in shown.into_iter().enumerate() {
+        let cell = Rect::new(MARGIN, y + (h + GAP) * i as f32, c.width() - 2.0 * MARGIN, h);
+        draw_unit_standing(c, t, u, history.get(&u.id), cell);
+    }
+}
+
+/// The time, which Mac this is, and its load, in one card.
+fn this_mac_standing(c: &mut Canvas, t: &Strings, m: &LocalSnapshot, now: &LocalTime, r: Rect) {
+    let th = c.theme();
+    let (l, right, w) = (r.x + 24.0, r.max_x() - 24.0, r.w - 48.0);
+    c.text(&now.clock(), l - 3.0, r.y + 92.0, s(80.0).bold());
+    let temp_color = temperature_state(m.chip_temp, th).unwrap_or(th.ink);
+    c.value(&reading(m.chip_temp, 0), "°C", right, r.y + 52.0, 28.0, 18.0, temp_color, Align::Right);
+    c.value(&reading(m.power, 0), "W", right, r.y + 92.0, 28.0, 18.0, th.ink, Align::Right);
+    c.text(&(t.date_and_weekday)(now), l, r.y + 132.0, s(24.0).color(th.ink2));
+    c.rule(l, r.y + 156.0, w);
+
+    let y = r.y + 196.0;
+    let (state_color, state) = memory_state(m, th);
+    let tag_w = match state {
+        Some(critical) => {
+            let word = if critical { t.pressure_critical } else { t.pressure_high };
+            c.text(&format!("▲ {word}"), right, y, s(20.0).semibold().color(state_color).right()) + 12.0
+        }
+        None => 0.0,
+    };
+    let nw = c.text_max(&m.model, l, y, s(26.0).semibold(), w - tag_w);
+    // The chip whole, or not at all.
+    if c.text_width(&m.chip, 20.0, Weight::Medium) <= w - tag_w - nw - 12.0 {
+        c.text(&m.chip, l + nw + 12.0, y, s(20.0).color(th.ink3));
+    }
+    let rows = [(t.cpu, m.cpu, th.cpu), (t.gpu, m.gpu, th.gpu), (t.memory, m.mem_percent(), th.memory)];
+    let label_w = rows.iter().map(|q| c.text_width(q.0, 24.0, Weight::Medium)).fold(60.0, f32::max) + 14.0;
+    for (i, (name, v, col)) in rows.into_iter().enumerate() {
+        let y = r.y + 242.0 + i as f32 * 46.0;
+        c.text(name, l, y, s(24.0).color(th.ink2));
+        c.meter(Rect::new(l + label_w, y - 15.0, w - label_w - 92.0, 12.0), Some(v), col);
+        c.value(&pct(v), "%", right, y, 32.0, 20.0, th.ink, Align::Right);
+    }
+    c.rule(l, r.y + 360.0, w);
+    let (down, up) = (rate(m.net_down), rate(m.net_up));
+    c.value(&format!("↓ {}", down.0), down.1, l, r.y + 396.0, 24.0, 17.0, th.ink, Align::Left);
+    c.value(&format!("↑ {}", up.0), up.1, right, r.y + 396.0, 24.0, 17.0, th.ink, Align::Right);
+}
+
+/// How many machines answer and what they draw; under it, what the LLM servers do.
+fn summary_standing(c: &mut Canvas, t: &Strings, fleet: &Fleet, llm: &[&Llm], r: Rect) {
+    let th = c.theme();
+    let (l, right) = (r.x + 24.0, r.max_x() - 24.0);
+    let all_up = fleet.online_count() == fleet.units.len();
+    c.dot(l + 6.0, r.y + 33.0, 6.0, if all_up { th.good } else { th.warning }, true);
+    let ow = c.text(&(t.online)(fleet.online_count(), fleet.units.len()), l + 24.0, r.y + 42.0, s(24.0).semibold());
+    let pw = c.value(&pct(fleet.power()), "W", right, r.y + 42.0, 28.0, 19.0, th.ink, Align::Right);
+    // The longer word for the power if it fits, else the shorter one, else the number alone.
+    let room = right - pw - 12.0 - (l + 24.0 + ow + 20.0);
+    if let Some(word) = [t.total_power, t.power].into_iter().find(|w| c.text_width(w, 20.0, Weight::Medium) <= room) {
+        c.text(word, right - pw - 12.0, r.y + 42.0, s(20.0).color(th.ink2).right());
+    }
+    if llm.is_empty() {
+        return;
+    }
+    c.rule(l, r.y + 62.0, right - l);
+    let mut names: Vec<&str> = Vec::new();
+    for x in llm {
+        if !x.model.is_empty() && !names.contains(&x.model.as_str()) {
+            names.push(&x.model);
+        }
+    }
+    let title = match names.as_slice() {
+        [] => t.local_model.to_string(),
+        [one] => one.to_string(),
+        [first, ..] => (t.more_models)(first, names.len()),
+    };
+    c.text_max(&title, l, r.y + 98.0, s(24.0).semibold(), right - l);
+
+    // Generating and reading in, each a word over its number.
+    let generating: f64 = llm.iter().map(|x| x.generating).sum();
+    let prefilling: f64 = llm.iter().map(|x| x.prefilling).sum();
+    let running: u32 = llm.iter().map(|x| x.running).sum();
+    let waiting: u32 = llm.iter().map(|x| x.waiting).sum();
+    let half = (right - l) / 2.0;
+    if generating > 0.0 || prefilling > 0.0 {
+        let g = if generating >= 100.0 { pct(generating) } else { format!("{generating:.1}") };
+        let mut stats = vec![(t.decode, g)];
+        if prefilling > 0.0 {
+            stats.push((t.prefill, pct(prefilling)));
+        }
+        for (i, (name, v)) in stats.into_iter().enumerate() {
+            let x = l + half * i as f32;
+            c.text(name, x, r.y + 130.0, s(18.0).color(th.ink2));
+            c.value_fit(&v, "tok/s", x, r.y + 162.0, &[(28.0, 19.0), (24.0, 17.0)], half - 12.0, th.ink, Align::Left);
+        }
+    } else if running == 0 {
+        c.text(t.idle, l, r.y + 150.0, s(22.0).color(th.ink3));
+    }
+    if running + waiting > 0 {
+        c.text(&(t.requests)(running, waiting), l, r.y + 194.0, s(20.0).color(th.ink2));
+    }
+}
+
+/// A machine in a wide, low card: the GPU ring, its temperature and power
+/// beside it, memory and CPU under those, and the GPU chart below if there is room.
+fn draw_unit_standing(c: &mut Canvas, t: &Strings, u: &Unit, history: Option<&History>, r: Rect) {
+    let th = c.theme();
+    if !unit_card(c, t, u, r, r.y + 28.0 + r.h / 2.0) {
+        return;
+    }
+    let (l, right) = (r.x + 20.0, r.max_x() - 20.0);
+    let chart_h = r.h - UNIT_STANDING - 20.0;
+    // Without a chart the card's body sits a little lower, nearer its middle.
+    let y = if chart_h >= 60.0 { r.y } else { r.y + ((r.h - UNIT_STANDING) / 2.0).clamp(0.0, 16.0) };
+
+    gpu_ring(c, t, u, l + 56.0, y + 134.0);
+    let sx = l + 132.0;
+    let half = (right - sx) / 2.0;
+    let temp = u.gpu_temp.unwrap_or(0.0);
+    c.text(t.temperature, sx, y + 84.0, s(18.0).color(th.ink2));
+    let temp_unit = if u.gpu_temp.is_some() { "°C" } else { "" };
+    c.value(&reading(temp, 0), temp_unit, sx, y + 114.0, 30.0, 18.0, gpu_temp_color(temp, th), Align::Left);
+    let power_name = if u.system_power.is_some() { t.system_power } else { t.gpu_power };
+    c.text(power_name, sx + half, y + 84.0, s(18.0).color(th.ink2));
+    let power = u.power().unwrap_or(0.0);
+    c.value(&reading(power, 0), if u.power().is_some() { "W" } else { "" }, sx + half, y + 114.0, 30.0, 18.0, th.ink, Align::Left);
+
+    c.text(if u.unified_memory { t.memory } else { t.vram }, sx, y + 154.0, s(18.0).color(th.ink2));
+    if let (Some(used), Some(all)) = (u.mem_used, u.mem_total) {
+        c.text(&format!("{} / {} GB", pct(used / 1024.0), pct(all / 1024.0)), right, y + 154.0, s(20.0).semibold().right());
+    }
+    c.meter(Rect::new(sx, y + 163.0, right - sx, 8.0), u.mem_percent(), th.memory);
+    c.text(t.cpu, sx, y + 196.0, s(18.0).color(th.ink2));
+    if let Some(cpu) = u.cpu {
+        c.text(&format!("{}%", pct(cpu)), right, y + 196.0, s(20.0).semibold().right());
+    }
+    c.meter(Rect::new(sx, y + 205.0, right - sx, 8.0), u.cpu, th.cpu);
+
+    if let Some(h) = history.filter(|_| chart_h >= 60.0) {
+        c.area(Rect::new(l, r.y + UNIT_STANDING, right - l, chart_h), h, 100.0, th.gpu, 2.5, true);
+    }
+}
+
 // MARK: This machine in a square
 
 /// Side of the square picture, in the strip's units: at the same scale both
@@ -572,12 +773,51 @@ pub fn calibration(c: &mut Canvas, t: &Strings) {
         c.stroke_rect(Rect::new(d, d, w - d * 2.0, h - d * 2.0), col, 4.0);
     }
     c.text(t.calibration_up, w / 2.0, 110.0, s(40.0).bold().color(th.ink2).center());
+    let size_text = format!("{} × {}", w as u32, h as u32);
+    if standing(c) {
+        // Too narrow for the hint on one line: it is broken, round the middle.
+        let lines = wrap(c, t.calibration_hint, 40.0, Weight::Bold, w - 80.0);
+        let top = h / 2.0 - (lines.len() as f32 - 1.0) * 26.0;
+        for (i, line) in lines.iter().enumerate() {
+            c.text(line, w / 2.0, top + i as f32 * 52.0, s(40.0).bold().center());
+        }
+        c.text(&size_text, w / 2.0, top + lines.len() as f32 * 52.0 + 40.0, s(36.0).color(th.ink2).center());
+        return;
+    }
     let size = [64.0, 56.0, 48.0, 40.0]
         .into_iter()
         .find(|&size| c.text_width(t.calibration_hint, size, Weight::Bold) <= w - 160.0)
         .unwrap_or(36.0);
     c.text(t.calibration_hint, w / 2.0, 220.0, s(size).bold().center());
-    c.text(&format!("{WIDTH} × {HEIGHT}"), w / 2.0, 300.0, s(36.0).color(th.ink2).center());
+    c.text(&size_text, w / 2.0, 300.0, s(36.0).color(th.ink2).center());
+}
+
+/// `text` in lines no wider than `max`: broken at spaces, and between any two
+/// characters of a word too wide by itself, as Chinese is written.
+fn wrap(c: &mut Canvas, text: &str, size: f32, weight: Weight, max: f32) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for word in text.split(' ') {
+        let joined = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
+        if c.text_width(&joined, size, weight) <= max {
+            line = joined;
+            continue;
+        }
+        if !line.is_empty() {
+            lines.push(std::mem::take(&mut line));
+        }
+        for ch in word.chars() {
+            line.push(ch);
+            if line.chars().count() > 1 && c.text_width(&line, size, weight) > max {
+                line.pop();
+                lines.push(std::mem::replace(&mut line, ch.to_string()));
+            }
+        }
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    lines
 }
 
 #[cfg(test)]
