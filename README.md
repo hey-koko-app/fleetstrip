@@ -102,11 +102,13 @@ cargo run --release -- snapshot out.png busy --lang en --appearance light
 ```
 
 The pictures in this README come from the `demo` mode, which uses fixed sample
-data only:
+data only, drawn inside the panel's case:
 
 ```sh
 cargo run --release -- snapshot docs/images/fleet-dark.png demo --lang en --appearance dark
 cargo run --release -- snapshot docs/images/fleet-light.png demo --lang en --appearance light
+cargo run --release --example device-frame -- docs/images/fleet-dark.png docs/images/fleet-dark.png
+cargo run --release --example device-frame -- docs/images/fleet-light.png docs/images/fleet-light.png
 ```
 
 Snapshot modes: `local`, `live`, `demo`, `busy`, `many`, `few`, `calibration`.
