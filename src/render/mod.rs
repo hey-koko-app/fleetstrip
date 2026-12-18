@@ -1,0 +1,482 @@
+//! Drawing primitives on a CPU pixmap. Coordinates have their origin at the top left.
+
+pub mod text;
+
+use crate::theme::{DARK, Rgba, Theme};
+use crate::metrics::History;
+pub use text::Weight;
+use text::Fonts;
+use tiny_skia::{
+    FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Mask, Paint, Path, PathBuilder, Pixmap, Point,
+    RadialGradient, Shader, SpreadMode, Stroke, Transform,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Rect {
+    pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
+        Self { x, y, w, h }
+    }
+    pub fn max_x(&self) -> f32 {
+        self.x + self.w
+    }
+    pub fn max_y(&self) -> f32 {
+        self.y + self.h
+    }
+    pub fn mid_x(&self) -> f32 {
+        self.x + self.w / 2.0
+    }
+    pub fn mid_y(&self) -> f32 {
+        self.y + self.h / 2.0
+    }
+    pub fn inset(&self, dx: f32, dy: f32) -> Rect {
+        Rect::new(self.x + dx, self.y + dy, self.w - 2.0 * dx, self.h - 2.0 * dy)
+    }
+    fn skia(&self) -> Option<tiny_skia::Rect> {
+        tiny_skia::Rect::from_xywh(self.x, self.y, self.w, self.h)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Align {
+    Left,
+    Center,
+    Right,
+}
+
+/// How a line of text looks.
+#[derive(Clone, Copy, Debug)]
+pub struct Style {
+    pub size: f32,
+    pub weight: Weight,
+    /// None: the theme's primary ink.
+    pub color: Option<Rgba>,
+    pub align: Align,
+}
+
+impl Style {
+    pub fn new(size: f32) -> Self {
+        Self { size, weight: Weight::Medium, color: None, align: Align::Left }
+    }
+    pub fn semibold(mut self) -> Self {
+        self.weight = Weight::Semibold;
+        self
+    }
+    pub fn bold(mut self) -> Self {
+        self.weight = Weight::Bold;
+        self
+    }
+    pub fn color(mut self, c: Rgba) -> Self {
+        self.color = Some(c);
+        self
+    }
+    pub fn center(mut self) -> Self {
+        self.align = Align::Center;
+        self
+    }
+    pub fn right(mut self) -> Self {
+        self.align = Align::Right;
+        self
+    }
+    pub fn align(mut self, a: Align) -> Self {
+        self.align = a;
+        self
+    }
+}
+
+fn paint(c: Rgba) -> Paint<'static> {
+    let mut p = Paint::default();
+    p.set_color(c.color());
+    p.anti_alias = true;
+    p
+}
+
+fn shaded(shader: Shader<'static>) -> Paint<'static> {
+    Paint { shader, anti_alias: true, ..Default::default() }
+}
+
+fn vertical(top: f32, bottom: f32, a: Rgba, b: Rgba) -> Option<Shader<'static>> {
+    LinearGradient::new(
+        Point::from_xy(0.0, top),
+        Point::from_xy(0.0, bottom.max(top + 0.01)),
+        vec![GradientStop::new(0.0, a.color()), GradientStop::new(1.0, b.color())],
+        SpreadMode::Pad,
+        Transform::identity(),
+    )
+}
+
+pub fn rounded(r: Rect, radius: f32) -> Option<Path> {
+    let rad = radius.min(r.w / 2.0).min(r.h / 2.0).max(0.0);
+    if rad <= 0.0 {
+        return Some(PathBuilder::from_rect(r.skia()?));
+    }
+    let k = 0.552_284_8 * rad;
+    let (x0, y0, x1, y1) = (r.x, r.y, r.max_x(), r.max_y());
+    let mut pb = PathBuilder::new();
+    pb.move_to(x0 + rad, y0);
+    pb.line_to(x1 - rad, y0);
+    pb.cubic_to(x1 - rad + k, y0, x1, y0 + rad - k, x1, y0 + rad);
+    pb.line_to(x1, y1 - rad);
+    pb.cubic_to(x1, y1 - rad + k, x1 - rad + k, y1, x1 - rad, y1);
+    pb.line_to(x0 + rad, y1);
+    pb.cubic_to(x0 + rad - k, y1, x0, y1 - rad + k, x0, y1 - rad);
+    pb.line_to(x0, y0 + rad);
+    pb.cubic_to(x0, y0 + rad - k, x0 + rad - k, y0, x0 + rad, y0);
+    pb.close();
+    pb.finish()
+}
+
+/// An arc from `start` to `end` (radians, clockwise on screen from the +x axis).
+pub fn arc(cx: f32, cy: f32, r: f32, start: f32, end: f32) -> Option<Path> {
+    let total = end - start;
+    if total.abs() < 1e-4 {
+        return None;
+    }
+    let n = (total.abs() / std::f32::consts::FRAC_PI_2).ceil().max(1.0) as usize;
+    let d = total / n as f32;
+    let k = 4.0 / 3.0 * (d / 4.0).tan();
+    let mut pb = PathBuilder::new();
+    pb.move_to(cx + r * start.cos(), cy + r * start.sin());
+    for i in 0..n {
+        let a0 = start + d * i as f32;
+        let a1 = a0 + d;
+        let (c0, s0, c1, s1) = (a0.cos(), a0.sin(), a1.cos(), a1.sin());
+        pb.cubic_to(
+            cx + r * (c0 - k * s0),
+            cy + r * (s0 + k * c0),
+            cx + r * (c1 + k * s1),
+            cy + r * (s1 - k * c1),
+            cx + r * c1,
+            cy + r * s1,
+        );
+    }
+    pb.finish()
+}
+
+pub struct Canvas {
+    pub pixmap: Pixmap,
+    fonts: Fonts,
+    theme: &'static Theme,
+    /// Background and cards of the current layout, kept so that a frame only
+    /// redraws what changes. Cards never overlap, so each one is copied here
+    /// right after it is drawn, before anything is drawn on top of it.
+    base: Option<Pixmap>,
+    base_key: String,
+    reuse_base: bool,
+}
+
+impl Canvas {
+    pub fn new(width: u32, height: u32) -> Result<Self, String> {
+        let pixmap = Pixmap::new(width, height).ok_or("invalid canvas size")?;
+        Ok(Self { pixmap, fonts: Fonts::load()?, theme: &DARK, base: None, base_key: String::new(), reuse_base: false })
+    }
+
+    pub fn theme(&self) -> &'static Theme {
+        self.theme
+    }
+
+    pub fn set_theme(&mut self, theme: &'static Theme) {
+        self.theme = theme;
+    }
+
+    /// Starts a frame. `layout` names everything that decides where cards are and
+    /// how their borders look; while it and the theme stay the same, cards are not redrawn.
+    pub fn begin(&mut self, layout: &str) {
+        let layout = format!("{:?} {layout}", self.theme.mode);
+        if let Some(base) = self.base.as_ref().filter(|_| self.base_key == layout) {
+            self.pixmap.data_mut().copy_from_slice(base.data());
+            self.reuse_base = true;
+            return;
+        }
+        self.reuse_base = false;
+        self.background();
+        let base = self.base.get_or_insert_with(|| self.pixmap.clone());
+        base.data_mut().copy_from_slice(self.pixmap.data());
+        self.base_key = layout;
+    }
+
+    /// Forgets the kept cards, for a picture drawn without `begin`.
+    pub fn end_layout(&mut self) {
+        self.base_key.clear();
+        self.reuse_base = false;
+    }
+
+    fn keep_in_base(&mut self, r: Rect) {
+        let Some(base) = self.base.as_mut() else { return };
+        let (w, h) = (self.pixmap.width() as i32, self.pixmap.height() as i32);
+        let x0 = ((r.x - 2.0).floor() as i32).clamp(0, w);
+        let x1 = ((r.max_x() + 2.0).ceil() as i32).clamp(0, w);
+        let y0 = ((r.y - 2.0).floor() as i32).clamp(0, h);
+        let y1 = ((r.max_y() + 2.0).ceil() as i32).clamp(0, h);
+        let stride = (w * 4) as usize;
+        let src = self.pixmap.data();
+        let dst = base.data_mut();
+        for y in y0..y1 {
+            let a = y as usize * stride + x0 as usize * 4;
+            let b = y as usize * stride + x1 as usize * 4;
+            dst[a..b].copy_from_slice(&src[a..b]);
+        }
+    }
+
+    pub fn width(&self) -> f32 {
+        self.pixmap.width() as f32
+    }
+
+    pub fn height(&self) -> f32 {
+        self.pixmap.height() as f32
+    }
+
+    // MARK: Text
+
+    pub fn text_width(&mut self, s: &str, size: f32, weight: Weight) -> f32 {
+        self.fonts.width(s, size, weight)
+    }
+
+    /// Draws one line with its baseline at `y`; returns the width used.
+    pub fn text(&mut self, s: &str, x: f32, y: f32, st: Style) -> f32 {
+        let w = self.fonts.width(s, st.size, st.weight);
+        self.draw_text(s, w, x, y, st)
+    }
+
+    /// Like `text`, but cut off with "…" so it is no wider than `max`.
+    pub fn text_max(&mut self, s: &str, x: f32, y: f32, st: Style, max: f32) -> f32 {
+        let w = self.fonts.width(s, st.size, st.weight);
+        if w <= max {
+            return self.draw_text(s, w, x, y, st);
+        }
+        let chars: Vec<char> = s.chars().collect();
+        for n in (0..chars.len()).rev() {
+            let cut = format!("{}…", chars[..n].iter().collect::<String>().trim_end());
+            let cw = self.fonts.width(&cut, st.size, st.weight);
+            if cw <= max || n == 0 {
+                return self.draw_text(&cut, cw, x, y, st);
+            }
+        }
+        0.0
+    }
+
+    fn draw_text(&mut self, s: &str, w: f32, x: f32, y: f32, st: Style) -> f32 {
+        let left = match st.align {
+            Align::Left => x,
+            Align::Center => x - w / 2.0,
+            Align::Right => x - w,
+        };
+        let color = st.color.unwrap_or(self.theme.ink);
+        self.fonts.draw(&mut self.pixmap, s, left, y, st.size, st.weight, color);
+        w
+    }
+
+    /// A number with its smaller unit behind it, both on one baseline. Returns the width.
+    #[allow(clippy::too_many_arguments)]
+    pub fn value(&mut self, number: &str, unit: &str, x: f32, y: f32, size: f32, unit_size: f32, color: Rgba, align: Align) -> f32 {
+        let gap = if unit.is_empty() { 0.0 } else { size * 0.08 };
+        let nw = self.fonts.width(number, size, Weight::Semibold);
+        let uw = if unit.is_empty() { 0.0 } else { self.fonts.width(unit, unit_size, Weight::Semibold) };
+        let total = nw + gap + uw;
+        let left = match align {
+            Align::Left => x,
+            Align::Center => x - total / 2.0,
+            Align::Right => x - total,
+        };
+        self.text(number, left, y, Style::new(size).semibold().color(color));
+        if !unit.is_empty() {
+            self.text(unit, left + nw + gap, y, Style::new(unit_size).semibold().color(self.theme.ink2));
+        }
+        total
+    }
+
+    /// Like `value`, at the first of `sizes` (number size, unit size) whose width fits in `max`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn value_fit(&mut self, number: &str, unit: &str, x: f32, y: f32, sizes: &[(f32, f32)], max: f32, color: Rgba, align: Align) -> f32 {
+        let gap = |size: f32| if unit.is_empty() { 0.0 } else { size * 0.08 };
+        let fits = sizes.iter().copied().find(|&(n, u)| {
+            let unit_w = if unit.is_empty() { 0.0 } else { self.fonts.width(unit, u, Weight::Semibold) };
+            self.fonts.width(number, n, Weight::Semibold) + gap(n) + unit_w <= max
+        });
+        let (n, u) = fits.or(sizes.last().copied()).unwrap_or((24.0, 14.0));
+        self.value(number, unit, x, y, n, u, color, align)
+    }
+
+    // MARK: Shapes
+
+    pub fn fill_rect(&mut self, r: Rect, c: Rgba) {
+        if let Some(rect) = r.skia() {
+            self.pixmap.fill_rect(rect, &paint(c), Transform::identity(), None);
+        }
+    }
+
+    pub fn background(&mut self) {
+        let r = Rect::new(0.0, 0.0, self.width(), self.height());
+        if let (Some(rect), Some(shader)) =
+            (r.skia(), vertical(0.0, r.h, self.theme.background_top, self.theme.background_bottom))
+        {
+            self.pixmap.fill_rect(rect, &shaded(shader), Transform::identity(), None);
+        }
+    }
+
+    pub fn card(&mut self, r: Rect, border: Rgba, line_width: f32) {
+        if self.reuse_base {
+            return;
+        }
+        self.draw_card(r, border, line_width);
+        self.keep_in_base(r);
+    }
+
+    fn draw_card(&mut self, r: Rect, border: Rgba, line_width: f32) {
+        if let (Some(path), Some(shader)) = (rounded(r, 22.0), vertical(r.y, r.max_y(), self.theme.card_top, self.theme.card_bottom)) {
+            self.pixmap.fill_path(&path, &shaded(shader), FillRule::Winding, Transform::identity(), None);
+        }
+        if let Some(path) = rounded(r.inset(line_width / 2.0, line_width / 2.0), 21.0) {
+            let stroke = Stroke { width: line_width, ..Default::default() };
+            self.pixmap.stroke_path(&path, &paint(border), &stroke, Transform::identity(), None);
+        }
+    }
+
+    pub fn plain_card(&mut self, r: Rect) {
+        self.card(r, self.theme.border, 1.5);
+    }
+
+    pub fn pill(&mut self, r: Rect, c: Rgba, radius: Option<f32>) {
+        if r.w <= 0.0 || r.h <= 0.0 {
+            return;
+        }
+        if let Some(path) = rounded(r, radius.unwrap_or(r.h / 2.0)) {
+            self.pixmap.fill_path(&path, &paint(c), FillRule::Winding, Transform::identity(), None);
+        }
+    }
+
+    fn glow(&mut self, x: f32, y: f32, radius: f32, c: Rgba, strength: f32) {
+        let outer = radius + 10.0;
+        let stops = vec![
+            GradientStop::new(0.0, c.alpha(strength).color()),
+            GradientStop::new(radius / outer, c.alpha(strength).color()),
+            GradientStop::new(1.0, c.alpha(0.0).color()),
+        ];
+        let center = Point::from_xy(x, y);
+        if let (Some(shader), Some(path)) = (
+            RadialGradient::new(center, 0.0, center, outer, stops, SpreadMode::Pad, Transform::identity()),
+            PathBuilder::from_circle(x, y, outer),
+        ) {
+            self.pixmap.fill_path(&path, &shaded(shader), FillRule::Winding, Transform::identity(), None);
+        }
+    }
+
+    pub fn dot(&mut self, x: f32, y: f32, radius: f32, c: Rgba, glow: bool) {
+        if glow {
+            self.glow(x, y, radius, c, self.theme.glow);
+        }
+        if let Some(path) = PathBuilder::from_circle(x, y, radius) {
+            self.pixmap.fill_path(&path, &paint(c), FillRule::Winding, Transform::identity(), None);
+        }
+    }
+
+    pub fn rule(&mut self, x: f32, y: f32, w: f32) {
+        self.fill_rect(Rect::new(x, y, w, 1.5), self.theme.border);
+    }
+
+    pub fn meter(&mut self, r: Rect, percent: Option<f64>, c: Rgba) {
+        self.pill(r, c.alpha(0.18), None);
+        if let Some(p) = percent.filter(|p| *p > 0.0) {
+            let w = (r.w * p.min(100.0) as f32 / 100.0).max(r.h);
+            self.pill(Rect::new(r.x, r.y, w, r.h), c, None);
+        }
+    }
+
+    fn stroke(&mut self, path: &Path, c: Rgba, width: f32, cap: LineCap) {
+        let s = Stroke { width, line_cap: cap, line_join: LineJoin::Round, ..Default::default() };
+        self.pixmap.stroke_path(path, &paint(c), &s, Transform::identity(), None);
+    }
+
+    pub fn ring(&mut self, cx: f32, cy: f32, radius: f32, line: f32, percent: Option<f64>, c: Rgba) {
+        use std::f32::consts::{FRAC_PI_2, TAU};
+        if let Some(track) = PathBuilder::from_circle(cx, cy, radius) {
+            self.stroke(&track, c.alpha(0.18), line, LineCap::Butt);
+        }
+        let Some(p) = percent.filter(|p| *p >= 0.5) else { return };
+        let end = -FRAC_PI_2 + TAU * p.min(100.0) as f32 / 100.0;
+        let Some(path) = arc(cx, cy, radius, -FRAC_PI_2, end) else { return };
+        if p > 5.0 {
+            let k = self.theme.glow / 0.55;
+            for (extra, a) in [(12.0, 0.06), (7.0, 0.10), (3.0, 0.16)] {
+                self.stroke(&path, c.alpha(a * k), line + extra, LineCap::Round);
+            }
+        }
+        self.stroke(&path, c, line, LineCap::Round);
+    }
+
+    /// History chart: newest value at the right edge, `top` is the value at full height.
+    pub fn area(&mut self, r: Rect, h: &History, top: f64, c: Rgba, line: f32, grid: bool) {
+        if grid {
+            for f in [0.0, 0.5, 1.0] {
+                self.fill_rect(Rect::new(r.x, r.y + r.h * f - 0.5, r.w, 1.0), self.theme.grid);
+            }
+        }
+        if h.len() < 2 || top <= 0.0 {
+            return;
+        }
+        let step = r.w / (h.capacity() - 1) as f32;
+        let x0 = r.max_x() - step * (h.len() - 1) as f32;
+        let pts: Vec<(f32, f32)> = h
+            .values()
+            .enumerate()
+            .map(|(i, v)| (x0 + step * i as f32, r.max_y() - r.h * (v / top).clamp(0.0, 1.0) as f32))
+            .collect();
+
+        let mut fill = PathBuilder::new();
+        fill.move_to(pts[0].0, r.max_y());
+        for &(x, y) in &pts {
+            fill.line_to(x, y);
+        }
+        fill.line_to(r.max_x(), r.max_y());
+        fill.close();
+        if let (Some(path), Some(shader)) = (fill.finish(), vertical(r.y, r.max_y(), c.alpha(0.45), c.alpha(0.03))) {
+            self.pixmap.fill_path(&path, &shaded(shader), FillRule::Winding, Transform::identity(), None);
+        }
+
+        let mut stroke = PathBuilder::new();
+        stroke.move_to(pts[0].0, pts[0].1);
+        for &(x, y) in &pts[1..] {
+            stroke.line_to(x, y);
+        }
+        if let Some(path) = stroke.finish() {
+            self.stroke(&path, c, line, LineCap::Round);
+        }
+        let (lx, ly) = pts[pts.len() - 1];
+        self.dot(lx - 1.0, ly, line + 1.5, c, true);
+    }
+
+    /// A rounded bar split into coloured parts, each with a 2 px gap after it.
+    pub fn segmented(&mut self, r: Rect, radius: f32, track: Rgba, parts: &[(f32, Rgba)]) {
+        let (Some(path), Some(mut mask)) = (rounded(r, radius), Mask::new(self.pixmap.width(), self.pixmap.height())) else {
+            return;
+        };
+        mask.fill_path(&path, FillRule::Winding, true, Transform::identity());
+        let fill = |pm: &mut Pixmap, rect: Rect, c: Rgba| {
+            if let Some(rr) = rect.skia() {
+                pm.fill_rect(rr, &paint(c), Transform::identity(), Some(&mask));
+            }
+        };
+        fill(&mut self.pixmap, r, track);
+        let mut x = r.x;
+        for &(w, c) in parts {
+            if w > 2.0 {
+                fill(&mut self.pixmap, Rect::new(x, r.y, w - 2.0, r.h), c);
+            }
+            x += w;
+        }
+    }
+
+    pub fn stroke_rect(&mut self, r: Rect, c: Rgba, width: f32) {
+        if let Some(rect) = r.skia() {
+            let path = PathBuilder::from_rect(rect);
+            let s = Stroke { width, line_join: LineJoin::Miter, ..Default::default() };
+            self.pixmap.stroke_path(&path, &paint(c), &s, Transform::identity(), None);
+        }
+    }
+}
