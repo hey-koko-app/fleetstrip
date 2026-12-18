@@ -1,16 +1,18 @@
 //! Draws one picture to a PNG without touching the panel, to check the layout:
 //!
 //! ```text
-//! fleetstrip snapshot OUT.png [local|live|busy|many|few|calibration]
+//! fleetstrip snapshot OUT.png [local|live|demo|busy|many|few|calibration]
 //!                             [--lang en|zh-Hans] [--appearance light|dark]
 //! ```
 //!
-//! "local" and "live" use real readings (live also reads sparkDash); the others
-//! use invented machines. Language and appearance default to the settings file.
+//! "local" and "live" use real readings (live also reads sparkDash). "demo" is
+//! made of fixed sample data only, for the README; the others mix this Mac's
+//! readings with invented machines. Language and appearance default to the
+//! settings file.
 
 use crate::config::{Appearance, Language, Store};
 use crate::fleet::{Alert, Fleet, Llm, Unit, sparkdash};
-use crate::metrics::{History, Sampler};
+use crate::metrics::{CoreGroup, CoreKind, History, LocalSnapshot, Sampler};
 use crate::platform;
 use crate::render::Canvas;
 use crate::theme::Theme;
@@ -20,7 +22,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 pub fn run(args: &[String]) -> Result<(), String> {
-    let usage = "fleetstrip snapshot OUT.png [local|live|busy|many|few|calibration] [--lang en|zh-Hans] [--appearance light|dark]";
+    let usage = "fleetstrip snapshot OUT.png [local|live|demo|busy|many|few|calibration] [--lang en|zh-Hans] [--appearance light|dark]";
     let settings = Store::open().current;
     let (mut language, mut appearance) = (settings.language, settings.appearance);
     let mut positional = Vec::new();
@@ -48,12 +50,22 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mode = positional.get(1).copied().unwrap_or("live");
     let strings = language.resolve().strings();
     let theme = Theme::get(appearance.resolve(platform::system_dark));
-    let mut sampler = Sampler::new();
     let mut fleet = None;
     let mut history = HashMap::new();
+    let mut now = LocalTime::now();
     let mut local;
     match mode {
+        "demo" => {
+            local = demo_local();
+            let units = demo_fleet();
+            for (n, u) in units.iter().enumerate() {
+                history.insert(u.id.clone(), wave(n as f64 * 1.3, 9.0, u.gpu.unwrap_or(0.0)));
+            }
+            fleet = Some(Fleet { units });
+            now = LocalTime { unix: 0, hour: 14, minute: 32, month: 12, day: 17, weekday: 4 };
+        }
         "local" | "live" | "calibration" => {
+            let mut sampler = Sampler::new();
             for _ in 0..3 {
                 std::thread::sleep(Duration::from_secs(1));
                 sampler.sample();
@@ -70,6 +82,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
         }
         "busy" | "many" | "few" => {
+            let mut sampler = Sampler::new();
             std::thread::sleep(Duration::from_secs(1));
             sampler.sample();
             local = sampler.now().clone();
@@ -94,7 +107,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         if mode == "calibration" {
             screens::calibration(c, strings);
         } else {
-            screens::draw(c, strings, &local, fleet.as_ref(), &history, &LocalTime::now());
+            screens::draw(c, strings, &local, fleet.as_ref(), &history, &now);
         }
     };
     let t = Instant::now();
@@ -125,6 +138,96 @@ fn wave(seed: f64, size: f64, last: f64) -> History {
     }
     h.add(last);
     h
+}
+
+/// `wave` scaled from percent to another unit, such as bytes per second.
+fn wave_of(seed: f64, size: f64, last: f64, scale: f64) -> History {
+    let mut h = History::default();
+    for v in wave(seed, size, last).values() {
+        h.add(v * scale);
+    }
+    h
+}
+
+/// A Mac mini under light load. Sample data only: nothing is read from this machine.
+fn demo_local() -> LocalSnapshot {
+    const GIB: f64 = 1_073_741_824.0;
+    LocalSnapshot {
+        model: "Mac mini".into(),
+        chip: "Apple M4 Pro".into(),
+        uptime: 3.0 * 86_400.0 + 6.0 * 3_600.0,
+        cpu: 23.0,
+        gpu: 41.0,
+        groups: vec![
+            CoreGroup { kind: CoreKind::Performance, loads: vec![38.0, 31.0, 27.0, 22.0, 19.0, 15.0, 12.0, 9.0, 7.0, 6.0] },
+            CoreGroup { kind: CoreKind::Efficiency, loads: vec![44.0, 36.0, 29.0, 21.0] },
+        ],
+        load_average: 3.12,
+        gpu_cores: 20,
+        gpu_memory: 6.4 * GIB,
+        mem_total: 64.0 * GIB,
+        mem_app: 26.0 * GIB,
+        mem_wired: 6.5 * GIB,
+        mem_compressed: 7.2 * GIB,
+        swap: 0.0,
+        mem_pressure: 1,
+        net_down: 84_300_000.0,
+        net_up: 12_600_000.0,
+        disk_total: 2.0e12,
+        disk_free: 1.24e12,
+        disk_read: 41_000_000.0,
+        disk_write: 9_800_000.0,
+        chip_temp: 48.0,
+        ssd_temp: 39.0,
+        power: 32.0,
+        fan: 1350.0,
+        cpu_history: wave(1.0, 10.0, 23.0),
+        gpu_history: wave(2.0, 14.0, 41.0),
+        down_history: wave_of(3.0, 20.0, 84.0, 1_000_000.0),
+        up_history: wave_of(4.0, 6.0, 12.6, 1_000_000.0),
+    }
+}
+
+/// Four DGX Sparks serving a model and a PC with an RTX 5090, one of them hot.
+fn demo_fleet() -> Vec<Unit> {
+    let spark = |n: u32, role: &str, gpu: f64, temp: f64, power: f64, cpu: f64, mem: f64| Unit {
+        id: format!("spark{n}"),
+        name: format!("DGX-Spark{n}"),
+        unified_memory: true,
+        role: role.into(),
+        online: true,
+        gpu: Some(gpu),
+        gpu_temp: Some(temp),
+        gpu_power: Some(power),
+        cpu: Some(cpu),
+        mem_used: Some(mem),
+        mem_total: Some(124_608.0),
+        ..Default::default()
+    };
+    let mut head = spark(0, "head", 92.0, 71.0, 108.0, 18.0, 98_304.0);
+    head.llm = vec![Llm { model: "DeepSeek-V4.1-Flash".into(), generating: 186.4, prefilling: 9_420.0, running: 4, waiting: 1 }];
+    let mut hot = spark(2, "worker", 95.0, 86.0, 114.0, 15.0, 101_400.0);
+    hot.alert = Alert::Warning;
+    let pc = Unit {
+        id: "pc".into(),
+        name: "RTX5090".into(),
+        role: "standalone".into(),
+        online: true,
+        gpu: Some(64.0),
+        gpu_temp: Some(58.0),
+        gpu_power: Some(342.0),
+        cpu: Some(21.0),
+        mem_used: Some(19_800.0),
+        mem_total: Some(32_607.0),
+        ..Default::default()
+    };
+    vec![
+        head,
+        spark(1, "worker", 88.0, 69.0, 104.0, 12.0, 96_200.0),
+        hot,
+        spark(3, "worker", 79.0, 64.0, 96.0, 10.0, 94_800.0),
+        pc,
+    ]
 }
 
 fn invent(m: &mut crate::metrics::LocalSnapshot) {
