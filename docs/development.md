@@ -9,6 +9,7 @@ cargo run --release -- snapshot out.png live      # draw one picture, no panel n
 cargo run --release -- snapshot out.png busy --lang en --appearance light
 cargo run --release -- snapshot out.png demo --vertical   # as drawn for a panel on its end
 cargo run --release -- snapshot out.png demo-widgets --edit   # the other widgets, with the editor's marks
+cargo run --release -- snapshot out.png widget cpu --size 4x4  # one widget alone
 ```
 
 ## Snapshots
@@ -21,6 +22,11 @@ square. `local` and `live` use the desktop the settings file shows (and read
 real weather and quotes if it shows any); the `demo` modes use fixed sample data
 in the default layouts, or for `demo-widgets` a layout of the other widgets.
 
+`widget KIND` draws one widget alone with the sample data, cut out to its card
+on a transparent picture. KIND is its name in the settings file (`cpu`,
+`claude-usage`); `all` draws every widget, with `{}` in OUT.png standing for
+each name.
+
 Options:
 
 - `--lang en|zh-Hans` and `--appearance light|dark`.
@@ -28,6 +34,8 @@ Options:
 - `--vertical` draws the panel's picture standing, as for a panel on its end.
 - `--edit` adds what the layout editor shows.
 - `--desktop NAME` draws that desktop of the settings file, for `local` and `live`.
+- `--size 4x2` draws a single widget at that many columns and rows; left out,
+  at the size the README shows it at.
 
 The pictures in the README come from the `demo` and `demo-widgets` modes,
 drawn inside the panel's case. The picture in the media widget is drawn by the
