@@ -431,6 +431,8 @@ pub fn run() -> ! {
                     (floating::Event::Pointer(kind, point), Some(ed)) => {
                         let (x, y) = at(&ed.editor, point);
                         let redraw = match kind {
+                            Pointer::Move => ed.editor.hover(Some((x, y))),
+                            Pointer::Leave => ed.editor.hover(None),
                             Pointer::Down => {
                                 ed.editor.press(x, y);
                                 true
@@ -440,6 +442,8 @@ pub fn run() -> ! {
                                 if ed.editor.release() {
                                     keep(eng, ed);
                                 }
+                                // What is under the mouse now, after the widget moved.
+                                ed.editor.hover(Some((x, y)));
                                 true
                             }
                         };

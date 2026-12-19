@@ -20,15 +20,18 @@ pub enum Event {
     Menu((f64, f64)),
     /// Now on a screen with this many pixels per point.
     Backing(f64),
-    /// While a layout is edited: the mouse went down, moved or came up here.
+    /// While a layout is edited: the mouse moved over the window, went down,
+    /// was dragged or came up here, or left the window.
     Pointer(Pointer, (f64, f64)),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pointer {
+    Move,
     Down,
     Drag,
     Up,
+    Leave,
 }
 
 /// How close to an edge of the screen the window has to come to snap to it.

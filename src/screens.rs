@@ -49,43 +49,65 @@ pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, board: Board, items: &[Placed
 
 // MARK: Editing
 
-/// What the layout editor shows: the layout being changed, and the widget
-/// being moved or resized.
+/// What the mouse is over in the layout editor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hover {
+    Widget(usize),
+    /// The handle on a widget's corner.
+    Handle(usize),
+    Cell([u8; 2]),
+}
+
+/// What the layout editor shows: the layout being changed, what the mouse is
+/// over, and the widget being moved or resized.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EditView {
     pub board: Board,
     pub scene: Scene,
     pub items: Vec<Placed>,
     pub selected: Option<usize>,
+    pub hover: Option<Hover>,
     /// Where the widget at this index would go, at what size, and whether it fits there.
     pub ghost: Option<(usize, [u8; 2], [u8; 2], bool)>,
 }
 
 /// Over the widgets: the free cells, a handle on each widget's corner to
-/// resize it, and where a widget being dragged would land.
+/// resize it, the edge of what the mouse is over, and where a widget being
+/// dragged would land.
 pub fn overlay(c: &mut Canvas, view: &EditView) {
     let th = c.theme();
     let board = view.board;
     let (cols, rows) = board.grid();
+    let accent = th.cpu;
     for y in 0..rows {
         for x in 0..cols {
             if layout::widget_at(&view.items, [x, y]).is_none() {
-                c.outline(board.rect([x, y], [1, 1]), 16.0, th.ink3.alpha(0.45), 1.5);
+                let r = board.rect([x, y], [1, 1]);
+                if view.hover == Some(Hover::Cell([x, y])) {
+                    c.pill(r, accent.alpha(0.12), Some(16.0));
+                    c.outline(r, 16.0, accent, 1.5);
+                } else {
+                    c.outline(r, 16.0, th.ink3.alpha(0.45), 1.5);
+                }
             }
         }
     }
-    let accent = th.cpu;
     for (i, p) in view.items.iter().enumerate() {
         let r = board.rect(p.at, p.size);
         if !board.holds(p.at, p.size) {
             continue;
         }
+        let hovered = matches!(view.hover, Some(Hover::Widget(h) | Hover::Handle(h)) if h == i);
         if view.selected == Some(i) {
             c.outline(r, 22.0, accent, 3.0);
+        } else if hovered {
+            c.outline(r, 22.0, accent, 1.5);
         }
-        // The corner handle.
-        c.dot(r.max_x() - 13.0, r.max_y() - 13.0, 10.0, th.card_bottom, false);
-        c.dot(r.max_x() - 13.0, r.max_y() - 13.0, 7.0, accent, false);
+        // The corner handle, larger under the mouse.
+        let big = view.hover == Some(Hover::Handle(i));
+        let (hx, hy) = (r.max_x() - 13.0, r.max_y() - 13.0);
+        c.dot(hx, hy, if big { 13.0 } else { 10.0 }, th.card_bottom, false);
+        c.dot(hx, hy, if big { 10.0 } else { 7.0 }, accent, false);
     }
     if let Some((i, at, size, ok)) = view.ghost {
         if let Some(p) = view.items.get(i) {

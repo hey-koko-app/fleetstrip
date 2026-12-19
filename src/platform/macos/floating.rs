@@ -8,10 +8,10 @@ use crate::floating::{self, Event, Frame, Pointer};
 use crate::theme::Rgba;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSBackingStoreType, NSColor, NSColorSpace, NSEvent, NSEventModifierFlags, NSFloatingWindowLevel, NSPanel, NSResponder, NSScreen,
-    NSView, NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 use objc2_core_foundation::{CFRetained, CFType};
 use objc2_core_graphics::{
@@ -108,6 +108,21 @@ define_class!(
             }
         }
 
+        /// Over the window without a button down; heard only while a layout is edited.
+        #[unsafe(method(mouseMoved:))]
+        fn mouse_moved(&self, event: &NSEvent) {
+            if self.ivars().editing.get() {
+                (self.ivars().on_event)(Event::Pointer(Pointer::Move, self.point(event)));
+            }
+        }
+
+        #[unsafe(method(mouseExited:))]
+        fn mouse_exited(&self, _event: &NSEvent) {
+            if self.ivars().editing.get() {
+                (self.ivars().on_event)(Event::Pointer(Pointer::Leave, (0.0, 0.0)));
+            }
+        }
+
         #[unsafe(method(rightMouseDown:))]
         fn right_mouse_down(&self, event: &NSEvent) {
             (self.ivars().on_event)(Event::Menu(self.point(event)));
@@ -128,7 +143,20 @@ impl FloatView {
         let this = Self::alloc(mtm).set_ivars(Ivars { drag: Cell::new(None), editing: Cell::new(false), on_event });
         let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(100.0, 100.0));
         // SAFETY: NSView's designated initializer, on a freshly allocated view.
-        unsafe { msg_send![super(this), initWithFrame: rect] }
+        let view: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: rect] };
+        // Mouse movements over the view, also while another app is in front,
+        // for showing what the mouse is over while a layout is edited.
+        let options = NSTrackingAreaOptions::MouseMoved
+            | NSTrackingAreaOptions::MouseEnteredAndExited
+            | NSTrackingAreaOptions::ActiveAlways
+            | NSTrackingAreaOptions::InVisibleRect;
+        let owner: &AnyObject = view.as_ref();
+        // SAFETY: the view owns the area and outlives it; no user info.
+        let area = unsafe {
+            NSTrackingArea::initWithRect_options_owner_userInfo(NSTrackingArea::alloc(), NSRect::ZERO, options, Some(owner), None)
+        };
+        view.addTrackingArea(&area);
+        view
     }
 }
 

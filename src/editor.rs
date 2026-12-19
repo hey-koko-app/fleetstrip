@@ -2,7 +2,7 @@
 //! menu's choices do to it. Points are in the picture's layout units.
 
 use crate::layout::{self, Board, Kind, Placed, Scene, Widget};
-use crate::screens::EditView;
+use crate::screens::{EditView, Hover};
 
 /// How close to a widget's corner handle a press takes hold of it.
 const HANDLE_REACH: f32 = 24.0;
@@ -27,6 +27,7 @@ pub struct Editor {
     pub scene: Scene,
     pub items: Vec<Placed>,
     selected: Option<usize>,
+    hover: Option<Hover>,
     grab: Option<Grab>,
 }
 
@@ -34,7 +35,7 @@ impl Editor {
     /// Edits `items`, leaving out widgets that are outside the grid or overlap others.
     pub fn new(board: Board, scene: Scene, items: Vec<Placed>) -> Self {
         let items = layout::arrange(board, &items).into_iter().map(|(p, _)| p.clone()).collect();
-        Self { board, scene, items, selected: None, grab: None }
+        Self { board, scene, items, selected: None, hover: None, grab: None }
     }
 
     pub fn view(&self) -> EditView {
@@ -46,7 +47,23 @@ impl Editor {
             Some(Grab::Resize { index, size }) => (size != self.items[index].size).then(|| (index, self.items[index].at, size, true)),
             None => None,
         };
-        EditView { board: self.board, scene: self.scene, items: self.items.clone(), selected: self.selected, ghost }
+        let hover = if self.grab.is_some() { None } else { self.hover };
+        EditView { board: self.board, scene: self.scene, items: self.items.clone(), selected: self.selected, hover, ghost }
+    }
+
+    /// The mouse moved over the picture, or left it (None). Returns true if
+    /// what it is over changed.
+    pub fn hover(&mut self, point: Option<(f32, f32)>) -> bool {
+        let next = point.map(|(x, y)| match self.handle_at(x, y) {
+            Some(i) => Hover::Handle(i),
+            None => match self.target(x, y) {
+                Target::Widget(i) => Hover::Widget(i),
+                Target::Cell(cell) => Hover::Cell(cell),
+            },
+        });
+        let changed = next != self.hover;
+        self.hover = next;
+        changed
     }
 
     /// The widget whose corner handle is at (x, y).
@@ -169,6 +186,7 @@ impl Editor {
         }
         self.items.remove(index);
         self.selected = None;
+        self.hover = None;
         true
     }
 
@@ -191,6 +209,7 @@ impl Editor {
     pub fn reset(&mut self) {
         self.items = layout::default_layout(self.board, self.scene);
         self.selected = None;
+        self.hover = None;
         self.grab = None;
     }
 }
@@ -252,6 +271,30 @@ mod tests {
         e.drag(x, y);
         assert!(e.release());
         assert_eq!(e.items[0].size, [4, 4]);
+    }
+
+    #[test]
+    fn the_mouse_lights_what_it_is_over() {
+        let mut e = editor();
+        let (x, y) = middle(&e, [5, 1]);
+        assert!(e.hover(Some((x, y))));
+        assert_eq!(e.view().hover, Some(Hover::Widget(1)));
+        // Within the same widget nothing changes.
+        let (x, y) = middle(&e, [4, 0]);
+        assert!(!e.hover(Some((x, y))));
+        let r = e.board.rect([4, 0], [2, 2]);
+        assert!(e.hover(Some((r.max_x() - 10.0, r.max_y() - 10.0))));
+        assert_eq!(e.view().hover, Some(Hover::Handle(1)));
+        let (x, y) = middle(&e, [9, 3]);
+        e.hover(Some((x, y)));
+        assert_eq!(e.view().hover, Some(Hover::Cell([9, 3])));
+        // Not while dragging, and gone when the mouse leaves.
+        let (x, y) = middle(&e, [0, 0]);
+        e.press(x, y);
+        assert_eq!(e.view().hover, None);
+        e.release();
+        assert!(e.hover(None));
+        assert_eq!(e.view().hover, None);
     }
 
     #[test]

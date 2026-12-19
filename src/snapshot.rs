@@ -26,7 +26,7 @@ use crate::layout::{Board, DEFAULT_SYMBOLS, Placed, Scene, Widget};
 use crate::metrics::{CoreGroup, CoreKind, History, LocalSnapshot, Sampler};
 use crate::platform;
 use crate::render::Canvas;
-use crate::screens::EditView;
+use crate::screens::{EditView, Hover};
 use crate::theme::Theme;
 use crate::timefmt::LocalTime;
 use crate::widgets::Data;
@@ -176,7 +176,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
         fahrenheit: settings.weather.unit.fahrenheit(),
         red_rises: settings.stocks.rising.red(lang),
     };
-    let view = edit.then(|| EditView { board, scene, items: items.clone(), selected: Some(0), ghost: None });
+    // Editing: the first widget selected, the mouse over the first free cell (else the second widget).
+    let view = edit.then(|| {
+        let (cols, rows) = board.grid();
+        let free = (0..rows).flat_map(|y| (0..cols).map(move |x| [x, y])).find(|&c| crate::layout::widget_at(&items, c).is_none());
+        let hover = free.map(Hover::Cell).or((items.len() > 1).then_some(Hover::Widget(1)));
+        EditView { board, scene, items: items.clone(), selected: Some(0), hover, ghost: None }
+    });
     let frame = |c: &mut Canvas| {
         if mode == "calibration" {
             screens::calibration(c, strings);
