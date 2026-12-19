@@ -4,6 +4,7 @@
 pub mod cf;
 pub mod floating;
 pub mod iokit;
+pub mod video;
 
 use super::{FaceSource, FontSet, LoginItem, collection_index};
 use cf::Cf;
@@ -165,6 +166,51 @@ pub fn set_login_item(on: bool) -> Result<LoginItem, String> {
 /// Opens a text file in the user's default text editor.
 pub fn open_for_editing(path: &Path) {
     let _ = std::process::Command::new("/usr/bin/open").arg("-t").arg(path).spawn();
+}
+
+/// A picture file, read by ImageIO (JPEG, PNG, HEIC, GIF, TIFF, WebP and the
+/// rest macOS knows), turned upright as its EXIF says and scaled so its longer
+/// side is at most `max_side` pixels: premultiplied RGBA, its width and height.
+pub fn decode_image(path: &Path, max_side: u32) -> Option<(Vec<u8>, u32, u32)> {
+    let url = objc2_core_foundation::CFURL::from_file_path(path)?;
+    // SAFETY: no options are passed.
+    let source = unsafe { objc2_image_io::CGImageSource::with_url(&url, None) }?;
+    thumbnail(&source, 0, max_side)
+}
+
+/// Frame `index` of an image, as `decode_image` gives it.
+fn thumbnail(source: &objc2_image_io::CGImageSource, index: usize, max_side: u32) -> Option<(Vec<u8>, u32, u32)> {
+    use objc2_core_foundation::{CFBoolean, CFDictionary, CFNumber, CFString, CFType, CGPoint, CGRect, CGSize};
+    use objc2_core_graphics::{
+        CGBitmapContextCreate, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo, CGInterpolationQuality,
+        kCGColorSpaceSRGB,
+    };
+    use objc2_image_io::{
+        kCGImageSourceCreateThumbnailFromImageAlways, kCGImageSourceCreateThumbnailWithTransform, kCGImageSourceThumbnailMaxPixelSize,
+    };
+    let (yes, side) = (CFBoolean::new(true), CFNumber::new_i32(max_side.clamp(16, 8192) as i32));
+    // SAFETY: the keys are ImageIO's own constants.
+    let keys: [&CFString; 3] = unsafe {
+        [kCGImageSourceCreateThumbnailFromImageAlways, kCGImageSourceCreateThumbnailWithTransform, kCGImageSourceThumbnailMaxPixelSize]
+    };
+    let values: [&CFType; 3] = [yes.as_ref(), yes.as_ref(), side.as_ref()];
+    let options = CFDictionary::<CFString, CFType>::from_slices(&keys, &values);
+    // SAFETY: the options are the CFString keys and CFBoolean or CFNumber values ImageIO documents.
+    let image = unsafe { source.thumbnail_at_index(index, Some(options.as_ref())) }?;
+    let (w, h) = (CGImage::width(Some(&image)), CGImage::height(Some(&image)));
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let mut data = vec![0u8; w * h * 4];
+    // SAFETY: kCGColorSpaceSRGB is a CoreGraphics constant.
+    let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }))?;
+    let info = CGImageAlphaInfo::PremultipliedLast.0 | CGImageByteOrderInfo::Order32Big.0;
+    // SAFETY: `data` holds w x h pixels of 4 bytes, rows of w * 4 bytes, and outlives the context.
+    let context = unsafe { CGBitmapContextCreate(data.as_mut_ptr().cast(), w, h, 8, w * 4, Some(&space), info) }?;
+    CGContext::set_interpolation_quality(Some(&context), CGInterpolationQuality::High);
+    CGContext::draw_image(Some(&context), CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(w as f64, h as f64)), Some(&image));
+    drop(context);
+    Some((data, w as u32, h as u32))
 }
 
 /// The program a process runs.

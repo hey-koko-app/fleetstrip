@@ -53,6 +53,51 @@ pub fn set_login_item(_on: bool) -> Result<LoginItem, String> {
     Err("not supported on this system yet".into())
 }
 
+/// A PNG file as premultiplied RGBA, scaled down so its longer side is at most
+/// `max_side` pixels. Other formats are read on macOS only, for now.
+pub fn decode_image(path: &Path, max_side: u32) -> Option<(Vec<u8>, u32, u32)> {
+    let png = tiny_skia::Pixmap::load_png(path).ok()?;
+    let k = (max_side as f32 / png.width().max(png.height()) as f32).min(1.0);
+    let (w, h) = (((png.width() as f32 * k).round() as u32).max(1), ((png.height() as f32 * k).round() as u32).max(1));
+    let mut out = tiny_skia::Pixmap::new(w, h)?;
+    let paint = tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bicubic, ..Default::default() };
+    out.draw_pixmap(0, 0, png.as_ref(), &paint, tiny_skia::Transform::from_scale(k, k), None);
+    Some((out.take(), w, h))
+}
+
+/// Not yet: videos and animated pictures are read on macOS only, for now.
+pub struct Video;
+
+impl Video {
+    pub fn open(_path: &Path, _size: (u32, u32), _fit: bool) -> Option<Video> {
+        None
+    }
+
+    pub fn next(&mut self, _from: f64) -> Option<(f64, (Vec<u8>, u32, u32))> {
+        None
+    }
+}
+
+pub struct Animation;
+
+impl Animation {
+    pub fn open(_path: &Path, _side: u32) -> Option<Animation> {
+        None
+    }
+
+    pub fn len(&self) -> usize {
+        0
+    }
+
+    pub fn is_empty(&self) -> bool {
+        true
+    }
+
+    pub fn frame(&self, _i: usize) -> Option<((Vec<u8>, u32, u32), f64)> {
+        None
+    }
+}
+
 /// The program a process runs, where the system tells: on Linux.
 pub fn program_path(pid: i32) -> Option<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/exe")).ok()
