@@ -23,7 +23,7 @@ NVIDIA DGX Sparks.
   answers, the Mac fills the whole strip.
 - **Widgets you arrange**: every picture is a grid of widgets you can move,
   resize, add and remove by dragging in the floating window, including
-  [weather, stocks and your Claude Code sessions](#widgets).
+  [weather, stocks, your Claude Code sessions, your Claude usage and tokens](#widgets).
 - **On your screen too, if you like**: a floating window shows the same strip,
   or a square of widgets, at 75%, 50% or 25%. It stays above other windows
   without taking the focus, snaps to the edges of the screen, and works without
@@ -182,6 +182,8 @@ pictures shown above.
 | Weather | 2×2, 4×2, 4×4 |
 | Stocks | 2×1, 4×1, 2×2, 4×2, 4×3, 4×4 |
 | Claude Code: the sessions on this Mac, and which have replied | 4×1, 2×2, 4×2, 4×3, 4×4, 4×6, 8×2, 8×3, 8×4 |
+| Claude Usage: how much of the plan's 5-hour and weekly limits is used | 2×1, 4×1, 2×2, 4×2, 4×3, 4×4 |
+| Claude Tokens: the tokens Claude Code used on this Mac, today and this week | 2×1, 4×1, 2×2, 4×2, 4×3, 4×4 |
 
 To change a layout, choose **Edit Layout…** in the menu. The floating window
 opens large with the panel's picture (or the square, if the window shows the
@@ -246,6 +248,38 @@ sound = false    # a sound when a session replies
 The records are Claude Code's own and not documented, so a later version of
 Claude Code may change them; sessions FleetStrip cannot read are left out.
 
+**Claude Usage** shows what Claude Code's `/usage` shows on a Pro or Max plan:
+how much of the 5-hour window and of the week is used, and of the week of a
+single model when the plan has one, with when each starts again. A thin mark
+across each bar shows how much of its window has gone by, so a bar that runs
+past its mark is using the limit faster than it renews. From 75% a bar turns
+amber, from 90% red, and the card's border with it (the marks Claude Code uses).
+
+Claude Code keeps the usage it last heard in `~/.claude.json`; FleetStrip reads
+only that entry. To keep it fresh it runs `claude -p /usage` every 5 minutes
+while a session on this Mac is working, and every hour otherwise. That
+is Claude Code's own command, run with Claude Code's own sign-in: no model is
+called, it costs nothing against the limits, it saves no session and runs none
+of your hooks. FleetStrip never reads the sign-in itself. It finds `claude`
+where its installers put it, on the `PATH`, or as the program a running
+session runs (the one inside the VS Code extension, for example). The usage
+counts every Claude app on the plan, not only this Mac. When `/usage` brings
+nothing new, FleetStrip asks `claude auth status` why: signed out, the widget
+says so (`claude -p /usage` then asks for no sign-in and opens nothing); signed
+in with an API key, there are no plan limits to show.
+
+**Claude Tokens** counts the tokens Claude Code used on this Mac today and on
+each of the last seven days, from the conversations it keeps in
+`~/.claude/projects` (subagents' included): input, output, cache writes and
+cache reads, and what they would cost at API prices, from the price list
+Claude Code keeps in `~/.claude.json`. A plan does not bill by token, so the
+cost is only a measure. Only each reply's token counts, model and time are
+read, never what was said. The files are read at low priority on a thread of
+their own, a week of them at first and then only what is added, every 10
+seconds. Claude apps other than Claude Code, and other machines, are not
+counted. Most of the tokens are cache reads: each request reads the
+conversation so far again from the cache, at a tenth of the price or less.
+
 ## Development
 
 ```sh
@@ -293,6 +327,8 @@ Code map:
 | `src/editor.rs` | What dragging and the editing menu do to a layout |
 | `src/feeds/` | Weather (Open-Meteo) and quotes (Yahoo Finance) |
 | `src/claude.rs` | The Claude Code sessions on this Mac, and which have replied |
+| `src/claude_usage.rs` | How much of the Claude plan's limits is used, as Claude Code's `/usage` hears it |
+| `src/claude_tokens.rs` | The tokens Claude Code used on this Mac, counted from its conversations |
 | `src/i18n.rs` | Every word the user sees, per language |
 | `src/theme.rs` | Light and dark colours |
 | `src/render/` | Drawing and text on a CPU canvas ([tiny-skia](https://crates.io/crates/tiny-skia), [rustybuzz](https://crates.io/crates/rustybuzz)) |
