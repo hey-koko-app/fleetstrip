@@ -6,6 +6,14 @@ use crate::screens::{EditView, Hover};
 
 /// How close to a widget's corner handle a press takes hold of it.
 const HANDLE_REACH: f32 = 24.0;
+/// How close to a widget's close button a press hits it.
+const CLOSE_REACH: f32 = 16.0;
+
+/// Where a widget's close button is: in its top-right corner, as the resize
+/// handle is in the bottom-right one.
+pub fn close_button(r: crate::render::Rect) -> (f32, f32) {
+    (r.max_x() - 13.0, r.y + 13.0)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Grab {
@@ -13,6 +21,8 @@ enum Grab {
     Move { index: usize, held: [u8; 2], to: [u8; 2] },
     /// Resizing it by its bottom-right corner.
     Resize { index: usize, size: [u8; 2] },
+    /// Pressing its close button; it goes if the mouse comes up still `over` it.
+    Close { index: usize, over: bool },
 }
 
 /// What a right-click is on.
@@ -46,18 +56,24 @@ impl Editor {
                 (to != p.at).then(|| (index, to, p.size, layout::fits(self.board, &self.items, Some(index), to, p.size)))
             }
             Some(Grab::Resize { index, size }) => (size != self.items[index].size).then(|| (index, self.items[index].at, size, true)),
-            None => None,
+            Some(Grab::Close { .. }) | None => None,
         };
-        let hover = if self.grab.is_some() { None } else { self.hover };
+        let hover = match self.grab {
+            None => self.hover,
+            // The close button stays lit while pressed, as long as the mouse is on it.
+            Some(Grab::Close { index, over }) => over.then_some(Hover::Close(index)),
+            Some(_) => None,
+        };
         EditView { board: self.board, desktop: self.desktop, items: self.items.clone(), selected: self.selected, hover, ghost }
     }
 
     /// The mouse moved over the picture, or left it (None). Returns true if
     /// what it is over changed.
     pub fn hover(&mut self, point: Option<(f32, f32)>) -> bool {
-        let next = point.map(|(x, y)| match self.handle_at(x, y) {
-            Some(i) => Hover::Handle(i),
-            None => match self.target(x, y) {
+        let next = point.map(|(x, y)| match (self.close_at(x, y), self.handle_at(x, y)) {
+            (Some(i), _) => Hover::Close(i),
+            (None, Some(i)) => Hover::Handle(i),
+            (None, None) => match self.target(x, y) {
                 Target::Widget(i) => Hover::Widget(i),
                 Target::Cell(cell) => Hover::Cell(cell),
             },
@@ -76,6 +92,15 @@ impl Editor {
         })
     }
 
+    /// The widget whose close button is at (x, y).
+    fn close_at(&self, x: f32, y: f32) -> Option<usize> {
+        self.items.iter().position(|p| {
+            let (cx, cy) = close_button(self.board.rect(p.at, p.size));
+            let (dx, dy) = (x - cx, y - cy);
+            dx * dx + dy * dy <= CLOSE_REACH * CLOSE_REACH
+        })
+    }
+
     pub fn target(&self, x: f32, y: f32) -> Target {
         let cell = self.board.cell_at(x, y);
         match layout::widget_at(&self.items, cell) {
@@ -84,8 +109,13 @@ impl Editor {
         }
     }
 
-    /// The mouse went down: takes hold of a widget, or of its corner.
+    /// The mouse went down: on a widget's close button, takes hold of a
+    /// widget, or of its corner.
     pub fn press(&mut self, x: f32, y: f32) {
+        if let Some(index) = self.close_at(x, y) {
+            self.grab = Some(Grab::Close { index, over: true });
+            return;
+        }
         if let Some(index) = self.handle_at(x, y) {
             self.grab = Some(Grab::Resize { index, size: self.items[index].size });
             self.selected = Some(index);
@@ -119,6 +149,7 @@ impl Editor {
                 let size = layout::nearest_size(self.board, &self.items, index, wanted).unwrap_or(size);
                 Some(Grab::Resize { index, size })
             }
+            Some(Grab::Close { index, .. }) => Some(Grab::Close { index, over: self.close_at(x, y) == Some(index) }),
             None => None,
         };
         let changed = next != self.grab;
@@ -127,9 +158,11 @@ impl Editor {
     }
 
     /// The mouse came up: the widget lands where it was dragged, if it fits
-    /// there. Returns true if the layout changed.
+    /// there, or goes if its close button was clicked. Returns true if the
+    /// layout changed.
     pub fn release(&mut self) -> bool {
         match self.grab.take() {
+            Some(Grab::Close { index, over: true }) => return self.remove(index),
             Some(Grab::Move { index, to, .. }) => {
                 let p = &self.items[index];
                 if to != p.at && layout::fits(self.board, &self.items, Some(index), to, p.size) {
@@ -296,6 +329,31 @@ mod tests {
         e.release();
         assert!(e.hover(None));
         assert_eq!(e.view().hover, None);
+    }
+
+    #[test]
+    fn the_close_button_removes_a_widget_when_clicked() {
+        let mut e = editor();
+        let (x, y) = close_button(e.board.rect([4, 0], [2, 2]));
+        assert!(e.hover(Some((x, y))));
+        assert_eq!(e.view().hover, Some(Hover::Close(1)));
+        // Pressed, then let go somewhere else: it stays.
+        e.press(x, y);
+        assert_eq!(e.view().hover, Some(Hover::Close(1)));
+        let (fx, fy) = middle(&e, [9, 3]);
+        assert!(e.drag(fx, fy));
+        assert_eq!(e.view().hover, None);
+        assert!(!e.release());
+        assert_eq!(e.items.len(), 2);
+        // Pressed and let go on it: it goes.
+        e.press(x, y);
+        assert!(!e.drag(x + 2.0, y + 2.0));
+        assert!(e.release());
+        assert_eq!(e.items, vec![Placed::new(Widget::Clock, [0, 0], [2, 2])]);
+        // The rest of the widget still moves it.
+        let (mx, my) = middle(&e, [0, 1]);
+        e.press(mx, my);
+        assert_eq!(e.view().selected, Some(0));
     }
 
     #[test]

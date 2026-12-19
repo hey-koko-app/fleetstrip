@@ -55,6 +55,8 @@ pub enum Hover {
     Widget(usize),
     /// The handle on a widget's corner.
     Handle(usize),
+    /// The button in a widget's top-right corner that removes it.
+    Close(usize),
     Cell([u8; 2]),
 }
 
@@ -98,7 +100,7 @@ pub fn overlay(c: &mut Canvas, view: &EditView) {
         if !board.holds(p.at, p.size) {
             continue;
         }
-        let hovered = matches!(view.hover, Some(Hover::Widget(h) | Hover::Handle(h)) if h == i);
+        let hovered = matches!(view.hover, Some(Hover::Widget(h) | Hover::Handle(h) | Hover::Close(h)) if h == i);
         if view.selected == Some(i) {
             c.outline(r, 22.0, accent, 3.0);
         } else if hovered {
@@ -109,6 +111,18 @@ pub fn overlay(c: &mut Canvas, view: &EditView) {
         let (hx, hy) = (r.max_x() - 13.0, r.max_y() - 13.0);
         c.dot(hx, hy, if big { 13.0 } else { 10.0 }, th.card_bottom, false);
         c.dot(hx, hy, if big { 10.0 } else { 7.0 }, accent, false);
+        // Under the mouse, a button to remove it, as large as the handle;
+        // larger and red under the mouse itself.
+        if hovered {
+            let (cx, cy) = crate::editor::close_button(r);
+            let on = view.hover == Some(Hover::Close(i));
+            let (fill, mark) = if on { (th.critical, crate::theme::Rgba::hex(0xFFFFFF)) } else { (th.ink3, th.card_bottom) };
+            c.dot(cx, cy, if on { 13.0 } else { 10.0 }, th.card_bottom, false);
+            c.dot(cx, cy, if on { 10.0 } else { 7.0 }, fill, false);
+            let k = if on { 3.5 } else { 2.5 };
+            c.line(cx - k, cy - k, cx + k, cy + k, 1.5, mark);
+            c.line(cx - k, cy + k, cx + k, cy - k, 1.5, mark);
+        }
     }
     if let Some((i, at, size, ok)) = view.ghost {
         if let Some(p) = view.items.get(i) {
