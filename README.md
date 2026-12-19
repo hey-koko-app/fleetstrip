@@ -29,6 +29,13 @@ NVIDIA DGX Sparks.
 
 ## Widgets
 
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/widgets-light.png">
+  <img src="docs/images/widgets-dark.png" alt="Widgets on the panel: Claude Code sessions, Claude usage and tokens, LLM serving, weather, stocks and a picture" width="100%">
+</picture>
+
+<sub>Some of the widgets, in a layout of your own. Sample data.</sub>
+
 | Widget | What it shows |
 |---|---|
 | **This Mac** | The clock, CPU, GPU, memory, temperature and power, network and disk, each on a card of its own or all in one |

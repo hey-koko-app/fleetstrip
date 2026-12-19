@@ -23,6 +23,13 @@
 
 ## 小组件
 
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/widgets-light.png">
+  <img src="docs/images/widgets-dark.png" alt="长条屏上的小组件：Claude Code 会话、Claude 用量和 Token 数、LLM 推理、天气、股票和一张图片" width="100%">
+</picture>
+
+<sub>自己排列的一组小组件（英文界面）。图中为示例数据。</sub>
+
 | 小组件 | 显示什么 |
 |---|---|
 | **本机** | 时钟、CPU、GPU、内存、温度和功耗、网络、磁盘，可以各占一张卡，也可以合在一张里 |
