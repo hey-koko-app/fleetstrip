@@ -124,6 +124,17 @@ pub fn overlay(c: &mut Canvas, view: &EditView) {
 
 // MARK: Desktops
 
+/// Over a picture with no widgets: how to add some.
+pub fn empty(c: &mut Canvas, t: &Strings) {
+    let th = c.theme();
+    let (w, h) = (c.width(), c.height());
+    let lines = wrap(c, t.desktop_empty, 24.0, Weight::Medium, w - 2.0 * layout::MARGIN - 64.0);
+    let top = h / 2.0 - (lines.len() as f32 - 1.0) * 16.0 + 8.0;
+    for (i, line) in lines.iter().enumerate() {
+        c.text(line, w / 2.0, top + i as f32 * 32.0, s(24.0).color(th.ink3).center());
+    }
+}
+
 /// The name of the desktop just switched to, over a dot for each desktop with
 /// its own lit, in a pill at the bottom of the picture. `opacity` from 1 to 0
 /// as it fades out.
@@ -275,6 +286,7 @@ mod tests {
             let Ok(mut c) = Canvas::new(w, h) else { return };
             toast(&mut c, "A desktop whose name is far too long for the square window", 2, 5, 0.5);
             toast(&mut c, "", 0, 1, 1.0);
+            empty(&mut c, crate::i18n::Lang::ZhHans.strings());
         }
     }
 }

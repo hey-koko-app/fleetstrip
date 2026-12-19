@@ -243,6 +243,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
             return;
         }
         screens::draw(c, strings, &data, board, &items);
+        if items.is_empty() && view.is_none() {
+            screens::empty(c, strings);
+        }
         if let Some(v) = &view {
             screens::overlay(c, v);
         }

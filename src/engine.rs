@@ -804,7 +804,11 @@ impl Worker {
                 screens::overlay(canvas, v);
             }
             None => {
-                screens::draw(canvas, strings, &data, board, &self.items(board));
+                let items = self.items(board);
+                screens::draw(canvas, strings, &data, board, &items);
+                if items.is_empty() {
+                    screens::empty(canvas, strings);
+                }
                 self.paint_switch(canvas);
             }
         }

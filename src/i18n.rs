@@ -293,6 +293,8 @@ pub struct Strings {
     pub desktop_numbered: fn(usize) -> String,
     /// The name of a copy of a desktop.
     pub desktop_copy: fn(&str) -> String,
+    /// On a picture of a desktop with no widgets.
+    pub desktop_empty: &'static str,
 
     // Menu: Claude Code
     pub claude_notify: &'static str,
@@ -632,6 +634,7 @@ pub static EN: Strings = Strings {
     delete: "Delete",
     desktop_numbered: |n| format!("Desktop {n}"),
     desktop_copy: |n| format!("{n} Copy"),
+    desktop_empty: "No widgets here yet: choose Edit Layout… in the menu to add some",
 
     claude_notify: "Notify When Claude Replies",
     claude_sound: "Play a Sound When Claude Replies",
@@ -980,6 +983,7 @@ pub static ZH_HANS: Strings = Strings {
     delete: "删除",
     desktop_numbered: |n| format!("桌面 {n}"),
     desktop_copy: |n| format!("{n} 副本"),
+    desktop_empty: "这里还没有小组件：在菜单里选“编辑布局…”来添加",
 
     claude_notify: "回复时发送系统通知",
     claude_sound: "回复时播放提示音",
