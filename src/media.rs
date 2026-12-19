@@ -7,7 +7,7 @@
 //! over. Each widget on show has a thread of its own; nothing is read for one
 //! not on show.
 
-use crate::layout::Widget;
+use crate::layout::{Fit, Widget};
 use crate::render::Rect;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -31,7 +31,7 @@ const VIDEOS: &[&str] = &["mp4", "m4v", "mov", "mkv", "webm", "avi", "mpg", "mpe
 pub struct Want {
     pub path: String,
     pub seconds: u32,
-    pub fit: bool,
+    pub fit: Fit,
     pub shuffle: bool,
     pub size: (u32, u32),
 }
@@ -313,7 +313,7 @@ pub fn still(want: &Want) -> Showing {
         if !is_video(item) {
             return picture(item, 2 * want.size.0.max(want.size.1));
         }
-        let (_, (data, w, h)) = crate::platform::Video::open(item, want.size, want.fit)?.next(0.0)?;
+        let (_, (data, w, h)) = crate::platform::Video::open(item, want.size, want.fit.inside())?.next(0.0)?;
         Pixmap::from_vec(data, IntSize::from_wh(w, h)?)
     });
     match first {
@@ -343,14 +343,14 @@ fn moving(shared: &Mutex<Showing>, on: bool) {
 /// most; over and over if it is all there is. None if macOS cannot read it;
 /// else whether any frame was shown.
 fn play(file: &Path, want: &Want, again: bool, shared: &Mutex<Showing>, stop: &AtomicBool) -> Option<bool> {
-    let mut video = crate::platform::Video::open(file, want.size, want.fit)?;
+    let mut video = crate::platform::Video::open(file, want.size, want.fit.inside())?;
     let step = 1.0 / FPS as f64;
     let mut frames = 0u64;
     let (mut start, mut from) = (Instant::now(), 0.0);
     while !stop.load(Ordering::Relaxed) {
         let Some((at, (data, w, h))) = video.next(from) else {
             // The end: again from the start, if it is all there is.
-            match (again && frames > 0).then(|| crate::platform::Video::open(file, want.size, want.fit)).flatten() {
+            match (again && frames > 0).then(|| crate::platform::Video::open(file, want.size, want.fit.inside())).flatten() {
                 Some(v) => {
                     video = v;
                     (start, from) = (Instant::now(), 0.0);

@@ -135,13 +135,67 @@ pub enum Widget {
         /// How long each picture is shown, in seconds. A video plays to its end.
         #[serde(default = "media_seconds", skip_serializing_if = "is_media_seconds")]
         seconds: u32,
-        /// Whole, with space beside or above it, rather than filling the card and cut to it.
-        #[serde(default, skip_serializing_if = "is_false")]
-        fit: bool,
+        /// How each picture fills the card.
+        #[serde(default, skip_serializing_if = "Fit::is_fill")]
+        fit: Fit,
         /// In a random order rather than by name.
         #[serde(default, skip_serializing_if = "is_false")]
         shuffle: bool,
     },
+}
+
+/// How a picture or a video fills its card.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Fit {
+    /// Fills the card, cut to its shape where it is wider or taller.
+    #[default]
+    Fill,
+    /// Whole, with space beside it or above and below.
+    Whole,
+    /// Fills the card, stretched or squeezed to its shape.
+    Stretch,
+    /// Whole, on a blurred copy of itself that fills the card.
+    Blur,
+}
+
+impl Fit {
+    pub const ALL: [Fit; 4] = [Fit::Fill, Fit::Whole, Fit::Stretch, Fit::Blur];
+
+    fn is_fill(&self) -> bool {
+        *self == Fit::Fill
+    }
+
+    /// Whether the picture is scaled to lie inside the card, rather than to cover it.
+    pub fn inside(self) -> bool {
+        matches!(self, Fit::Whole | Fit::Blur)
+    }
+}
+
+/// Read as one of the names, or as earlier versions wrote it: `true` for
+/// whole, `false` for filling. A name not known fills.
+impl<'de> Deserialize<'de> for Fit {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Visitor;
+        impl serde::de::Visitor<'_> for Visitor {
+            type Value = Fit;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("\"fill\", \"whole\", \"stretch\" or \"blur\"")
+            }
+            fn visit_bool<E>(self, whole: bool) -> Result<Fit, E> {
+                Ok(if whole { Fit::Whole } else { Fit::Fill })
+            }
+            fn visit_str<E>(self, s: &str) -> Result<Fit, E> {
+                Ok(match s.trim().to_ascii_lowercase().as_str() {
+                    "whole" => Fit::Whole,
+                    "stretch" => Fit::Stretch,
+                    "blur" => Fit::Blur,
+                    _ => Fit::Fill,
+                })
+            }
+        }
+        d.deserialize_any(Visitor)
+    }
 }
 
 /// How long a picture is shown unless the layout says otherwise.
@@ -266,12 +320,17 @@ impl Kind {
             Kind::Claude => Widget::Claude,
             Kind::ClaudeUsage => Widget::ClaudeUsage,
             Kind::ClaudeTokens => Widget::ClaudeTokens,
-            Kind::Media => Widget::Media { path: String::new(), seconds: MEDIA_SECONDS, fit: false, shuffle: false },
+            Kind::Media => Widget::media(String::new()),
         }
     }
 }
 
 impl Widget {
+    /// A media widget showing `path`, its options as they first are.
+    pub fn media(path: String) -> Widget {
+        Widget::Media { path, seconds: MEDIA_SECONDS, fit: Fit::Fill, shuffle: false }
+    }
+
     pub fn kind(&self) -> Kind {
         match self {
             Widget::Clock => Kind::Clock,
@@ -552,9 +611,35 @@ mod tests {
         let layouts: Layouts = toml::from_str(text).unwrap();
         // A widget not understood is left out, not the whole layout.
         assert_eq!(layouts.get(Board::Strip, Preset::Fleet), Some(vec![Placed::new(Widget::ThisMac, [0, 0], [5, 4])]));
-        let media = Widget::Media { path: "~/Pictures/Panel".into(), seconds: MEDIA_SECONDS, fit: false, shuffle: false };
+        let media = Widget::media("~/Pictures/Panel".into());
         assert_eq!(layouts.get(Board::Square, Preset::Alone), Some(vec![Placed::new(media, [0, 0], [4, 4])]));
         assert_eq!(layouts.get(Board::Strip, Preset::Alone), None);
         assert!(!layouts.is_empty() && Layouts::default().is_empty());
+    }
+
+    #[test]
+    fn how_pictures_fit_reads_as_written_and_as_before() {
+        let read = |options: &str| -> Widget {
+            let p: Placed = toml::from_str(&format!("widget = \"media\"\n{options}\nat = [0, 0]\nsize = [4, 4]\n")).unwrap();
+            p.widget
+        };
+        let fit = |w: Widget| match w {
+            Widget::Media { fit, .. } => fit,
+            _ => unreachable!(),
+        };
+        assert_eq!(fit(read("")), Fit::Fill);
+        // Earlier versions wrote whether a picture shows whole.
+        assert_eq!(fit(read("fit = true")), Fit::Whole);
+        assert_eq!(fit(read("fit = false")), Fit::Fill);
+        assert_eq!(fit(read("fit = \"blur\"")), Fit::Blur);
+        assert_eq!(fit(read("fit = \"Stretch\"")), Fit::Stretch);
+        assert_eq!(fit(read("fit = \"teapot\"")), Fit::Fill);
+        // Written back as read, defaults left out.
+        let w = Widget::Media { path: "~/Movies".into(), seconds: MEDIA_SECONDS, fit: Fit::Blur, shuffle: false };
+        let text = toml::to_string(&Placed::new(w.clone(), [0, 0], [4, 4])).unwrap();
+        assert!(text.contains("fit = \"blur\""), "{text}");
+        assert_eq!(toml::from_str::<Placed>(&text).unwrap().widget, w);
+        let text = toml::to_string(&Placed::new(Widget::media("~/Movies".into()), [0, 0], [4, 4])).unwrap();
+        assert!(!text.contains("fit"), "{text}");
     }
 }

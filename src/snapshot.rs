@@ -449,7 +449,7 @@ fn showcase(board: Board) -> Vec<Placed> {
     let p = Placed::new;
     let weather = Weather { city: String::new() };
     let stocks = Stocks { symbols: Vec::new() };
-    let media = Media { path: String::new(), seconds: crate::layout::MEDIA_SECONDS, fit: false, shuffle: false };
+    let media = Widget::media(String::new());
     match board {
         Board::Strip => vec![
             p(Claude, [0, 0], [4, 4]),

@@ -6,7 +6,7 @@
 
 use crate::claude::Source;
 use crate::feeds::weather::Sky;
-use crate::layout::{Board, Kind, Preset};
+use crate::layout::{Board, Fit, Kind, Preset};
 use crate::metrics::CoreKind;
 use crate::timefmt::LocalTime;
 
@@ -251,7 +251,9 @@ pub struct Strings {
     /// The submenu for how long each picture shows, and its choices.
     pub media_each: &'static str,
     pub media_seconds: fn(u32) -> String,
+    /// The submenu for how pictures fill their card, and its choices.
     pub media_fit: &'static str,
+    pub media_fit_name: fn(Fit) -> &'static str,
     pub media_shuffle: &'static str,
     pub editing_board: &'static str,
     pub board_name: fn(Board) -> &'static str,
@@ -591,7 +593,13 @@ pub static EN: Strings = Strings {
         s if s % 60 == 0 => plural((s / 60) as u64, "minute", "minutes"),
         s => plural(s as u64, "second", "seconds"),
     },
-    media_fit: "Show Whole, Uncropped",
+    media_fit: "Fit",
+    media_fit_name: |f| match f {
+        Fit::Fill => "Fill, Cropped",
+        Fit::Whole => "Whole, Uncropped",
+        Fit::Stretch => "Stretch to Fill",
+        Fit::Blur => "Whole, on a Blur",
+    },
     media_shuffle: "Shuffle",
     editing_board: "Picture",
     board_name: |b| match b {
@@ -704,7 +712,8 @@ pub static EN: Strings = Strings {
 # symbols   stocks: as Yahoo Finance writes them, for example [\"AAPL\", \"^GSPC\", \"600519.SS\"]
 # path      media: a folder of pictures and videos, which take turns, or one file
 # seconds   media: how long each picture shows, 10 if left out; a video plays to its end
-# fit       media: true to show each whole, false (or left out) to fill the card
+# fit       media: \"fill\" (or left out) to fill the card, cropped; \"whole\" to show each whole;
+#           \"stretch\" to stretch it to the card; \"blur\" whole, on a blurred copy filling the card
 # shuffle   media: true for a random order, false (or left out) for the order of the names
 
 ",
@@ -940,7 +949,13 @@ pub static ZH_HANS: Strings = Strings {
     media_choose_button: "选择",
     media_each: "每张图片显示",
     media_seconds: |s| if s % 60 == 0 { format!("{} 分钟", s / 60) } else { format!("{s} 秒") },
-    media_fit: "完整显示，不裁切",
+    media_fit: "填充方式",
+    media_fit_name: |f| match f {
+        Fit::Fill => "铺满，裁切边缘",
+        Fit::Whole => "完整显示，不裁切",
+        Fit::Stretch => "拉伸铺满",
+        Fit::Blur => "完整显示，模糊背景",
+    },
     media_shuffle: "随机顺序",
     editing_board: "编辑的画面",
     board_name: |b| match b {
@@ -1053,7 +1068,8 @@ pub static ZH_HANS: Strings = Strings {
 # symbols   stocks：按 Yahoo 财经的写法，例如 [\"AAPL\", \"^GSPC\", \"600519.SS\"]
 # path      media：放图片和视频的文件夹（轮流显示），或者一个文件
 # seconds   media：每张图片显示几秒，不写则为 10；视频播完为止
-# fit       media：true 为完整显示，false（或不写）为铺满卡片
+# fit       media：\"fill\"（或不写）为铺满卡片、裁切边缘；\"whole\" 为完整显示；
+#           \"stretch\" 为拉伸铺满；\"blur\" 为完整显示，模糊的画面铺满背景
 # shuffle   media：true 为随机顺序，false（或不写）为按文件名顺序
 
 ",

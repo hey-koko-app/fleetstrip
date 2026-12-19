@@ -180,7 +180,7 @@ pub fn set_fallback(desktops: &mut [Desktop], index: usize, to: Option<usize>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::{MEDIA_SECONDS, Widget};
+    use crate::layout::{Fit, Widget};
 
     fn two() -> Vec<Desktop> {
         builtin("Fleet", "This Mac", &Layouts::default())
@@ -217,9 +217,9 @@ mod tests {
         let mut d = two();
         d[0].set(Board::Strip, Some(vec![Placed::new(Widget::Stocks { symbols: vec!["AAPL".into()] }, [8, 0], [4, 2])]));
         let mut photos = Desktop::empty("Photos");
-        let media = Widget::Media { path: "~/Pictures/Panel".into(), seconds: MEDIA_SECONDS, fit: false, shuffle: false };
+        let media = Widget::media("~/Pictures/Panel".into());
         photos.set(Board::Strip, Some(vec![Placed::new(media, [0, 0], [20, 4])]));
-        let fit = Widget::Media { path: String::new(), seconds: 30, fit: true, shuffle: true };
+        let fit = Widget::Media { path: String::new(), seconds: 30, fit: Fit::Whole, shuffle: true };
         photos.set(Board::Square, Some(vec![Placed::new(fit, [0, 0], [4, 4])]));
         d.push(photos);
         let file = File { desktops: d };
@@ -228,7 +228,7 @@ mod tests {
         assert!(text.contains("[[desktops.strip]]\nwidget = \"stocks\""), "{text}");
         // Options at their defaults are left out.
         assert!(text.contains("path = \"~/Pictures/Panel\"\nat = [0, 0]"), "{text}");
-        assert!(text.contains("seconds = 30") && text.contains("fit = true") && text.contains("shuffle = true"), "{text}");
+        assert!(text.contains("seconds = 30") && text.contains("fit = \"whole\"") && text.contains("shuffle = true"), "{text}");
         // Pictures not changed are not written.
         assert!(!text.contains("standing"), "{text}");
         assert_eq!(toml::from_str::<File>(&text).unwrap(), file);

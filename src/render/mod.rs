@@ -2,6 +2,7 @@
 
 pub mod text;
 
+use crate::layout::Fit;
 use crate::theme::{DARK, Rgba, Theme};
 use crate::metrics::History;
 pub use text::Weight;
@@ -160,6 +161,54 @@ pub fn arc(cx: f32, cy: f32, r: f32, start: f32, end: f32) -> Option<Path> {
         );
     }
     pb.finish()
+}
+
+/// A soft copy of `image`, its colours washed together and a part `veil` of
+/// the way to that colour: the average of each of 12 blocks along its longer
+/// side, then of each with its neighbours, drawn four times larger. Drawn
+/// large again, it is a blurred wash of the picture.
+fn blurred(image: &Pixmap, veil: Rgba) -> Option<Pixmap> {
+    const BLOCKS: usize = 12;
+    const LARGER: f32 = 4.0;
+    let (iw, ih) = (image.width() as usize, image.height() as usize);
+    let f = iw.max(ih).div_ceil(BLOCKS).max(1);
+    let (w, h) = (iw.div_ceil(f), ih.div_ceil(f));
+    // Red, green, blue, alpha (premultiplied, so averaged as they are) and how
+    // many, from every pixel or for a large picture every few: plenty for an average.
+    let step = (f / 8).max(1);
+    let mut blocks = vec![[0u32; 5]; w * h];
+    for (y, row) in image.data().chunks_exact(iw * 4).enumerate().step_by(step) {
+        let line = &mut blocks[(y / f) * w..(y / f + 1) * w];
+        for (x, p) in row.chunks_exact(4).enumerate().step_by(step) {
+            let b = &mut line[x / f];
+            for c in 0..4 {
+                b[c] += p[c] as u32;
+            }
+            b[4] += 1;
+        }
+    }
+    let mut small = Pixmap::new(w as u32, h as u32)?;
+    let over = [veil.r, veil.g, veil.b, 1.0].map(|v| v * veil.a * 255.0);
+    for (i, px) in small.data_mut().chunks_exact_mut(4).enumerate() {
+        let (x, y) = (i % w, i / w);
+        let mut sum = [0u32; 5];
+        for ny in y.saturating_sub(1)..(y + 2).min(h) {
+            for nx in x.saturating_sub(1)..(x + 2).min(w) {
+                for (s, v) in sum.iter_mut().zip(blocks[ny * w + nx]) {
+                    *s += v;
+                }
+            }
+        }
+        for c in 0..4 {
+            let mean = sum[c] as f32 / sum[4].max(1) as f32;
+            px[c] = (mean * (1.0 - veil.a) + over[c]).round().clamp(0.0, 255.0) as u8;
+        }
+    }
+    // Smoothed larger here, where it is small, so that it can be drawn large without bicubic's cost.
+    let mut out = Pixmap::new((w as f32 * LARGER) as u32, (h as f32 * LARGER) as u32)?;
+    let paint = PixmapPaint { quality: FilterQuality::Bicubic, ..Default::default() };
+    out.draw_pixmap(0, 0, small.as_ref(), &paint, Transform::from_scale(LARGER, LARGER), None);
+    Some(out)
 }
 
 pub struct Canvas {
@@ -553,20 +602,38 @@ impl Canvas {
     /// A rounded rectangle's outline, drawn inside it.
     /// A picture in `r` with rounded corners: filling it and cut to it, or
     /// (`fit`) whole and centred in it. `opacity` from 0 to 1, to fade it in.
-    pub fn picture(&mut self, r: Rect, radius: f32, image: &Pixmap, fit: bool, opacity: f32) {
+    /// Draws `image` in `r` as `fit` says, its corners rounded by `radius`, at `opacity`.
+    pub fn picture(&mut self, r: Rect, radius: f32, image: &Pixmap, fit: Fit, opacity: f32) {
         let (iw, ih) = (image.width() as f32, image.height() as f32);
         if iw < 1.0 || ih < 1.0 || r.w <= 0.0 || r.h <= 0.0 {
             return;
         }
-        let s = if fit { (r.w / iw).min(r.h / ih) } else { (r.w / iw).max(r.h / ih) };
-        let (w, h) = (iw * s, ih * s);
+        if fit == Fit::Blur {
+            // Dimmed toward the card, so that the picture itself stands out.
+            if let Some(wash) = blurred(image, self.theme.card_bottom.alpha(0.3)) {
+                let s = (r.w / wash.width() as f32).max(r.h / wash.height() as f32);
+                let (x, y) = (r.x + (r.w - wash.width() as f32 * s) / 2.0, r.y + (r.h - wash.height() as f32 * s) / 2.0);
+                self.pattern(r, radius, &wash, Transform::from_row(s, 0.0, 0.0, s, x, y), FilterQuality::Bilinear, opacity);
+            }
+        }
+        let (sx, sy) = match fit {
+            Fit::Fill => ((r.w / iw).max(r.h / ih), (r.w / iw).max(r.h / ih)),
+            Fit::Whole | Fit::Blur => ((r.w / iw).min(r.h / ih), (r.w / iw).min(r.h / ih)),
+            Fit::Stretch => (r.w / iw, r.h / ih),
+        };
+        let (w, h) = (iw * sx, ih * sy);
         let (x, y) = (r.x + (r.w - w) / 2.0, r.y + (r.h - h) / 2.0);
-        let shape = if fit { Rect::new(x, y, w, h) } else { r };
-        let Some(path) = rounded(shape, radius.min(shape.w / 2.0).min(shape.h / 2.0)) else { return };
+        let shape = if fit.inside() { Rect::new(x, y, w, h) } else { r };
         // One pixel of the picture to one of the canvas, as a video's frames are made: no filtering.
-        let exact = (s * self.scale - 1.0).abs() < 1e-3;
+        let exact = (sx * self.scale - 1.0).abs() < 1e-3 && (sy * self.scale - 1.0).abs() < 1e-3;
         let quality = if exact { FilterQuality::Nearest } else { FilterQuality::Bicubic };
-        let shader = Pattern::new(image.as_ref(), SpreadMode::Pad, quality, opacity.clamp(0.0, 1.0), Transform::from_row(s, 0.0, 0.0, s, x, y));
+        self.pattern(shape, radius, image, Transform::from_row(sx, 0.0, 0.0, sy, x, y), quality, opacity);
+    }
+
+    /// Fills `shape`, its corners rounded by `radius`, with `image` placed by `place`.
+    fn pattern(&mut self, shape: Rect, radius: f32, image: &Pixmap, place: Transform, quality: FilterQuality, opacity: f32) {
+        let Some(path) = rounded(shape, radius.min(shape.w / 2.0).min(shape.h / 2.0)) else { return };
+        let shader = Pattern::new(image.as_ref(), SpreadMode::Pad, quality, opacity.clamp(0.0, 1.0), place);
         let paint = Paint { shader, anti_alias: true, ..Default::default() };
         self.pixmap.fill_path(&path, &paint, FillRule::Winding, self.transform(), None);
     }
@@ -665,5 +732,36 @@ impl Canvas {
             let s = Stroke { width, line_join: LineJoin::Miter, ..Default::default() };
             self.pixmap.stroke_path(&path, &paint(c), &s, self.transform(), None);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pictures_fill_their_card_as_chosen() {
+        // A red picture twice as wide as high, in a square on a black canvas.
+        let mut red = Pixmap::new(80, 40).unwrap();
+        red.fill(tiny_skia::Color::from_rgba8(255, 0, 0, 255));
+        let r = Rect::new(10.0, 10.0, 100.0, 100.0);
+        let at = |fit: Fit, x: u32, y: u32| {
+            let mut c = Canvas::new(120, 120).unwrap();
+            c.pixmap.fill(tiny_skia::Color::BLACK);
+            c.picture(r, 0.0, &red, fit, 1.0);
+            let p = c.pixmap.pixel(x, y).unwrap();
+            (p.red(), p.green(), p.blue())
+        };
+        let (middle, top) = ((60, 60), (60, 15));
+        for fit in Fit::ALL {
+            assert_eq!(at(fit, middle.0, middle.1), (255, 0, 0), "{fit:?}");
+        }
+        // Filling or stretched, the picture reaches the top; whole, it does not.
+        assert_eq!(at(Fit::Fill, top.0, top.1), (255, 0, 0));
+        assert_eq!(at(Fit::Stretch, top.0, top.1), (255, 0, 0));
+        assert_eq!(at(Fit::Whole, top.0, top.1), (0, 0, 0));
+        // On a blur, its colour washes over the rest of the card, dimmed toward the card's.
+        let (r, g, b) = at(Fit::Blur, top.0, top.1);
+        assert!(r > 120 && r < 255 && g < 60 && b < 60, "{:?}", (r, g, b));
     }
 }

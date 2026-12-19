@@ -8,7 +8,7 @@ use crate::engine::{Engine, Frame, Move, PanelState, Replies, Status};
 use crate::feeds::stocks;
 use crate::floating::Pointer;
 use crate::i18n::{Lang, Strings};
-use crate::layout::{Board, Kind, Preset, Widget};
+use crate::layout::{Board, Fit, Kind, Preset, Widget};
 use crate::{floating, icon, platform};
 use platform::LoginItem;
 use tao::event::{Event, StartCause};
@@ -328,7 +328,7 @@ enum Action {
     Symbols(usize),
     MediaChoose(usize),
     MediaSeconds(usize, u32),
-    MediaFit(usize, bool),
+    MediaFit(usize, Fit),
     MediaShuffle(usize, bool),
     Board(Board),
     /// Edits the desktop at this place.
@@ -367,18 +367,25 @@ fn set_media_path(ed: &mut Editing, i: usize, chosen: std::path::PathBuf) -> boo
         Some(rest) => format!("~/{}", rest.display()),
         None => chosen.display().to_string(),
     };
-    match ed.editor.items.get(i).map(|p| p.widget.clone()) {
-        Some(Widget::Media { seconds, fit, shuffle, .. }) => ed.editor.set_widget(i, Widget::Media { path, seconds, fit, shuffle }),
-        _ => false,
-    }
+    change_media(ed, i, |w| *w.path = path)
 }
 
-/// Changes the options of the media widget at `i`: seconds, fit, shuffle.
-fn change_media(ed: &mut Editing, i: usize, f: impl FnOnce(&mut u32, &mut bool, &mut bool)) -> bool {
+/// A media widget's options, to change one.
+struct MediaOptions<'a> {
+    path: &'a mut String,
+    seconds: &'a mut u32,
+    fit: &'a mut Fit,
+    shuffle: &'a mut bool,
+}
+
+/// Changes the options of the media widget at `i`. Returns whether it changed.
+fn change_media(ed: &mut Editing, i: usize, f: impl FnOnce(MediaOptions)) -> bool {
     match ed.editor.items.get(i).map(|p| p.widget.clone()) {
-        Some(Widget::Media { path, mut seconds, mut fit, mut shuffle }) => {
-            f(&mut seconds, &mut fit, &mut shuffle);
-            ed.editor.set_widget(i, Widget::Media { path, seconds, fit, shuffle })
+        Some(mut w @ Widget::Media { .. }) => {
+            if let Widget::Media { path, seconds, fit, shuffle } = &mut w {
+                f(MediaOptions { path, seconds, fit, shuffle });
+            }
+            ed.editor.set_widget(i, w)
         }
         _ => false,
     }
@@ -442,7 +449,11 @@ fn edit_menu(t: &Strings, e: &Editor, target: Target, units: &[String], desktops
                         let _ = each.append(&check(&(t.media_seconds)(s), true, s == *seconds, Action::MediaSeconds(i, s)));
                     }
                     let _ = menu.append(&each);
-                    let _ = menu.append(&check(t.media_fit, true, *fit, Action::MediaFit(i, !*fit)));
+                    let fits = Submenu::new(t.media_fit, true);
+                    for f in Fit::ALL {
+                        let _ = fits.append(&check((t.media_fit_name)(f), true, f == *fit, Action::MediaFit(i, f)));
+                    }
+                    let _ = menu.append(&fits);
                     let _ = menu.append(&check(t.media_shuffle, true, *shuffle, Action::MediaShuffle(i, !*shuffle)));
                 }
                 _ => {}
@@ -665,9 +676,9 @@ pub fn run() -> ! {
                             added
                         }
                         Action::MediaChoose(i) => choose_media(t, ed, i),
-                        Action::MediaSeconds(i, s) => change_media(ed, i, |seconds, _, _| *seconds = s),
-                        Action::MediaFit(i, on) => change_media(ed, i, |_, fit, _| *fit = on),
-                        Action::MediaShuffle(i, on) => change_media(ed, i, |_, _, shuffle| *shuffle = on),
+                        Action::MediaSeconds(i, s) => change_media(ed, i, |w| *w.seconds = s),
+                        Action::MediaFit(i, f) => change_media(ed, i, |w| *w.fit = f),
+                        Action::MediaShuffle(i, on) => change_media(ed, i, |w| *w.shuffle = on),
                         Action::Size(i, size) => ed.editor.resize(i, size),
                         Action::Remove(i) => ed.editor.remove(i),
                         Action::Machine(i, name) => ed.editor.set_widget(i, Widget::Machine { name }),
