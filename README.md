@@ -19,6 +19,8 @@ NVIDIA DGX Sparks.
   over SSH. With no fleet, the Mac fills the strip.
 - **Widgets you arrange**: drag widgets around a grid to move, resize, add
   and remove them.
+- **Desktops**: as many sets of widgets as you like, switched from the menu bar
+  or with a swipe on the floating window.
 - **On your screen too**: a floating window shows the same picture, or a square
   of widgets, and works without a panel.
 - **Light**: about 3% of one CPU core and 40 MB of memory on a Mac mini. No
@@ -91,7 +93,7 @@ Copy `FleetStrip.app` to `/Applications` to keep it.
    ```
 
 3. To arrange the widgets, choose **Edit Layout…**, then drag them, or
-   right-click to add one.
+   right-click to add one. The same right-click menu adds desktops.
 
 The [guide](docs/guide.md) covers every setting and widget.
 
