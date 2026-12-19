@@ -8,6 +8,7 @@ how to install it, see the [README](../README.md).
 - [The menu](#the-menu)
 - [Settings](#settings)
 - [The fleet](#the-fleet)
+- [Desktops](#desktops)
 - [Widgets and layouts](#widgets-and-layouts)
 - [Each widget](#each-widget): [LLM Serving](#llm-serving),
   [Pictures & Videos](#pictures--videos), [Weather](#weather),
@@ -30,9 +31,12 @@ machines or sparkDash are connected, and offers:
 - **Floating Window**: off, the strip (the panel's picture) or a square, at
   75%, 50% or 25% of 1920 × 400 or 400 × 400 points. It stays above other
   windows without taking the focus and works without a panel. Drag it
-  anywhere; near an edge of the screen it snaps to it. Right-click it (or
-  Control-click) for this menu.
-- **Edit Layout…**: arrange the widgets; see [Widgets and layouts](#widgets-and-layouts).
+  anywhere; near an edge of the screen it snaps to it. Swipe sideways on it to
+  go to another desktop. Right-click it (or Control-click) for this menu.
+- **Desktop**: the desktops, to choose one, and the previous and next ones;
+  see [Desktops](#desktops).
+- **Edit Layout…**: arrange the widgets and the desktops; see
+  [Widgets and layouts](#widgets-and-layouts).
 - **Claude Code**: a macOS notification, or a sound, when a Claude Code session
   replies. Both are off until you choose them.
 - **Appearance**: match the system, light or dark.
@@ -72,7 +76,8 @@ The settings for single widgets are with each widget below.
 ## The fleet
 
 FleetStrip reads the other machines in one of two ways. When the fleet source
-is not running or no machine answers, this Mac fills the whole strip.
+is not running or no machine answers, the Fleet desktop gives way to This Mac
+(see [Desktops](#desktops)).
 
 ### Machines over SSH
 
@@ -120,13 +125,33 @@ When no machines are listed, FleetStrip reads sparkDash's REST API
 (`GET /api/sparks` and `GET /api/sparks/:id/metrics`), by default at
 `http://127.0.0.1:5555`. Plain http only.
 
+## Desktops
+
+A desktop is a set of widgets with a name: one layout for the panel lying
+down, one for it standing, and one for the floating window's square. The panel
+and the floating window always show the same desktop. FleetStrip comes with
+two, **Fleet** (this Mac next to the machines) and **This Mac** (this Mac
+alone); add as many as you like, such as one for your Claude Code sessions and
+one for a folder of photos.
+
+- **Switch** in the menu's **Desktop** submenu, or swipe sideways with two
+  fingers on the floating window (a mouse's wheel works too): fingers to the
+  left, or the wheel turned down, for the next one. The old picture fades out
+  and the new desktop's name shows at the bottom for a moment, with a dot for
+  each desktop.
+- **When no machine answers**, a desktop can give way to another: Fleet gives
+  way to This Mac, as FleetStrip always did, and comes back by itself when the
+  machines do. The Desktop submenu says when this happens. Choose it for any
+  desktop while editing, under **Desktop ▸ When No Machine Answers, Show**.
+- **Add, copy, rename, remove and reorder** desktops while editing a layout,
+  in the right-click menu's **Desktop** submenu. A new desktop starts empty.
+
 ## Widgets and layouts
 
 Every picture is a grid of nearly square cells: 20 × 4 on the panel lying
 down, 4 × 20 standing on its end, and 4 × 4 in the floating window's square.
 A widget covers a block of cells in one of the sizes it is made for, and
-widgets never overlap. Each picture has two layouts, one for when the fleet has
-machines in it and one for this Mac alone.
+widgets never overlap. Each desktop has its own layout of each picture.
 
 | Widget | Sizes (columns × rows) |
 |---|---|
@@ -152,44 +177,57 @@ machines in it and one for this Mac alone.
 ### Editing a layout
 
 Choose **Edit Layout…** in the menu. The floating window opens large with the
-panel's picture (or the square, if the window shows the square), and the panel
-follows each change:
+chosen desktop's picture for the panel (or the square, if the window shows the
+square), and the panel follows each change:
 
 - Drag a widget to move it; drag the dot at its bottom-right corner to resize it.
 - Right-click a free cell to add a widget there, or a widget for its size, its
   options (which machine, the city, the symbols, the pictures) or to remove it.
-- The same menu switches to the other pictures and layouts, puts a layout back
-  to its default, and ends editing.
+- The same menu switches to another desktop or picture, manages the desktops,
+  puts the picture back to the Fleet or This Mac layout or empties it, and ends
+  editing.
 
 ### What is read, and when
 
 What a widget needs (weather, quotes, Claude's usage and tokens, the Claude
-Code sessions, pictures and videos) is read only while it is on show: in the
-panel's layout while a panel is connected, in the floating window's while the
-window is open, or in the layout being edited. A widget only in a layout not on
-show reads nothing; when its layout comes on show, its figures take a few
-seconds to arrive. This Mac's own readings and the machines of the fleet are
-read all the time: they are cheap, and the fleet decides which layout is on
-show.
+Code sessions, pictures and videos) is read only while it is on show: on the
+desktop shown, in the panel's picture while a panel is connected and in the
+floating window's while the window is open, or in the layout being edited. A
+widget on no picture on show reads nothing. When you leave a desktop, its
+widgets keep reading for five minutes, so that coming back finds them ready;
+pictures and videos stop at once. On a desktop that was not shown for longer,
+figures take a few seconds to arrive. This Mac's own readings and the machines
+of the fleet are read all the time: they are cheap, and whether the machines
+answer decides what is shown.
 
 ### Layouts in the settings file
 
-Layouts are kept in the settings file, one table per widget, and can also be
-written by hand:
+Desktops and their layouts are kept in the settings file, a table per
+desktop followed by one per widget, and can also be written by hand:
 
 ```toml
-[[layout.strip.alone]]       # strip, standing or square; fleet or alone
+current_desktop = "Markets"  # the desktop chosen
+
+[[desktops]]
+name = "Markets"
+fallback = "This Mac"        # shown instead while no machine answers; left out, none
+                             # preset = "fleet" or "alone": the layout of pictures not written
+
+[[desktops.strip]]           # strip, standing or square
 widget = "weather"
 city = "Shanghai"            # left out: the city of this Mac's time zone
 at = [0, 0]                  # top-left cell: [column, row]
 size = [4, 4]                # [columns, rows]
 
-[[layout.strip.alone]]
+[[desktops.strip]]
 widget = "stocks"
 symbols = ["AAPL", "NVDA", "^GSPC", "600519.SS"]
 at = [4, 0]
 size = [4, 4]
 ```
+
+Layouts written by earlier versions (`[[layout.strip.fleet]]`) are moved into
+the Fleet and This Mac desktops the first time the new version runs.
 
 ## Each widget
 
@@ -217,7 +255,7 @@ pictures fill the card or show whole. Each picture fades into the next. A
 folder is read again each time round, so pictures added to it come up.
 
 ```toml
-[[layout.strip.alone]]
+[[desktops.strip]]
 widget = "media"
 path = "~/Pictures/Panel"    # a folder, or one file
 seconds = 30                 # each picture; left out, 10

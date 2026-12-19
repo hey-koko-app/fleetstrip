@@ -17,8 +17,8 @@ cargo run --release -- snapshot out.png demo-widgets --edit   # the other widget
 
 Modes: `local`, `live`, `demo`, `demo-local`, `demo-widgets`, `busy`, `many`,
 `few`, `calibration`, and `square` and `demo-square` for the floating window's
-square. `local` and `live` use the settings file's layouts (and read real
-weather and quotes if they show any); the `demo` modes use fixed sample data
+square. `local` and `live` use the desktop the settings file shows (and read
+real weather and quotes if it shows any); the `demo` modes use fixed sample data
 in the default layouts, or for `demo-widgets` a layout of the other widgets.
 
 Options:
@@ -27,6 +27,7 @@ Options:
 - `--scale 1.5` draws at that many pixels per unit, as the floating window does.
 - `--vertical` draws the panel's picture standing, as for a panel on its end.
 - `--edit` adds what the layout editor shows.
+- `--desktop NAME` draws that desktop of the settings file, for `local` and `live`.
 
 The pictures in the README come from the `demo` and `demo-widgets` modes,
 drawn inside the panel's case. The picture in the media widget is drawn by the
@@ -54,7 +55,8 @@ done
 | `src/panel/` | USB driver for the panel ([nusb](https://crates.io/crates/nusb), pure Rust); the wire format is in [protocol.md](protocol.md) |
 | `src/metrics/` | Readings of this machine (macOS: Mach, sysctl, IOKit, SMC) |
 | `src/fleet/` | Fleet sources (SSH, sparkDash) |
-| `src/layout.rs` | The grid, the kinds of widget and their sizes, the default layouts |
+| `src/layout.rs` | The grid, the kinds of widget and their sizes, the built-in layouts |
+| `src/desktop.rs` | Desktops: their layouts, which one is shown, adding, renaming and moving them |
 | `src/widgets/` | Each widget's card, at each of its sizes |
 | `src/screens.rs` | A layout's widgets on a picture, the editor's marks, the calibration picture |
 | `src/editor.rs` | What dragging and the editing menu do to a layout |
