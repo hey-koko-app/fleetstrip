@@ -7,7 +7,7 @@ use crate::feeds::{stocks, weather};
 use crate::fleet::{Fleet, sparkdash, ssh};
 use crate::floating;
 use crate::i18n::Lang;
-use crate::layout::{Board, DEFAULT_SYMBOLS, Placed, Scene, Widget};
+use crate::layout::{self, Board, DEFAULT_SYMBOLS, Placed, Scene, Widget};
 use crate::metrics::{History, Sampler};
 use crate::output;
 use crate::panel::PanelError;
@@ -74,6 +74,8 @@ enum Command {
     Edit(Option<(EditView, f64)>),
     /// A layout to keep, or None to go back to the default one.
     SaveLayout(Board, Scene, Option<Vec<Placed>>),
+    /// A click on the floating window, at this point of its picture.
+    Click((f64, f64)),
     Stop,
 }
 
@@ -134,6 +136,7 @@ impl Engine {
                                 w.change(|s| s.layout.set(board, scene, items));
                                 true
                             }
+                            Ok(Command::Click(point)) => w.click(point),
                             Ok(Command::Stop) | Err(RecvTimeoutError::Disconnected) => return,
                             Err(RecvTimeoutError::Timeout) => break,
                         };
@@ -192,6 +195,11 @@ impl Engine {
     /// of the picture's size; None to show the window as the settings say.
     pub fn edit(&self, view: Option<(EditView, f64)>) {
         let _ = self.tx.send(Command::Edit(view));
+    }
+
+    /// A click on the floating window, at this point of its picture (fractions from its top left).
+    pub fn click(&self, point: (f64, f64)) {
+        let _ = self.tx.send(Command::Click(point));
     }
 
     /// Keeps a layout in the settings; None goes back to the default.
@@ -573,6 +581,28 @@ impl Worker {
             (self.on_frame)(f);
         }
         shared
+    }
+
+    /// A click on the floating window: on a Claude Code session, its reply
+    /// counts as seen and the app it runs in comes to the front. Returns true
+    /// if the picture changes.
+    fn click(&mut self, (fx, fy): (f64, f64)) -> bool {
+        let ws = &self.store.current.window;
+        if self.edit.is_some() || ws.show == WindowKind::Off {
+            return false;
+        }
+        let board = if ws.show == WindowKind::Square { Board::Square } else { Board::Strip };
+        let (w, h) = board.size();
+        let (x, y) = (fx as f32 * w as f32, fy as f32 * h as f32);
+        let items = self.items(board);
+        let hit = layout::arrange(board, &items)
+            .into_iter()
+            .filter(|(p, r)| p.widget == Widget::Claude && r.contains(x, y))
+            .find_map(|(_, r)| crate::widgets::claude_session_at(self.claude.sessions(), r, x, y).cloned());
+        let Some(session) = hit else { return false };
+        self.claude.dismiss(&session.id);
+        claude::bring_forward(&session);
+        true
     }
 
     fn connect_if_needed(&mut self) {

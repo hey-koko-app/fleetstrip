@@ -18,6 +18,8 @@ pub enum Event {
     Moved((i32, i32)),
     /// Right-click or Control-click at this point of the picture: show a menu here.
     Menu((f64, f64)),
+    /// A click that did not move the window, at this point of the picture.
+    Click((f64, f64)),
     /// Now on a screen with this many pixels per point.
     Backing(f64),
     /// While a layout is edited: the mouse moved over the window, went down,

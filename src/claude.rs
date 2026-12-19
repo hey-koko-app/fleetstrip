@@ -112,6 +112,22 @@ fn sessions_dir() -> Option<PathBuf> {
     Some(base.join("sessions"))
 }
 
+/// Brings the app a session runs in to the front: for an editor, the window
+/// with the session's folder.
+pub fn bring_forward(s: &Session) {
+    let Some(app) = crate::platform::host_app(s.pid) else { return };
+    let mut open = std::process::Command::new("/usr/bin/open");
+    open.arg("-a").arg(&app);
+    if matches!(s.source, Source::VsCode | Source::JetBrains) && !s.cwd.is_empty() {
+        open.arg(&s.cwd);
+    }
+    std::thread::spawn(move || {
+        if let Err(e) = open.status() {
+            eprintln!("FleetStrip: cannot bring {} forward: {e}", app.display());
+        }
+    });
+}
+
 /// Follows the sessions from one reading of their files to the next.
 pub struct Tracker {
     dir: Option<PathBuf>,

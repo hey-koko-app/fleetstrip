@@ -167,6 +167,36 @@ pub fn open_for_editing(path: &Path) {
     let _ = std::process::Command::new("/usr/bin/open").arg("-t").arg(path).spawn();
 }
 
+/// The app a process runs in: the bundle of the first process, from it up
+/// through its parents, that lives inside one. A helper app inside another
+/// app's bundle counts as that app.
+pub fn host_app(pid: i32) -> Option<PathBuf> {
+    let mut pid = pid;
+    for _ in 0..16 {
+        if pid <= 1 {
+            return None;
+        }
+        let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        // SAFETY: the buffer is as large as the call is told.
+        let n = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr() as *mut c_void, buf.len() as u32) };
+        if n > 0 {
+            let path = String::from_utf8_lossy(&buf[..n as usize]).into_owned();
+            if let Some(i) = path.find(".app/") {
+                return Some(PathBuf::from(&path[..i + 4]));
+            }
+        }
+        // SAFETY: proc_bsdinfo is plain data, filled in by the call.
+        let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
+        let got = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, &mut info as *mut _ as *mut c_void, size) };
+        if got != size {
+            return None;
+        }
+        pid = info.pbi_ppid as i32;
+    }
+    None
+}
+
 /// Asks for a line of text in a small dialog. None if cancelled.
 pub fn ask_text(title: &str, message: &str, initial: &str, ok: &str, cancel: &str) -> Option<String> {
     use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSApplication, NSTextField};

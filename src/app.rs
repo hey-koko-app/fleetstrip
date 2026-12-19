@@ -414,6 +414,8 @@ pub fn run() -> ! {
                     (floating::Event::Moved(position), _) => eng.window_moved(position),
                     (floating::Event::Backing(scale), _) => eng.set_backing_scale(scale),
                     (floating::Event::Menu(_), None) => show_menu_at(&menu, &window),
+                    (floating::Event::Click(point), None) => eng.click(point),
+                    (floating::Event::Click(_), Some(_)) => {}
                     (floating::Event::Menu(point), Some(ed)) => {
                         let (x, y) = at(&ed.editor, point);
                         let target = ed.editor.target(x, y);

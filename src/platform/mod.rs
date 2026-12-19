@@ -59,7 +59,7 @@ pub mod macos;
 pub use macos::floating::FloatingWindow;
 #[cfg(target_os = "macos")]
 pub use macos::{
-    ask_text, fahrenheit, font_set, keep_awake, login_item, open_for_editing, preferred_languages, set_login_item,
+    ask_text, fahrenheit, font_set, host_app, keep_awake, login_item, open_for_editing, preferred_languages, set_login_item,
     system_dark,
 };
 
@@ -67,7 +67,7 @@ pub use macos::{
 mod other;
 #[cfg(not(target_os = "macos"))]
 pub use other::{
-    FloatingWindow, ask_text, fahrenheit, font_set, keep_awake, login_item, open_for_editing, preferred_languages,
+    FloatingWindow, ask_text, fahrenheit, font_set, host_app, keep_awake, login_item, open_for_editing, preferred_languages,
     set_login_item, system_dark,
 };
 

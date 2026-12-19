@@ -53,6 +53,11 @@ pub fn set_login_item(_on: bool) -> Result<LoginItem, String> {
     Err("not supported on this system yet".into())
 }
 
+/// Not yet: bringing a session's app forward is for macOS only.
+pub fn host_app(_pid: i32) -> Option<PathBuf> {
+    None
+}
+
 /// No dialogs yet: settings that need text are made in the settings file.
 pub fn ask_text(_title: &str, _message: &str, _initial: &str, _ok: &str, _cancel: &str) -> Option<String> {
     None

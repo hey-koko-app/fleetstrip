@@ -105,6 +105,8 @@ define_class!(
             let (Some(drag), Some(window)) = (self.ivars().drag.take(), self.window()) else { return };
             if drag.moved {
                 (self.ivars().on_event)(Event::Moved(saved_position(self.mtm(), frame(window.frame()))));
+            } else {
+                (self.ivars().on_event)(Event::Click(self.point(event)));
             }
         }
 
