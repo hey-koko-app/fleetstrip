@@ -154,16 +154,23 @@ fn heading(c: &mut Canvas, r: Rect, pad: f32, dot: Rgba, title: &str) {
     c.text_max(title, l + 22.0, r.y + 38.0, s(24.0).semibold().color(c.theme().ink2), r.w - 2.0 * pad - 22.0);
 }
 
-/// `text` as it fits in `max`: one line, or two split at the space that makes
-/// the longer of them shortest.
+/// `text` as it fits in `max`: one line, or two split where the longer of
+/// them is shortest: at a space, or in text without spaces such as Chinese,
+/// between any two characters.
 fn two_lines<'t>(c: &mut Canvas, text: &'t str, size: f32, max: f32) -> Vec<&'t str> {
     if c.text_width(text, size, Weight::Medium) <= max {
         return vec![text];
     }
-    let longer = |c: &mut Canvas, i: usize| c.text_width(&text[..i], size, Weight::Medium).max(c.text_width(&text[i + 1..], size, Weight::Medium));
-    let spaces: Vec<usize> = text.match_indices(' ').map(|(i, _)| i).collect();
-    match spaces.into_iter().map(|i| (longer(c, i), i)).min_by(|a, b| a.0.total_cmp(&b.0)) {
-        Some((_, i)) => vec![&text[..i], &text[i + 1..]],
+    // (where the first line ends, where the second starts)
+    let mut splits: Vec<(usize, usize)> = text.match_indices(' ').map(|(i, _)| (i, i + 1)).collect();
+    if splits.is_empty() {
+        splits = text.char_indices().skip(1).map(|(i, _)| (i, i)).collect();
+    }
+    let longer = |c: &mut Canvas, (end, start): (usize, usize)| {
+        c.text_width(&text[..end], size, Weight::Medium).max(c.text_width(&text[start..], size, Weight::Medium))
+    };
+    match splits.into_iter().map(|s| (longer(c, s), s)).min_by(|a, b| a.0.total_cmp(&b.0)) {
+        Some((_, (end, start))) => vec![&text[..end], &text[start..]],
         None => vec![text],
     }
 }
