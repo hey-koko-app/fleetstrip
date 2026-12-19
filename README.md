@@ -21,14 +21,18 @@ NVIDIA DGX Sparks.
   [sparkDash](#fleet-sources). More than five machines take turns.
 - **Falls back by itself**: when the fleet source is not running or no machine
   answers, the Mac fills the whole strip.
+- **Widgets you arrange**: every picture is a grid of widgets you can move,
+  resize, add and remove by dragging in the floating window, including
+  [weather and stocks](#widgets).
 - **On your screen too, if you like**: a floating window shows the same strip,
-  or this Mac alone in a square, at 75%, 50% or 25%. It stays above other
-  windows without taking the focus, snaps to the edges of the screen, and works
-  without a panel.
+  or a square of widgets, at 75%, 50% or 25%. It stays above other windows
+  without taking the focus, snaps to the edges of the screen, and works without
+  a panel.
 - **Light**: about 2% of one CPU core and about 22 MB of memory while it sends a
   new picture every second (measured on a Mac mini).
 - **No drivers, no admin rights**: it talks to the panel from user space and only
-  ever reads from the fleet source and the machines.
+  ever reads from the fleet source and the machines. It goes to the internet
+  only for weather and stocks widgets, and only once you add one.
 - **Your language, your appearance**: English and Simplified Chinese, light and
   dark, each following the system unless you pick one.
 
@@ -98,10 +102,11 @@ machines or sparkDash are connected, and offers:
   expects the panel turned a quarter clockwise from lying; turned the other
   way, also choose Rotate Picture 180°.
 - **Rotate Picture 180°**: for a panel mounted upside down.
-- **Floating Window**: off, the strip (the panel's picture) or a square (this
-  Mac only), at 75%, 50% or 25% of 1920 × 400 or 400 × 400 points. Drag it
-  anywhere; near an edge of the screen it snaps to it. Right-click it (or
-  Control-click) for this menu.
+- **Floating Window**: off, the strip (the panel's picture) or a square, at
+  75%, 50% or 25% of 1920 × 400 or 400 × 400 points. Drag it anywhere; near an
+  edge of the screen it snaps to it. Right-click it (or Control-click) for this
+  menu.
+- **Edit Layout…**: arrange the widgets; see [Widgets](#widgets).
 - **Appearance**: match the system, light or dark.
 - **Language**: match the system, English or 简体中文.
 - **Edit Settings…**: opens the settings file. Changes apply within a few seconds.
@@ -150,6 +155,75 @@ should succeed in Terminal first. Windows needs the OpenSSH server.
 `fleetstrip snapshot out.png live` reports each machine as online or gives
 ssh's error.
 
+## Widgets
+
+Every picture is a grid of nearly square cells: 20 × 4 on the panel lying
+down, 4 × 20 standing on its end, and 4 × 4 in the floating window's square.
+A widget covers a block of cells in one of the sizes it is made for, and
+widgets never overlap. Each picture has two layouts, one for when the fleet has
+machines in it and one for this Mac alone; until you change them they are the
+pictures shown above.
+
+| Widget | Sizes (columns × rows) |
+|---|---|
+| Clock | 2×1, 2×2, 4×2, 4×4 |
+| CPU | 2×2, 4×2, 3×4, 4×4, 5×4, 4×5 |
+| GPU | 2×2, 4×2, 4×3, 3×4, 4×4 |
+| Memory | 2×2, 4×2, 3×4, 4×4 |
+| Temperature & Power | 4×1, 2×2, 4×2 |
+| Network | 2×2, 4×2, 4×3 (with the disk) |
+| Disk | 4×1, 2×2 |
+| This Mac: the time and its load in one card | 4×4, 5×4, 4×5 |
+| Fleet Summary | 4×1, 4×2, and one row 6 to 20 wide |
+| Machine: one machine, by name | 2×2, 3×3, 4×3 |
+| Other Machines: the rest, taking turns when they do not fit | any, from 2×2 |
+| Weather | 2×2, 4×2, 4×4 |
+| Stocks | 2×1, 4×1, 2×2, 4×2, 4×3, 4×4 |
+
+To change a layout, choose **Edit Layout…** in the menu. The floating window
+opens large with the panel's picture (or the square, if the window shows the
+square), and the panel follows each change:
+
+- Drag a widget to move it; drag the dot at its bottom-right corner to resize it.
+- Right-click a free cell to add a widget there, or a widget for its size, its
+  options (which machine, the city, the symbols) or to remove it.
+- The same menu switches to the other pictures and layouts, puts a layout back
+  to its default, and ends editing.
+
+Layouts are kept in the settings file, one table per widget, and can also be
+written by hand:
+
+```toml
+[[layout.strip.alone]]       # strip, standing or square; fleet or alone
+widget = "weather"
+city = "Shanghai"            # left out: the city of this Mac's time zone
+at = [0, 0]                  # top-left cell: [column, row]
+size = [4, 4]                # [columns, rows]
+
+[[layout.strip.alone]]
+widget = "stocks"
+symbols = ["AAPL", "NVDA", "^GSPC", "600519.SS"]
+at = [4, 0]
+size = [4, 4]
+```
+
+**Weather** comes from [Open-Meteo](https://open-meteo.com), which needs no
+key: the place is looked up by name, then its forecast is read every 15
+minutes. `[weather] unit` is `auto` (as in Language & Region), `celsius` or
+`fahrenheit`.
+
+**Stocks** come from Yahoo Finance's chart service, which needs no key. Symbols
+are written as Yahoo writes them: `AAPL`, `^GSPC` (S&P 500), `600519.SS`
+(Shanghai), `0700.HK`, `BTC-USD`. The Mac's Stocks app keeps its watchlist
+where other apps cannot read it, so the widget has its own list. Quotes are
+read every minute while a market is open and every ten minutes otherwise, and
+some exchanges' quotes are delayed. `[stocks] rising` is the colour of a rise:
+`auto` (red in Chinese, as markets in China show it, green otherwise), `green`
+or `red`.
+
+Both are read over https with the system's `curl`, and only while a layout
+shows such a widget.
+
 ## Development
 
 ```sh
@@ -157,6 +231,7 @@ cargo test
 cargo run --release -- snapshot out.png live      # draw one picture, no panel needed
 cargo run --release -- snapshot out.png busy --lang en --appearance light
 cargo run --release -- snapshot out.png demo --vertical   # as drawn for a panel on its end
+cargo run --release -- snapshot out.png demo-widgets --edit   # every kind of widget, with the editor's marks
 ```
 
 The pictures in this README come from the `demo` mode, which uses fixed sample
@@ -169,10 +244,14 @@ cargo run --release --example device-frame -- docs/images/fleet-dark.png docs/im
 cargo run --release --example device-frame -- docs/images/fleet-light.png docs/images/fleet-light.png
 ```
 
-Snapshot modes: `local`, `live`, `demo`, `demo-local`, `busy`, `many`, `few`,
-`calibration`, and `square` and `demo-square` for the floating window's square.
-`--scale 1.5` draws at that many pixels per unit, as the floating window does.
-`--vertical` draws the panel's picture standing, as for a panel on its end.
+Snapshot modes: `local`, `live`, `demo`, `demo-local`, `demo-widgets`, `busy`,
+`many`, `few`, `calibration`, and `square` and `demo-square` for the floating
+window's square. `local` and `live` use the settings file's layouts (and read
+real weather and quotes if they show any); the `demo` modes use the default
+layouts, or for `demo-widgets` one with every kind of widget. `--scale 1.5`
+draws at that many pixels per unit, as the floating window does. `--vertical`
+draws the panel's picture standing, as for a panel on its end. `--edit` adds
+what the layout editor shows.
 
 Environment variables for checking a running build:
 
@@ -186,7 +265,11 @@ Code map:
 | `src/panel/` | USB driver for the panel ([nusb](https://crates.io/crates/nusb), pure Rust) |
 | `src/metrics/` | Readings of this machine (macOS: Mach, sysctl, IOKit, SMC) |
 | `src/fleet/` | Fleet sources (SSH, sparkDash) |
-| `src/screens.rs` | The layouts |
+| `src/layout.rs` | The grid, the kinds of widget and their sizes, the default layouts |
+| `src/widgets/` | Each widget's card, at each of its sizes |
+| `src/screens.rs` | A layout's widgets on a picture, the editor's marks, the calibration picture |
+| `src/editor.rs` | What dragging and the editing menu do to a layout |
+| `src/feeds/` | Weather (Open-Meteo) and quotes (Yahoo Finance) |
 | `src/i18n.rs` | Every word the user sees, per language |
 | `src/theme.rs` | Light and dark colours |
 | `src/render/` | Drawing and text on a CPU canvas ([tiny-skia](https://crates.io/crates/tiny-skia), [rustybuzz](https://crates.io/crates/rustybuzz)) |
