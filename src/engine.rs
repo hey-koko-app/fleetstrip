@@ -125,7 +125,9 @@ impl Engine {
                         if now >= deadline {
                             break;
                         }
-                        let redraw = match rx.recv_timeout(deadline - now) {
+                        // While a picture moves, pictures between the seconds too.
+                        let wake = if w.animating() { deadline.min(w.next_frame.max(now)) } else { deadline };
+                        let redraw = match rx.recv_timeout(wake - now) {
                             Ok(Command::Calibrate(d)) => {
                                 w.calibrate_until = Some(Instant::now() + d);
                                 true
@@ -160,6 +162,11 @@ impl Engine {
                                 false
                             }
                             Ok(Command::Stop) | Err(RecvTimeoutError::Disconnected) => return,
+                            Err(RecvTimeoutError::Timeout) if Instant::now() < deadline => {
+                                w.frame();
+                                report(&w);
+                                continue;
+                            }
                             Err(RecvTimeoutError::Timeout) => break,
                         };
                         // The window answers a click at once rather than on the next second.
@@ -242,6 +249,9 @@ impl Engine {
     }
 }
 
+/// The time between pictures while one moves.
+const FRAME: Duration = Duration::from_millis(1000 / media::FPS as u64);
+
 fn until_next_second() -> Duration {
     let ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.subsec_millis()).unwrap_or(0);
     Duration::from_millis((1000 - ms as u64) + 10)
@@ -303,6 +313,8 @@ struct Worker {
     tokens_now: Option<std::sync::Arc<claude_tokens::Stats>>,
     media: media::Client,
     media_now: media::Book,
+    /// When the next picture between the seconds is due, while one moves.
+    next_frame: Instant,
     on_reply: Box<dyn Fn(Replies) + Send>,
     on_frame: Box<dyn Fn(Frame) + Send>,
     lang: Lang,
@@ -355,6 +367,7 @@ impl Worker {
             tokens_now: None,
             media: media::Client::new(),
             media_now: media::Book::new(),
+            next_frame: Instant::now(),
             on_reply,
             on_frame,
             lang,
@@ -550,6 +563,27 @@ impl Worker {
 
         let sampled = Instant::now();
         self.media_now = self.media.book();
+        self.present((sampled - started).as_secs_f64() * 1e3);
+    }
+
+    /// Whether a picture moves: a video plays, or a picture fades into the next.
+    fn animating(&self) -> bool {
+        self.media.animating(Instant::now())
+    }
+
+    /// A picture between the seconds, while one moves: nothing is read again but the moving pictures.
+    fn frame(&mut self) {
+        // On time, the next a frame later; behind (the panel was slow), a frame from now.
+        let now = Instant::now();
+        self.next_frame = if self.next_frame + FRAME > now { self.next_frame + FRAME } else { now + FRAME };
+        self.media_now = self.media.book();
+        self.present(0.0);
+    }
+
+    /// Draws the floating window's picture, and the panel's, which it sends.
+    /// `sample_ms` is how long the readings took, for FLEETSTRIP_TIMING.
+    fn present(&mut self, sample_ms: f64) {
+        let sampled = Instant::now();
         let shared = self.draw_window();
         let window_drawn = Instant::now();
         self.connect_if_needed();
@@ -579,7 +613,7 @@ impl Worker {
         if self.timing {
             eprintln!(
                 "FleetStrip: sample {:.1} ms, window {:.1} ms, draw {:.1} ms, encode {:.1} ms ({} KB), send {:.1} ms",
-                (sampled - started).as_secs_f64() * 1e3,
+                sample_ms,
                 (window_drawn - sampled).as_secs_f64() * 1e3,
                 (drawn - draw_start).as_secs_f64() * 1e3,
                 (encoded - drawn).as_secs_f64() * 1e3,
