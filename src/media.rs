@@ -2,12 +2,12 @@
 //! or one file, read by macOS itself. Pictures with ImageIO (JPEG, PNG, HEIC,
 //! GIF, TIFF, WebP and more, animated ones frame by frame), scaled down to the
 //! widget as they are read; videos with AVFoundation, which decodes them in
-//! hardware and scales them to the widget, played a few frames a second and
-//! without sound. Videos macOS cannot read (MKV, WebM and the like) are passed
-//! over. Each widget on show has a thread of its own; nothing is read for one
-//! not on show.
+//! hardware and scales them to the widget, played a few frames a second, at
+//! the widget's speed and without sound. Videos macOS cannot read (MKV, WebM
+//! and the like) are passed over. Each widget on show has a thread of its own;
+//! nothing is read for one not on show.
 
-use crate::layout::{Fit, Widget};
+use crate::layout::{Fit, Speed, Widget};
 use crate::render::Rect;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -33,6 +33,7 @@ pub struct Want {
     pub seconds: u32,
     pub fit: Fit,
     pub shuffle: bool,
+    pub speed: Speed,
     pub size: (u32, u32),
 }
 
@@ -40,11 +41,12 @@ impl Want {
     /// The media widget `w`, drawn in `r`.
     pub fn of(w: &Widget, r: Rect) -> Option<Want> {
         match w {
-            Widget::Media { path, seconds, fit, shuffle } => Some(Want {
+            Widget::Media { path, seconds, fit, shuffle, speed } => Some(Want {
                 path: path.trim().to_string(),
                 seconds: (*seconds).max(1),
                 fit: *fit,
                 shuffle: *shuffle,
+                speed: *speed,
                 size: (r.w.round().max(2.0) as u32, r.h.round().max(2.0) as u32),
             }),
             _ => None,
@@ -339,12 +341,14 @@ fn moving(shared: &Mutex<Showing>, on: bool) {
     }
 }
 
-/// Plays a video as macOS reads it, at its own pace, `FPS` frames a second at
-/// most; over and over if it is all there is. None if macOS cannot read it;
-/// else whether any frame was shown.
+/// Plays a video as macOS reads it, at the widget's speed, `FPS` frames a
+/// second at most; over and over if it is all there is. None if macOS cannot
+/// read it; else whether any frame was shown.
 fn play(file: &Path, want: &Want, again: bool, shared: &Mutex<Showing>, stop: &AtomicBool) -> Option<bool> {
     let mut video = crate::platform::Video::open(file, want.size, want.fit.inside())?;
-    let step = 1.0 / FPS as f64;
+    let speed = want.speed.times();
+    // The video's seconds from one frame shown to the next.
+    let step = speed / FPS as f64;
     let mut frames = 0u64;
     let (mut start, mut from) = (Instant::now(), 0.0);
     while !stop.load(Ordering::Relaxed) {
@@ -359,7 +363,7 @@ fn play(file: &Path, want: &Want, again: bool, shared: &Mutex<Showing>, stop: &A
                 None => break,
             }
         };
-        if !wait_until(start + Duration::from_secs_f64(at.max(0.0)), stop) {
+        if !wait_until(start + Duration::from_secs_f64((at / speed).max(0.0)), stop) {
             break;
         }
         let Some(frame) = IntSize::from_wh(w, h).and_then(|s| Pixmap::from_vec(data, s)) else { break };
@@ -369,15 +373,15 @@ fn play(file: &Path, want: &Want, again: bool, shared: &Mutex<Showing>, stop: &A
         }
         frames += 1;
         // The next frame a step on; behind (a slow decoder), the one due now.
-        from = (at + step).max(start.elapsed().as_secs_f64()) - 0.001;
+        from = (at + step).max(start.elapsed().as_secs_f64() * speed) - 0.001;
     }
     moving(shared, false);
     Some(frames > 0)
 }
 
-/// Plays an animated picture, such as a GIF, at the pace it says: through at
-/// least once and for at least `want.seconds`, or for ever if it is all there
-/// is. None for a picture of one frame.
+/// Plays an animated picture, such as a GIF, at the pace it says times the
+/// widget's speed: through at least once and for at least `want.seconds`, or
+/// for ever if it is all there is. None for a picture of one frame.
 fn animate(file: &Path, side: u32, want: &Want, alone: bool, shared: &Mutex<Showing>, stop: &AtomicBool) -> Option<bool> {
     let animation = crate::platform::Animation::open(file, side)?;
     let started = Instant::now();
@@ -412,7 +416,7 @@ fn animate(file: &Path, side: u32, want: &Want, alone: bool, shared: &Mutex<Show
                 s.playing = true;
             }
             (shown, first) = (true, false);
-            due = Instant::now().max(due) + Duration::from_secs_f64(delay);
+            due = Instant::now().max(due) + Duration::from_secs_f64(delay / want.speed.times());
         }
         if !shown || (!alone && started.elapsed() >= Duration::from_secs(want.seconds as u64)) {
             break;

@@ -6,7 +6,7 @@
 
 use crate::claude::Source;
 use crate::feeds::weather::Sky;
-use crate::layout::{Board, Fit, Kind, Preset};
+use crate::layout::{Board, Fit, Kind, Preset, Speed};
 use crate::metrics::CoreKind;
 use crate::timefmt::LocalTime;
 
@@ -255,6 +255,9 @@ pub struct Strings {
     pub media_fit: &'static str,
     pub media_fit_name: fn(Fit) -> &'static str,
     pub media_shuffle: &'static str,
+    /// The submenu for how fast videos and moving pictures play, and its choices.
+    pub media_speed: &'static str,
+    pub media_speed_name: fn(Speed) -> String,
     pub editing_board: &'static str,
     pub board_name: fn(Board) -> &'static str,
     /// The submenu that puts a picture's layout back, and its choices: a built-in layout, or empty (None).
@@ -601,6 +604,8 @@ pub static EN: Strings = Strings {
         Fit::Blur => "Whole, on a Blur",
     },
     media_shuffle: "Shuffle",
+    media_speed: "Playback Speed",
+    media_speed_name: |s| if s == Speed::NORMAL { format!("{s} (Normal)") } else { s.to_string() },
     editing_board: "Picture",
     board_name: |b| match b {
         Board::Strip => "Panel Lying (1920 × 400)",
@@ -715,6 +720,7 @@ pub static EN: Strings = Strings {
 # fit       media: \"fill\" (or left out) to fill the card, cropped; \"whole\" to show each whole;
 #           \"stretch\" to stretch it to the card; \"blur\" whole, on a blurred copy filling the card
 # shuffle   media: true for a random order, false (or left out) for the order of the names
+# speed     media: how fast videos play, from 0.25 to 2; 1 if left out
 
 ",
 };
@@ -957,6 +963,8 @@ pub static ZH_HANS: Strings = Strings {
         Fit::Blur => "完整显示，模糊背景",
     },
     media_shuffle: "随机顺序",
+    media_speed: "播放速度",
+    media_speed_name: |s| if s == Speed::NORMAL { format!("{s}（正常）") } else { s.to_string() },
     editing_board: "编辑的画面",
     board_name: |b| match b {
         Board::Strip => "横向屏幕（1920 × 400）",
@@ -1071,6 +1079,7 @@ pub static ZH_HANS: Strings = Strings {
 # fit       media：\"fill\"（或不写）为铺满卡片、裁切边缘；\"whole\" 为完整显示；
 #           \"stretch\" 为拉伸铺满；\"blur\" 为完整显示，模糊的画面铺满背景
 # shuffle   media：true 为随机顺序，false（或不写）为按文件名顺序
+# speed     media：视频播放速度，0.25 到 2；不写则为 1
 
 ",
 };

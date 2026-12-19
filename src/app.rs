@@ -8,7 +8,7 @@ use crate::engine::{Engine, Frame, Move, PanelState, Replies, Status};
 use crate::feeds::stocks;
 use crate::floating::Pointer;
 use crate::i18n::{Lang, Strings};
-use crate::layout::{Board, Fit, Kind, Preset, Widget};
+use crate::layout::{Board, Fit, Kind, Preset, Speed, Widget};
 use crate::{floating, icon, platform};
 use platform::LoginItem;
 use tao::event::{Event, StartCause};
@@ -330,6 +330,7 @@ enum Action {
     MediaSeconds(usize, u32),
     MediaFit(usize, Fit),
     MediaShuffle(usize, bool),
+    MediaSpeed(usize, Speed),
     Board(Board),
     /// Edits the desktop at this place.
     Desktop(usize),
@@ -376,14 +377,15 @@ struct MediaOptions<'a> {
     seconds: &'a mut u32,
     fit: &'a mut Fit,
     shuffle: &'a mut bool,
+    speed: &'a mut Speed,
 }
 
 /// Changes the options of the media widget at `i`. Returns whether it changed.
 fn change_media(ed: &mut Editing, i: usize, f: impl FnOnce(MediaOptions)) -> bool {
     match ed.editor.items.get(i).map(|p| p.widget.clone()) {
         Some(mut w @ Widget::Media { .. }) => {
-            if let Widget::Media { path, seconds, fit, shuffle } = &mut w {
-                f(MediaOptions { path, seconds, fit, shuffle });
+            if let Widget::Media { path, seconds, fit, shuffle, speed } = &mut w {
+                f(MediaOptions { path, seconds, fit, shuffle, speed });
             }
             ed.editor.set_widget(i, w)
         }
@@ -442,7 +444,7 @@ fn edit_menu(t: &Strings, e: &Editor, target: Target, units: &[String], desktops
                 Widget::Stocks { .. } => {
                     let _ = menu.append(&item(t.set_symbols, true, Action::Symbols(i)));
                 }
-                Widget::Media { seconds, fit, shuffle, .. } => {
+                Widget::Media { seconds, fit, shuffle, speed, .. } => {
                     let _ = menu.append(&item(t.media_choose, true, Action::MediaChoose(i)));
                     let each = Submenu::new(t.media_each, true);
                     for s in MEDIA_SECONDS {
@@ -454,6 +456,11 @@ fn edit_menu(t: &Strings, e: &Editor, target: Target, units: &[String], desktops
                         let _ = fits.append(&check((t.media_fit_name)(f), true, f == *fit, Action::MediaFit(i, f)));
                     }
                     let _ = menu.append(&fits);
+                    let speeds = Submenu::new(t.media_speed, true);
+                    for s in Speed::CHOICES {
+                        let _ = speeds.append(&check(&(t.media_speed_name)(s), true, s == *speed, Action::MediaSpeed(i, s)));
+                    }
+                    let _ = menu.append(&speeds);
                     let _ = menu.append(&check(t.media_shuffle, true, *shuffle, Action::MediaShuffle(i, !*shuffle)));
                 }
                 _ => {}
@@ -679,6 +686,7 @@ pub fn run() -> ! {
                         Action::MediaSeconds(i, s) => change_media(ed, i, |w| *w.seconds = s),
                         Action::MediaFit(i, f) => change_media(ed, i, |w| *w.fit = f),
                         Action::MediaShuffle(i, on) => change_media(ed, i, |w| *w.shuffle = on),
+                        Action::MediaSpeed(i, s) => change_media(ed, i, |w| *w.speed = s),
                         Action::Size(i, size) => ed.editor.resize(i, size),
                         Action::Remove(i) => ed.editor.remove(i),
                         Action::Machine(i, name) => ed.editor.set_widget(i, Widget::Machine { name }),

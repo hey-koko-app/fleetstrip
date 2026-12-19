@@ -141,6 +141,9 @@ pub enum Widget {
         /// In a random order rather than by name.
         #[serde(default, skip_serializing_if = "is_false")]
         shuffle: bool,
+        /// How fast videos and moving pictures play.
+        #[serde(default, skip_serializing_if = "Speed::is_normal")]
+        speed: Speed,
     },
 }
 
@@ -192,6 +195,72 @@ impl<'de> Deserialize<'de> for Fit {
                     "blur" => Fit::Blur,
                     _ => Fit::Fill,
                 })
+            }
+        }
+        d.deserialize_any(Visitor)
+    }
+}
+
+/// How fast videos and moving pictures play, in hundredths of their own pace:
+/// from a quarter to twice. Written as a number, such as 1.5.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Speed(u16);
+
+impl Speed {
+    pub const NORMAL: Speed = Speed(100);
+    /// The speeds the menu offers, fastest first.
+    pub const CHOICES: [Speed; 5] = [Speed(200), Speed(150), Speed(100), Speed(50), Speed(25)];
+
+    /// `times` their own pace, held between a quarter and twice.
+    pub fn new(times: f64) -> Speed {
+        let times = if times.is_finite() { times } else { 1.0 };
+        Speed((times.clamp(0.25, 2.0) * 100.0).round() as u16)
+    }
+
+    pub fn times(self) -> f64 {
+        self.0 as f64 / 100.0
+    }
+
+    fn is_normal(&self) -> bool {
+        *self == Speed::NORMAL
+    }
+}
+
+impl Default for Speed {
+    fn default() -> Self {
+        Speed::NORMAL
+    }
+}
+
+/// As the menu writes it: 0.25×, 1×, 1.5×.
+impl std::fmt::Display for Speed {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{}×", self.times())
+    }
+}
+
+impl Serialize for Speed {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_f64(self.times())
+    }
+}
+
+impl<'de> Deserialize<'de> for Speed {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Visitor;
+        impl serde::de::Visitor<'_> for Visitor {
+            type Value = Speed;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a number from 0.25 to 2")
+            }
+            fn visit_f64<E>(self, v: f64) -> Result<Speed, E> {
+                Ok(Speed::new(v))
+            }
+            fn visit_i64<E>(self, v: i64) -> Result<Speed, E> {
+                Ok(Speed::new(v as f64))
+            }
+            fn visit_u64<E>(self, v: u64) -> Result<Speed, E> {
+                Ok(Speed::new(v as f64))
             }
         }
         d.deserialize_any(Visitor)
@@ -328,7 +397,7 @@ impl Kind {
 impl Widget {
     /// A media widget showing `path`, its options as they first are.
     pub fn media(path: String) -> Widget {
-        Widget::Media { path, seconds: MEDIA_SECONDS, fit: Fit::Fill, shuffle: false }
+        Widget::Media { path, seconds: MEDIA_SECONDS, fit: Fit::Fill, shuffle: false, speed: Speed::NORMAL }
     }
 
     pub fn kind(&self) -> Kind {
@@ -618,28 +687,34 @@ mod tests {
     }
 
     #[test]
-    fn how_pictures_fit_reads_as_written_and_as_before() {
+    fn media_options_read_as_written_and_as_before() {
         let read = |options: &str| -> Widget {
             let p: Placed = toml::from_str(&format!("widget = \"media\"\n{options}\nat = [0, 0]\nsize = [4, 4]\n")).unwrap();
             p.widget
         };
-        let fit = |w: Widget| match w {
-            Widget::Media { fit, .. } => fit,
+        let fit_and_speed = |w: Widget| match w {
+            Widget::Media { fit, speed, .. } => (fit, speed),
             _ => unreachable!(),
         };
-        assert_eq!(fit(read("")), Fit::Fill);
+        assert_eq!(fit_and_speed(read("")), (Fit::Fill, Speed::NORMAL));
         // Earlier versions wrote whether a picture shows whole.
-        assert_eq!(fit(read("fit = true")), Fit::Whole);
-        assert_eq!(fit(read("fit = false")), Fit::Fill);
-        assert_eq!(fit(read("fit = \"blur\"")), Fit::Blur);
-        assert_eq!(fit(read("fit = \"Stretch\"")), Fit::Stretch);
-        assert_eq!(fit(read("fit = \"teapot\"")), Fit::Fill);
+        assert_eq!(fit_and_speed(read("fit = true")).0, Fit::Whole);
+        assert_eq!(fit_and_speed(read("fit = false")).0, Fit::Fill);
+        assert_eq!(fit_and_speed(read("fit = \"blur\"")).0, Fit::Blur);
+        assert_eq!(fit_and_speed(read("fit = \"Stretch\"")).0, Fit::Stretch);
+        assert_eq!(fit_and_speed(read("fit = \"teapot\"")).0, Fit::Fill);
+        assert_eq!(fit_and_speed(read("speed = 1.5")).1, Speed::new(1.5));
+        assert_eq!(fit_and_speed(read("speed = 2")).1, Speed::new(2.0));
+        // Held between a quarter and twice.
+        assert_eq!(fit_and_speed(read("speed = 8")).1, Speed::new(2.0));
+        assert_eq!(fit_and_speed(read("speed = 0.1")).1, Speed::new(0.25));
         // Written back as read, defaults left out.
-        let w = Widget::Media { path: "~/Movies".into(), seconds: MEDIA_SECONDS, fit: Fit::Blur, shuffle: false };
+        let w = Widget::Media { path: "~/Movies".into(), seconds: MEDIA_SECONDS, fit: Fit::Blur, shuffle: false, speed: Speed::new(0.5) };
         let text = toml::to_string(&Placed::new(w.clone(), [0, 0], [4, 4])).unwrap();
-        assert!(text.contains("fit = \"blur\""), "{text}");
+        assert!(text.contains("fit = \"blur\"") && text.contains("speed = 0.5"), "{text}");
         assert_eq!(toml::from_str::<Placed>(&text).unwrap().widget, w);
         let text = toml::to_string(&Placed::new(Widget::media("~/Movies".into()), [0, 0], [4, 4])).unwrap();
-        assert!(!text.contains("fit"), "{text}");
+        assert!(!text.contains("fit") && !text.contains("speed"), "{text}");
+        assert_eq!(Speed::CHOICES.map(|s| s.to_string()), ["2×", "1.5×", "1×", "0.5×", "0.25×"]);
     }
 }
