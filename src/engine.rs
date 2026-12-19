@@ -278,9 +278,17 @@ impl Engine {
 
 /// The time between pictures while one moves.
 const FRAME: Duration = Duration::from_millis(1000 / media::FPS as u64);
+/// How long the picture of a desktop left takes to fade out over the new one.
+const FADE: Duration = Duration::from_millis(400);
+/// How long the new desktop's name shows, the last part fading out.
+const TOAST: Duration = Duration::from_millis(1600);
+const TOAST_FADE: Duration = Duration::from_millis(400);
 /// How long what a desktop's widgets need is read on after it is left, so
 /// that going back to it finds the weather and quotes ready.
 const LINGER: Duration = Duration::from_secs(300);
+/// Seconds after starting in which a change of desktop is not announced: the
+/// fleet first answers then.
+const SETTLING: u64 = 10;
 
 fn until_next_second() -> Duration {
     let ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.subsec_millis()).unwrap_or(0);
@@ -337,6 +345,8 @@ struct Worker {
     lingering: Vec<(Instant, Vec<Widget>)>,
     /// The name of the desktop shown, to notice when another is.
     showing_name: Option<String>,
+    /// When another desktop came on show: the old picture fades out and the new one's name shows.
+    switched: Option<Instant>,
     weather: weather::Client,
     stocks: stocks::Client,
     weather_now: weather::Book,
@@ -397,6 +407,7 @@ impl Worker {
             shown_widgets: Vec::new(),
             lingering: Vec::new(),
             showing_name: None,
+            switched: None,
             weather: weather::Client::new(),
             stocks: stocks::Client::new(),
             weather_now: weather::Book::new(),
@@ -471,7 +482,8 @@ impl Worker {
     }
 
     /// Notices another desktop on show: what the widgets of the one left need
-    /// is read on for a while.
+    /// is read on for a while, and the old picture fades out under the new
+    /// desktop's name. Not while a layout is edited, nor just after starting.
     fn note_switch(&mut self) {
         let name = self.desktops.get(self.showing()).map(|d| d.name.clone());
         if name == self.showing_name {
@@ -482,7 +494,19 @@ impl Worker {
         if first {
             return;
         }
-        self.lingering.push((Instant::now() + LINGER, self.shown_widgets.clone()));
+        let now = Instant::now();
+        self.lingering.push((now + LINGER, self.shown_widgets.clone()));
+        if self.edit.is_some() || self.ticks < SETTLING {
+            return;
+        }
+        self.switched = Some(now);
+        self.next_frame = now;
+        if let Ok(c) = &mut self.canvas {
+            c.hold();
+        }
+        if let Some((_, c)) = &mut self.window {
+            c.hold();
+        }
     }
 
     /// Reads what the layouts on show, the one being edited and those of
@@ -649,6 +673,9 @@ impl Worker {
         self.machines_now = fleet;
         self.fleet_answers = shows_fleet;
         self.note_switch();
+        if self.switched.is_some_and(|t| t.elapsed() > TOAST + 2 * FRAME) {
+            self.switched = None;
+        }
         // A panel plugged in or out, another desktop, or one left long enough ago: other widgets want reading.
         let lingered = self.lingering.iter().any(|(until, _)| *until <= Instant::now());
         if self.shown_layouts() != self.shown || lingered {
@@ -678,9 +705,11 @@ impl Worker {
         self.present((sampled - started).as_secs_f64() * 1e3);
     }
 
-    /// Whether a picture moves: a video plays, or a picture fades into the next.
+    /// Whether a picture moves: a video plays, a picture fades into the next,
+    /// or another desktop came on show.
     fn animating(&self) -> bool {
-        self.media.animating(Instant::now())
+        let switching = self.switched.is_some_and(|t| t.elapsed() < TOAST + 2 * FRAME);
+        switching || self.media.animating(Instant::now())
     }
 
     /// A picture between the seconds, while one moves: nothing is read again but the moving pictures.
@@ -690,6 +719,9 @@ impl Worker {
         self.next_frame = if self.next_frame + FRAME > now { self.next_frame + FRAME } else { now + FRAME };
         self.media_now = self.media.book();
         self.present(0.0);
+        if self.switched.is_some_and(|t| t.elapsed() > TOAST + 2 * FRAME) {
+            self.switched = None;
+        }
     }
 
     /// Draws the floating window's picture, and the panel's, which it sends.
@@ -771,7 +803,24 @@ impl Worker {
                 screens::draw(canvas, strings, &data, v.board, &v.items);
                 screens::overlay(canvas, v);
             }
-            None => screens::draw(canvas, strings, &data, board, &self.items(board)),
+            None => {
+                screens::draw(canvas, strings, &data, board, &self.items(board));
+                self.paint_switch(canvas);
+            }
+        }
+    }
+
+    /// Over a desktop just switched to: the one before fading out, and the new one's name.
+    fn paint_switch(&self, canvas: &mut Canvas) {
+        let Some(e) = self.switched.map(|t| t.elapsed()) else {
+            canvas.fade_held(0.0);
+            return;
+        };
+        canvas.fade_held(1.0 - e.as_secs_f32() / FADE.as_secs_f32());
+        let index = self.showing();
+        if let (true, Some(d)) = (e < TOAST, self.desktops.get(index)) {
+            let opacity = (TOAST - e).as_secs_f32() / TOAST_FADE.as_secs_f32();
+            screens::toast(canvas, &d.name, index, self.desktops.len(), opacity.min(1.0));
         }
     }
 

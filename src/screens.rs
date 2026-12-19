@@ -122,6 +122,36 @@ pub fn overlay(c: &mut Canvas, view: &EditView) {
     }
 }
 
+// MARK: Desktops
+
+/// The name of the desktop just switched to, over a dot for each desktop with
+/// its own lit, in a pill at the bottom of the picture. `opacity` from 1 to 0
+/// as it fades out.
+pub fn toast(c: &mut Canvas, name: &str, index: usize, count: usize, opacity: f32) {
+    let th = c.theme();
+    let fade = |color: crate::theme::Rgba| color.alpha(color.a * opacity.clamp(0.0, 1.0));
+    let (w, h) = (c.width(), c.height());
+    let (dot, gap, pad) = (5.0, 18.0, 30.0);
+    let dots = count.max(1) as f32 * gap - gap + dot * 2.0;
+    let widest = w - 2.0 * layout::MARGIN - 2.0 * pad;
+    let text = c.text_width(name, 30.0, Weight::Bold).min(widest);
+    let (pw, ph) = (text.max(dots).max(140.0) + 2.0 * pad, 96.0);
+    let r = Rect::new((w - pw) / 2.0, h - layout::MARGIN - 20.0 - ph, pw, ph);
+    // A soft shadow, so it stands apart from the cards under it.
+    for (grow, a) in [(10.0, 0.08), (6.0, 0.12), (3.0, 0.16)] {
+        c.pill(Rect::new(r.x - grow, r.y - grow + 4.0, r.w + 2.0 * grow, r.h + 2.0 * grow), fade(crate::theme::Rgba::hex(0x000000).alpha(a)), Some(28.0 + grow));
+    }
+    c.pill(r, fade(th.card_top), Some(28.0));
+    c.outline(r, 28.0, fade(th.outline), 1.5);
+    c.text_max(name, r.mid_x(), r.y + 46.0, s(30.0).bold().color(fade(th.ink)).center(), widest);
+    let left = r.mid_x() - dots / 2.0 + dot;
+    for i in 0..count {
+        let lit = i == index;
+        let color = if lit { th.ink } else { th.ink3.alpha(th.ink3.a * 0.6) };
+        c.dot(left + i as f32 * gap, r.y + 72.0, if lit { dot + 0.5 } else { dot }, fade(color), false);
+    }
+}
+
 // MARK: Calibration
 
 /// Shows whether the panel displays the whole picture and which way is up.
@@ -238,5 +268,14 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_desktops_name_shows_on_every_picture() {
+        for board in Board::ALL {
+            let (w, h) = board.size();
+            let Ok(mut c) = Canvas::new(w, h) else { return };
+            toast(&mut c, "A desktop whose name is far too long for the square window", 2, 5, 0.5);
+            toast(&mut c, "", 0, 1, 1.0);
+        }
+    }
 }
 

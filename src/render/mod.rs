@@ -7,7 +7,7 @@ use crate::metrics::History;
 pub use text::Weight;
 use text::Fonts;
 use tiny_skia::{
-    FillRule, FilterQuality, GradientStop, LineCap, LineJoin, LinearGradient, Mask, Paint, Path, PathBuilder, Pattern, Pixmap,
+    FillRule, FilterQuality, GradientStop, LineCap, LineJoin, LinearGradient, Mask, Paint, Path, PathBuilder, Pattern, Pixmap, PixmapPaint,
     Point, RadialGradient, Shader, SpreadMode, Stroke, Transform,
 };
 
@@ -177,6 +177,8 @@ pub struct Canvas {
     base: Option<Pixmap>,
     base_key: String,
     reuse_base: bool,
+    /// The picture as it was before a switch to another, faded out over the new one.
+    held: Option<Pixmap>,
 }
 
 impl Canvas {
@@ -198,6 +200,7 @@ impl Canvas {
             base: None,
             base_key: String::new(),
             reuse_base: false,
+            held: None,
         })
     }
 
@@ -231,6 +234,25 @@ impl Canvas {
         let base = self.base.get_or_insert_with(|| self.pixmap.clone());
         base.data_mut().copy_from_slice(self.pixmap.data());
         self.base_key = layout;
+    }
+
+    /// Keeps the picture as it is now, to fade it out over the next ones.
+    pub fn hold(&mut self) {
+        self.held = Some(self.pixmap.clone());
+    }
+
+    /// Draws the held picture over this one at `opacity`, from 1 (only the
+    /// held one) to 0; at 0 or below, lets it go.
+    pub fn fade_held(&mut self, opacity: f32) {
+        if opacity <= 0.0 {
+            self.held = None;
+            return;
+        }
+        let Some(held) = self.held.as_ref().filter(|h| h.width() == self.pixmap.width() && h.height() == self.pixmap.height()) else {
+            return;
+        };
+        let paint = PixmapPaint { opacity: opacity.min(1.0), quality: FilterQuality::Nearest, ..Default::default() };
+        self.pixmap.draw_pixmap(0, 0, held.as_ref(), &paint, Transform::identity(), None);
     }
 
     /// Forgets the kept cards, for a picture drawn without `begin`.
