@@ -61,6 +61,8 @@ pub struct Theme {
     pub memory_dark: Rgba,
     pub neutral: Rgba,
     pub good: Rgba,
+    /// Claude's own colour, for its usage.
+    pub claude: Rgba,
     /// Warning and critical marks (borders, dots); `*_text` for words in that state.
     pub warning: Rgba,
     pub warning_text: Rgba,
@@ -89,6 +91,7 @@ pub static DARK: Theme = Theme {
     memory_dark: Rgba::hex(0x0B6B59),
     neutral: Rgba::hex(0x8592A3),
     good: Rgba::hex(0x0AAC23),
+    claude: Rgba::hex(0xD97757),
     warning: Rgba::hex(0xFBB315),
     warning_text: Rgba::hex(0xFBB315),
     critical: Rgba::hex(0xEB6263),
@@ -115,6 +118,7 @@ pub static LIGHT: Theme = Theme {
     memory_dark: Rgba::hex(0x0B6B59),
     neutral: Rgba::hex(0x6B7685),
     good: Rgba::hex(0x0AAC23),
+    claude: Rgba::hex(0xC6613F),
     warning: Rgba::hex(0xFBB315),
     warning_text: Rgba::hex(0x8A5A00),
     critical: Rgba::hex(0xDC3C3D),

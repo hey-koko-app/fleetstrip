@@ -203,6 +203,7 @@ mod tests {
             fahrenheit: false,
             red_rises: false,
             claude: &[],
+            usage: &crate::claude_usage::Reading::default(),
         };
         let t = crate::i18n::Lang::En.strings();
         let kinds = layout::Kind::LOCAL.iter().chain(&layout::Kind::FLEET).chain(&layout::Kind::OTHER);
@@ -212,6 +213,18 @@ mod tests {
                     draw(&mut c, t, &d, Board::Strip, &[Placed::new(kind.widget(), [0, 0], size)]);
                 }
             }
+        }
+        // The usage, read, with one limit nearly reached.
+        use crate::claude_usage::{Limit, Reading, Usage, Window};
+        let limits = vec![
+            Limit { window: Window::Session, percent: 95.0, resets_at: Some(3600) },
+            Limit { window: Window::Week, percent: 40.0, resets_at: Some(86_400 * 3) },
+            Limit { window: Window::WeekOf("Opus".into()), percent: 80.0, resets_at: None },
+        ];
+        let usage = Reading { usage: Some(Usage { limits, fetched: 0, warning: 75.0, critical: 90.0 }), problem: None };
+        let d = Data { usage: &usage, ..d };
+        for &size in layout::Kind::ClaudeUsage.sizes().offered() {
+            draw(&mut c, t, &d, Board::Strip, &[Placed::new(Widget::ClaudeUsage, [0, 0], size)]);
         }
     }
 }

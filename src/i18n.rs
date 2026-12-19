@@ -140,6 +140,24 @@ pub struct Strings {
     /// A notification's text, after the session's name as its title.
     pub claude_replied: fn(&str) -> String,
 
+    // Panel: Claude usage
+    pub claude_usage: &'static str,
+    /// The 5-hour window, the week, and the week of one model.
+    pub usage_session: &'static str,
+    pub usage_week: &'static str,
+    pub usage_week_of: fn(&str) -> String,
+    /// When a window starts again, from a time such as "22:30" or "Tue 23:00".
+    pub usage_resets: fn(&str) -> String,
+    /// A window that has started again since it was read.
+    pub usage_renewed: &'static str,
+    pub usage_waiting: &'static str,
+    pub usage_no_claude: &'static str,
+    pub usage_signed_out: &'static str,
+    pub usage_no_plan: &'static str,
+    pub usage_failed: &'static str,
+    /// What the mark across a bar shows.
+    pub usage_mark: &'static str,
+
     // Calibration picture
     pub calibration_up: &'static str,
     pub calibration_hint: &'static str,
@@ -350,6 +368,19 @@ pub static EN: Strings = Strings {
     },
     claude_replied: |folder| format!("Claude replied · {folder}"),
 
+    claude_usage: "Claude Usage",
+    usage_session: "5-hour",
+    usage_week: "Week",
+    usage_week_of: |m| format!("Week · {m}"),
+    usage_resets: |t| format!("resets {t}"),
+    usage_renewed: "renewed",
+    usage_waiting: "Reading usage…",
+    usage_no_claude: "Claude Code not found",
+    usage_signed_out: "Claude Code is signed out",
+    usage_no_plan: "For Pro and Max plans",
+    usage_failed: "Cannot read usage",
+    usage_mark: "How much of the window has gone by",
+
     calibration_up: "↑ Top",
     calibration_hint: "Each edge should show 3 lines: red, yellow, green",
 
@@ -402,6 +433,7 @@ pub static EN: Strings = Strings {
         Kind::Weather => "Weather",
         Kind::Stocks => "Stocks",
         Kind::Claude => "Claude Code",
+        Kind::ClaudeUsage => "Claude Usage",
     },
     widgets_this_mac: "This Mac",
     widgets_fleet: "Fleet",
@@ -484,7 +516,7 @@ pub static EN: Strings = Strings {
 #   square (the square window, 4 x 4). Layouts: fleet (machines in the fleet), alone (this Mac alone).
 #   Delete a layout's tables to get its default back.
 # widget    clock, cpu, gpu, memory, sensors, network, disk, this-mac, fleet, machine, machines,
-#           weather, stocks or claude
+#           weather, stocks, claude or claude-usage
 # at        its top-left cell, [column, row] from [0, 0]
 # size      [columns, rows]
 # name      machine: the name of the machine to show
@@ -610,6 +642,19 @@ pub static ZH_HANS: Strings = Strings {
     },
     claude_replied: |folder| format!("Claude 回复了 · {folder}"),
 
+    claude_usage: "Claude 用量",
+    usage_session: "5 小时",
+    usage_week: "本周",
+    usage_week_of: |m| format!("本周 · {m}"),
+    usage_resets: |t| format!("{t} 重置"),
+    usage_renewed: "已重置",
+    usage_waiting: "正在读取用量…",
+    usage_no_claude: "找不到 Claude Code",
+    usage_signed_out: "Claude Code 未登录",
+    usage_no_plan: "仅限 Pro 和 Max 套餐",
+    usage_failed: "读不到用量",
+    usage_mark: "这个时段已过去多少",
+
     calibration_up: "↑ 上",
     calibration_hint: "四边应各看到 3 条线：红、黄、绿",
 
@@ -662,6 +707,7 @@ pub static ZH_HANS: Strings = Strings {
         Kind::Weather => "天气",
         Kind::Stocks => "股票",
         Kind::Claude => "Claude Code",
+        Kind::ClaudeUsage => "Claude 用量",
     },
     widgets_this_mac: "本机",
     widgets_fleet: "机群",
@@ -743,7 +789,7 @@ pub static ZH_HANS: Strings = Strings {
 #   画面：strip（横放的屏幕，20 x 4 格）、standing（竖放，4 x 20）、square（方块悬浮窗，4 x 4）。
 #   布局：fleet（有机群时）、alone（仅本机时）。删掉某个布局的各段即恢复默认。
 # widget    clock、cpu、gpu、memory、sensors、network、disk、this-mac、fleet、machine、machines、
-#           weather、stocks 或 claude
+#           weather、stocks、claude 或 claude-usage
 # at        左上角所在的格子，[列, 行]，从 [0, 0] 算起
 # size      [列数, 行数]
 # name      machine：要显示的机器名

@@ -173,6 +173,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
         tracker.poll();
         tracker.sessions().to_vec()
     };
+    let usage = if mode.starts_with("demo") {
+        demo_usage(now.unix)
+    } else {
+        let mut watcher = crate::claude_usage::Watcher::new();
+        watcher.look();
+        watcher.reading().clone()
+    };
     let data = Data {
         local: &local,
         fleet: fleet.as_ref(),
@@ -183,6 +190,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         fahrenheit: settings.weather.unit.fahrenheit(),
         red_rises: settings.stocks.rising.red(lang),
         claude: &sessions,
+        usage: &usage,
     };
     // Editing: the first widget selected, the mouse over the first free cell (else the second widget).
     let view = edit.then(|| {
@@ -478,6 +486,18 @@ fn demo_quotes() -> stocks::Book {
     ]
     .into_iter()
     .collect()
+}
+
+/// Sample usage: well into the 5-hour window, the week past half.
+fn demo_usage(now: i64) -> crate::claude_usage::Reading {
+    use crate::claude_usage::{Limit, Reading, Usage, Window};
+    let week = Some(now + 3 * 86_400 + 5 * 3600);
+    let limits = vec![
+        Limit { window: Window::Session, percent: 38.0, resets_at: Some(now + 2 * 3600 + 40 * 60) },
+        Limit { window: Window::Week, percent: 61.0, resets_at: week },
+        Limit { window: Window::WeekOf("Fable".into()), percent: 12.0, resets_at: week },
+    ];
+    Reading { usage: Some(Usage { limits, fetched: now * 1000 - 60_000, warning: 75.0, critical: 90.0 }), problem: None }
 }
 
 /// Claude Code sessions in several states, `now` in Unix milliseconds. Sample data only.

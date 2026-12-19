@@ -3,6 +3,7 @@
 //! full-height card depending on where it is put.
 
 mod claude;
+mod claude_usage;
 mod fleet;
 mod local;
 mod stocks;
@@ -42,6 +43,8 @@ pub struct Data<'a> {
     pub red_rises: bool,
     /// The Claude Code sessions on this Mac, replies first.
     pub claude: &'a [crate::claude::Session],
+    /// How much of the Claude plan's limits is used.
+    pub usage: &'a crate::claude_usage::Reading,
 }
 
 /// Adds to `key` what, besides the layout, decides how a widget's cards look:
@@ -52,6 +55,7 @@ pub fn chrome(w: &Widget, d: &Data, pinned: &[&str], r: Rect, key: &mut String) 
         Widget::Machine { name } => fleet::machine_chrome(d, name, key),
         Widget::Machines => fleet::machines_chrome(d, pinned, r, key),
         Widget::Claude => claude::chrome(d, key),
+        Widget::ClaudeUsage => claude_usage::chrome(d, key),
         _ => {}
     }
 }
@@ -73,6 +77,7 @@ pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, w: &Widget, pinned: &[&str], 
         Widget::Weather { city } => weather::draw(c, t, d, city, r),
         Widget::Stocks { symbols } => stocks::draw(c, t, d, symbols, r),
         Widget::Claude => claude::draw(c, t, d, r),
+        Widget::ClaudeUsage => claude_usage::draw(c, t, d, r),
     }
 }
 

@@ -2,6 +2,7 @@
 //! Draws the panel's picture and, while it is shown, the floating window's.
 
 use crate::claude::{self, Session};
+use crate::claude_usage;
 use crate::config::{Appearance, ClaudeSettings, FleetSource, Language, Orientation, Store, WindowKind, WindowSettings};
 use crate::feeds::{stocks, weather};
 use crate::fleet::{Fleet, sparkdash, ssh};
@@ -274,6 +275,9 @@ struct Worker {
     claude: claude::Tracker,
     /// Whether anything shows or tells of Claude Code sessions, so they are read.
     claude_wanted: bool,
+    usage: claude_usage::Watcher,
+    /// Whether a widget shows the Claude plan's usage, so it is read.
+    usage_wanted: bool,
     on_reply: Box<dyn Fn(Replies) + Send>,
     on_frame: Box<dyn Fn(Frame) + Send>,
     lang: Lang,
@@ -318,6 +322,8 @@ impl Worker {
             fahrenheit: false,
             claude: claude::Tracker::new(),
             claude_wanted: false,
+            usage: claude_usage::Watcher::new(),
+            usage_wanted: false,
             on_reply,
             on_frame,
             lang,
@@ -339,9 +345,12 @@ impl Worker {
         let (mut cities, mut symbols) = (Vec::new(), Vec::new());
         let c = self.store.current.claude;
         self.claude_wanted = c.notify || c.sound;
+        self.usage_wanted = false;
         for w in self.store.current.layout.all_widgets().chain(editing) {
             match w {
                 Widget::Claude => self.claude_wanted = true,
+                // The sessions say when Claude is at work, and so when the usage changes.
+                Widget::ClaudeUsage => (self.usage_wanted, self.claude_wanted) = (true, true),
                 Widget::Weather { city } => cities.push(city.trim().to_string()),
                 Widget::Stocks { symbols: s } if s.is_empty() => symbols.extend(DEFAULT_SYMBOLS.iter().map(|s| s.to_string())),
                 Widget::Stocks { symbols: s } => symbols.extend(s),
@@ -467,12 +476,17 @@ impl Worker {
         self.weather_now = self.weather.book();
         self.quotes_now = self.stocks.book();
         if self.claude_wanted {
+            self.claude.leave_out(self.usage.own_pid());
             let replied = self.claude.poll();
             let c = self.store.current.claude;
             if !replied.is_empty() && (c.notify || c.sound) {
                 (self.on_reply)(Replies { sessions: replied, notify: c.notify, sound: c.sound });
             }
         }
+        let sessions = self.claude.sessions();
+        let working = sessions.iter().any(|s| s.state == claude::State::Working);
+        let pids: Vec<i32> = sessions.iter().map(|s| s.pid).collect();
+        self.usage.tick(self.usage_wanted, working, &pids);
         if self.calibrate_until.is_some_and(|t| Instant::now() >= t) {
             self.calibrate_until = None;
         }
@@ -543,6 +557,7 @@ impl Worker {
             fahrenheit: self.fahrenheit,
             red_rises: self.store.current.stocks.rising.red(self.lang),
             claude: self.claude.sessions(),
+            usage: self.usage.reading(),
         };
         match edit {
             Some(v) => {

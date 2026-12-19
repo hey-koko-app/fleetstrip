@@ -121,6 +121,8 @@ pub enum Widget {
     },
     /// The Claude Code sessions on this Mac, and which have replied.
     Claude,
+    /// How much of the Claude plan's limits is used, as Claude Code's /usage shows it.
+    ClaudeUsage,
 }
 
 /// The kinds of widget, without their options: what can be added.
@@ -140,6 +142,7 @@ pub enum Kind {
     Weather,
     Stocks,
     Claude,
+    ClaudeUsage,
 }
 
 /// The sizes a widget is drawn for, in cells.
@@ -174,7 +177,7 @@ impl Kind {
     pub const LOCAL: [Kind; 8] =
         [Kind::Clock, Kind::Cpu, Kind::Gpu, Kind::Memory, Kind::Sensors, Kind::Network, Kind::Disk, Kind::ThisMac];
     pub const FLEET: [Kind; 3] = [Kind::Fleet, Kind::Machine, Kind::Machines];
-    pub const OTHER: [Kind; 3] = [Kind::Claude, Kind::Weather, Kind::Stocks];
+    pub const OTHER: [Kind; 4] = [Kind::Claude, Kind::ClaudeUsage, Kind::Weather, Kind::Stocks];
 
     pub fn sizes(self) -> Sizes {
         use Sizes::List;
@@ -196,6 +199,7 @@ impl Kind {
             Kind::Weather => List(&[[2, 2], [4, 2], [4, 4]]),
             Kind::Stocks => List(&[[2, 1], [4, 1], [2, 2], [4, 2], [4, 3], [4, 4]]),
             Kind::Claude => List(&[[4, 1], [2, 2], [4, 2], [4, 3], [4, 4], [4, 6], [8, 2], [8, 3], [8, 4]]),
+            Kind::ClaudeUsage => List(&[[2, 1], [4, 1], [2, 2], [4, 2], [4, 3], [4, 4]]),
         }
     }
 
@@ -216,6 +220,7 @@ impl Kind {
             Kind::Weather => Widget::Weather { city: String::new() },
             Kind::Stocks => Widget::Stocks { symbols: DEFAULT_SYMBOLS.iter().map(|s| s.to_string()).collect() },
             Kind::Claude => Widget::Claude,
+            Kind::ClaudeUsage => Widget::ClaudeUsage,
         }
     }
 }
@@ -237,6 +242,7 @@ impl Widget {
             Widget::Weather { .. } => Kind::Weather,
             Widget::Stocks { .. } => Kind::Stocks,
             Widget::Claude => Kind::Claude,
+            Widget::ClaudeUsage => Kind::ClaudeUsage,
         }
     }
 }
