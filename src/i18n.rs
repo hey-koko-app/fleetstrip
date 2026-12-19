@@ -6,7 +6,7 @@
 
 use crate::claude::Source;
 use crate::feeds::weather::Sky;
-use crate::layout::{Board, Kind, Scene};
+use crate::layout::{Board, Kind, Preset};
 use crate::metrics::CoreKind;
 use crate::timefmt::LocalTime;
 
@@ -255,15 +255,44 @@ pub struct Strings {
     pub media_shuffle: &'static str,
     pub editing_board: &'static str,
     pub board_name: fn(Board) -> &'static str,
-    pub editing_scene: &'static str,
-    pub scene_name: fn(Scene) -> &'static str,
+    /// The submenu that puts a picture's layout back, and its choices: a built-in layout, or empty (None).
     pub reset_layout: &'static str,
+    pub reset_to: fn(Option<Preset>) -> &'static str,
     pub city_title: &'static str,
     pub city_message: &'static str,
     pub symbols_title: &'static str,
     pub symbols_message: &'static str,
     pub ok: &'static str,
     pub cancel: &'static str,
+
+    // Menu: desktops
+    pub desktop: &'static str,
+    pub previous_desktop: &'static str,
+    pub next_desktop: &'static str,
+    /// The desktop chosen falls back to this one while no machine answers.
+    pub desktop_falling_back: fn(&str) -> String,
+    /// The names of FleetStrip's own two desktops.
+    pub desktop_fleet: &'static str,
+    pub desktop_alone: &'static str,
+    pub new_desktop: &'static str,
+    pub duplicate_desktop: &'static str,
+    pub rename_desktop: &'static str,
+    pub delete_desktop: &'static str,
+    pub move_desktop_left: &'static str,
+    pub move_desktop_right: &'static str,
+    /// The submenu for the desktop shown while no machine answers, and its choice of none.
+    pub desktop_fallback: &'static str,
+    pub desktop_fallback_none: &'static str,
+    pub desktop_name_title: &'static str,
+    pub new_desktop_message: &'static str,
+    pub rename_desktop_message: &'static str,
+    pub delete_desktop_title: fn(&str) -> String,
+    pub delete_desktop_message: &'static str,
+    pub delete: &'static str,
+    /// A new desktop's name until the user gives one.
+    pub desktop_numbered: fn(usize) -> String,
+    /// The name of a copy of a desktop.
+    pub desktop_copy: fn(&str) -> String,
 
     // Menu: Claude Code
     pub claude_notify: &'static str,
@@ -568,18 +597,41 @@ pub static EN: Strings = Strings {
         Board::Standing => "Panel Standing (400 × 1920)",
         Board::Square => "Square Window (400 × 400)",
     },
-    editing_scene: "Layout",
-    scene_name: |s| match s {
-        Scene::Fleet => "With the Fleet",
-        Scene::Alone => "This Mac Alone",
+    reset_layout: "Reset Layout",
+    reset_to: |p| match p {
+        Some(Preset::Fleet) => "To the Fleet's Default",
+        Some(Preset::Alone) => "To This Mac's Default",
+        None => "Empty",
     },
-    reset_layout: "Reset to Default Layout",
     city_title: "City for the Weather",
     city_message: "A city's name, or its latitude and longitude such as 41.88, -87.63. Leave empty for the city of this Mac's time zone.",
     symbols_title: "Stock Symbols",
     symbols_message: "Symbols as Yahoo Finance writes them, separated by commas, for example: AAPL, NVDA, ^GSPC, 600519.SS, 0700.HK, BTC-USD",
     ok: "OK",
     cancel: "Cancel",
+
+    desktop: "Desktop",
+    previous_desktop: "Previous Desktop",
+    next_desktop: "Next Desktop",
+    desktop_falling_back: |n| format!("Showing “{n}”: no machine answers"),
+    desktop_fleet: "Fleet",
+    desktop_alone: "This Mac",
+    new_desktop: "New Desktop…",
+    duplicate_desktop: "Duplicate Desktop",
+    rename_desktop: "Rename Desktop…",
+    delete_desktop: "Delete Desktop…",
+    move_desktop_left: "Move Left",
+    move_desktop_right: "Move Right",
+    desktop_fallback: "When No Machine Answers, Show",
+    desktop_fallback_none: "This Desktop",
+    desktop_name_title: "Desktop Name",
+    new_desktop_message: "A name for the new desktop. It starts empty: right-click a free cell to add widgets.",
+    rename_desktop_message: "A new name for this desktop.",
+    delete_desktop_title: |n| format!("Delete “{n}”?"),
+    delete_desktop_message: "Its layouts are deleted with it.",
+    delete: "Delete",
+    desktop_numbered: |n| format!("Desktop {n}"),
+    desktop_copy: |n| format!("{n} Copy"),
 
     claude_notify: "Notify When Claude Replies",
     claude_sound: "Play a Sound When Claude Replies",
@@ -596,6 +648,7 @@ pub static EN: Strings = Strings {
 #
 # language    auto (match the system), en, zh-Hans
 # appearance  auto (match the system), light, dark
+# current_desktop  the desktop shown, by name: chosen in the menu, or by swiping on the floating window
 #
 # [sparkdash]
 # enabled     read the machines listed in sparkDash
@@ -630,10 +683,15 @@ pub static EN: Strings = Strings {
 # notify    true for a macOS notification
 # sound     true for a sound
 #
-# [[layout.strip.fleet]]  one table per widget of a picture, written by the menu's Edit Layout….
+# [[desktops]]  one table per desktop, in their order; written by the menu's Edit Layout….
+#               Left out: FleetStrip's own two, Fleet and This Mac.
+# name      its name
+# fallback  the desktop shown instead while no machine answers; left out, none
+# preset    the built-in layouts of its pictures not changed: fleet or alone; left out, empty
+#
+# [[desktops.strip]]  one table per widget of a picture of the desktop above.
 #   Pictures: strip (the panel lying, 20 x 4 cells), standing (on its end, 4 x 20),
-#   square (the square window, 4 x 4). Layouts: fleet (machines in the fleet), alone (this Mac alone).
-#   Delete a layout's tables to get its default back.
+#   square (the square window, 4 x 4). Delete a picture's tables to get its preset's layout back.
 # widget    clock, cpu, gpu, memory, sensors, network, disk, this-mac, fleet, machine, machines, llm,
 #           weather, stocks, claude, claude-usage, claude-tokens or media
 # at        its top-left cell, [column, row] from [0, 0]
@@ -887,18 +945,41 @@ pub static ZH_HANS: Strings = Strings {
         Board::Standing => "竖向屏幕（400 × 1920）",
         Board::Square => "方块悬浮窗（400 × 400）",
     },
-    editing_scene: "布局",
-    scene_name: |s| match s {
-        Scene::Fleet => "有机群时",
-        Scene::Alone => "仅本机时",
+    reset_layout: "恢复布局",
+    reset_to: |p| match p {
+        Some(Preset::Fleet) => "机群的默认布局",
+        Some(Preset::Alone) => "本机的默认布局",
+        None => "清空",
     },
-    reset_layout: "恢复默认布局",
     city_title: "天气的城市",
     city_message: "城市名，或经纬度，例如 31.23, 121.47。留空则用本机时区所在的城市。",
     symbols_title: "股票代码",
     symbols_message: "按 Yahoo 财经的写法，用逗号分隔，例如：AAPL, NVDA, ^GSPC, 600519.SS, 0700.HK, BTC-USD",
     ok: "好",
     cancel: "取消",
+
+    desktop: "桌面",
+    previous_desktop: "上一个桌面",
+    next_desktop: "下一个桌面",
+    desktop_falling_back: |n| format!("暂时显示“{n}”：机器都连不上"),
+    desktop_fleet: "机群",
+    desktop_alone: "本机",
+    new_desktop: "新建桌面…",
+    duplicate_desktop: "复制当前桌面",
+    rename_desktop: "重命名桌面…",
+    delete_desktop: "删除桌面…",
+    move_desktop_left: "左移",
+    move_desktop_right: "右移",
+    desktop_fallback: "机器都连不上时显示",
+    desktop_fallback_none: "不切换",
+    desktop_name_title: "桌面名称",
+    new_desktop_message: "给新桌面起个名字。新桌面是空的：在空格子上右键添加小组件。",
+    rename_desktop_message: "给这个桌面起个新名字。",
+    delete_desktop_title: |n| format!("删除“{n}”？"),
+    delete_desktop_message: "它的布局会一起删除。",
+    delete: "删除",
+    desktop_numbered: |n| format!("桌面 {n}"),
+    desktop_copy: |n| format!("{n} 副本"),
 
     claude_notify: "回复时发送系统通知",
     claude_sound: "回复时播放提示音",
@@ -915,6 +996,7 @@ pub static ZH_HANS: Strings = Strings {
 #
 # language    auto（跟随系统）、en、zh-Hans
 # appearance  auto（跟随系统）、light、dark
+# current_desktop  显示的桌面的名字：在菜单里选，或者在悬浮窗上滑动切换
 #
 # [sparkdash]
 # enabled     是否读取 sparkDash 里的机器
@@ -949,9 +1031,15 @@ pub static ZH_HANS: Strings = Strings {
 # notify    设为 true 时发送系统通知
 # sound     设为 true 时播放提示音
 #
-# [[layout.strip.fleet]]  画面上的小组件，每个一段；用菜单里的“编辑布局…”时自动写入。
+# [[desktops]]  每个桌面一段，按先后顺序；用菜单里的“编辑布局…”时自动写入。
+#               不写则是 FleetStrip 自带的两个：机群和本机。
+# name      桌面的名字
+# fallback  机器都连不上时改显示的桌面；不写则不切换
+# preset    没改过的画面用哪套自带布局：fleet（机群）或 alone（本机）；不写则是空的
+#
+# [[desktops.strip]]  上面那个桌面的某个画面上的小组件，每个一段。
 #   画面：strip（横放的屏幕，20 x 4 格）、standing（竖放，4 x 20）、square（方块悬浮窗，4 x 4）。
-#   布局：fleet（有机群时）、alone（仅本机时）。删掉某个布局的各段即恢复默认。
+#   删掉某个画面的各段，即恢复成 preset 的布局。
 # widget    clock、cpu、gpu、memory、sensors、network、disk、this-mac、fleet、machine、machines、llm、
 #           weather、stocks、claude、claude-usage、claude-tokens 或 media
 # at        左上角所在的格子，[列, 行]，从 [0, 0] 算起

@@ -6,6 +6,7 @@ pub mod claude;
 pub mod claude_tokens;
 pub mod claude_usage;
 pub mod config;
+pub mod desktop;
 pub mod editor;
 pub mod engine;
 pub mod feeds;

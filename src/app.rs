@@ -1,13 +1,14 @@
 //! The menu bar app: an icon with a menu, the floating window, and the engine
-//! behind them; and editing layouts in the floating window.
+//! behind them; editing layouts and desktops in the floating window.
 
 use crate::config::{self, Appearance, ClaudeSettings, FleetSource, Language, Orientation, WindowKind, WindowSettings};
+use crate::desktop::{self, Desktop};
 use crate::editor::{Editor, Target};
 use crate::engine::{Engine, Frame, PanelState, Replies, Status};
 use crate::feeds::stocks;
 use crate::floating::Pointer;
 use crate::i18n::{Lang, Strings};
-use crate::layout::{Board, Kind, Layouts, Scene, Widget};
+use crate::layout::{Board, Kind, Preset, Widget};
 use crate::{floating, icon, platform};
 use platform::LoginItem;
 use tao::event::{Event, StartCause};
@@ -264,8 +265,18 @@ enum Action {
     MediaFit(usize, bool),
     MediaShuffle(usize, bool),
     Board(Board),
-    Scene(Scene),
-    Reset,
+    /// Edits the desktop at this place.
+    Desktop(usize),
+    NewDesktop,
+    DuplicateDesktop,
+    RenameDesktop,
+    DeleteDesktop,
+    /// Moves the desktop edited one place earlier (-1) or later (1).
+    MoveDesktop(i32),
+    /// The desktop shown while no machine answers, by place; None for none.
+    Fallback(Option<usize>),
+    /// Puts the picture back to a built-in layout, or empties it.
+    Reset(Option<Preset>),
     Done,
 }
 
@@ -312,16 +323,16 @@ struct Editing {
     editor: Editor,
     /// The fraction of the picture's size the window shows it at.
     fraction: f64,
-    /// Every layout as last kept, to switch between them.
-    layouts: Layouts,
+    /// Every desktop as last kept; the editor's is at `editor.desktop`.
+    desktops: Vec<Desktop>,
     /// The menu last opened on the window, and what its items do.
     menu: Option<(Menu, Vec<(MenuId, Action)>)>,
 }
 
 /// The menu for a right-click on the layout being edited: on a widget, its
 /// size, options and removal; on a free cell, the widgets that fit there; then
-/// which layout to edit.
-fn edit_menu(t: &Strings, e: &Editor, target: Target, units: &[String]) -> (Menu, Vec<(MenuId, Action)>) {
+/// the desktops, which picture to edit, and putting it back.
+fn edit_menu(t: &Strings, e: &Editor, target: Target, units: &[String], desktops: &[Desktop]) -> (Menu, Vec<(MenuId, Action)>) {
     let menu = Menu::new();
     let mut actions = Vec::new();
     let mut item = |text: &str, enabled: bool, action: Action| {
@@ -388,16 +399,39 @@ fn edit_menu(t: &Strings, e: &Editor, target: Target, units: &[String]) -> (Menu
         }
     }
     let _ = menu.append(&PredefinedMenuItem::separator());
+    let here = e.desktop;
+    let d = Submenu::new(t.desktop, true);
+    for (i, desk) in desktops.iter().enumerate() {
+        let _ = d.append(&check(&desk.name, true, i == here, Action::Desktop(i)));
+    }
+    let _ = d.append(&PredefinedMenuItem::separator());
+    let many = desktops.len() > 1;
+    let _ = d.append_items(&[
+        &item(t.new_desktop, true, Action::NewDesktop),
+        &item(t.duplicate_desktop, true, Action::DuplicateDesktop),
+        &item(t.rename_desktop, true, Action::RenameDesktop),
+        &item(t.delete_desktop, many, Action::DeleteDesktop),
+        &PredefinedMenuItem::separator(),
+        &item(t.move_desktop_left, here > 0, Action::MoveDesktop(-1)),
+        &item(t.move_desktop_right, here + 1 < desktops.len(), Action::MoveDesktop(1)),
+        &PredefinedMenuItem::separator(),
+    ]);
+    let fallback = Submenu::new(t.desktop_fallback, many);
+    let current = desktops.get(here).map_or("", |d| d.fallback.as_str());
+    let _ = fallback.append(&check(t.desktop_fallback_none, true, current.is_empty(), Action::Fallback(None)));
+    for (i, desk) in desktops.iter().enumerate().filter(|&(i, _)| i != here) {
+        let _ = fallback.append(&check(&desk.name, true, desk.name == current, Action::Fallback(Some(i))));
+    }
+    let _ = d.append(&fallback);
     let boards = Submenu::new(t.editing_board, true);
     for b in Board::ALL {
         let _ = boards.append(&check((t.board_name)(b), true, b == e.board, Action::Board(b)));
     }
-    let scenes = Submenu::new(t.editing_scene, true);
-    for sc in [Scene::Fleet, Scene::Alone] {
-        let _ = scenes.append(&check((t.scene_name)(sc), true, sc == e.scene, Action::Scene(sc)));
+    let reset = Submenu::new(t.reset_layout, true);
+    for to in [Some(Preset::Fleet), Some(Preset::Alone), None] {
+        let _ = reset.append(&item((t.reset_to)(to), true, Action::Reset(to)));
     }
-    let _ = menu.append_items(&[&boards, &scenes]);
-    let _ = menu.append(&item(t.reset_layout, true, Action::Reset));
+    let _ = menu.append_items(&[&d, &boards, &reset]);
     let _ = menu.append(&PredefinedMenuItem::separator());
     let _ = menu.append(&MenuItem::new(t.edit_hint, false, None));
     let _ = menu.append(&item(t.done_editing, true, Action::Done));
@@ -510,7 +544,7 @@ pub fn run() -> ! {
                         });
                         eng.edit(Some((ed.editor.view(), ed.fraction)));
                         let units = status.as_ref().map(|s| s.units.clone()).unwrap_or_default();
-                        ed.menu = Some(edit_menu(lang.strings(), &ed.editor, target, &units));
+                        ed.menu = Some(edit_menu(lang.strings(), &ed.editor, target, &units, &ed.desktops));
                         if let Some((m, _)) = &ed.menu {
                             show_menu_at(m, &window);
                         }
@@ -589,17 +623,62 @@ pub fn run() -> ! {
                         }
                         Action::Board(board) => {
                             ed.fraction = window.edit(Some(board.size()));
-                            ed.editor = Editor::new(board, ed.editor.scene, ed.layouts.get(board, ed.editor.scene));
+                            let here = ed.editor.desktop;
+                            ed.editor = Editor::new(board, here, ed.desktops[here].get(board));
                             false
                         }
-                        Action::Scene(scene) => {
-                            ed.editor = Editor::new(ed.editor.board, scene, ed.layouts.get(ed.editor.board, scene));
+                        Action::Desktop(i) => {
+                            edit_desktop(ed, eng, i);
                             false
                         }
-                        Action::Reset => {
-                            ed.editor.reset();
-                            ed.layouts.set(ed.editor.board, ed.editor.scene, None);
-                            eng.save_layout(ed.editor.board, ed.editor.scene, None);
+                        Action::NewDesktop => {
+                            let suggested = desktop::unique(&ed.desktops, &(t.desktop_numbered)(ed.desktops.len() + 1), None);
+                            let name = platform::ask_text(t.desktop_name_title, t.new_desktop_message, &suggested, t.ok, t.cancel);
+                            if let Some(name) = name.filter(|n| !n.trim().is_empty()) {
+                                let i = desktop::add(&mut ed.desktops, ed.editor.desktop, Desktop::empty(&name));
+                                edit_desktop(ed, eng, i);
+                            }
+                            false
+                        }
+                        Action::DuplicateDesktop => {
+                            let mut copy = ed.desktops[ed.editor.desktop].clone();
+                            copy.name = (t.desktop_copy)(&copy.name);
+                            let i = desktop::add(&mut ed.desktops, ed.editor.desktop, copy);
+                            edit_desktop(ed, eng, i);
+                            false
+                        }
+                        Action::RenameDesktop => {
+                            let here = ed.editor.desktop;
+                            let old = ed.desktops[here].name.clone();
+                            let name = platform::ask_text(t.desktop_name_title, t.rename_desktop_message, &old, t.ok, t.cancel);
+                            if name.is_some_and(|n| desktop::rename(&mut ed.desktops, here, &n)) {
+                                eng.set_desktops(ed.desktops.clone(), here);
+                            }
+                            false
+                        }
+                        Action::DeleteDesktop => {
+                            let here = ed.editor.desktop;
+                            let title = (t.delete_desktop_title)(&ed.desktops[here].name);
+                            if ed.desktops.len() > 1 && platform::confirm(&title, t.delete_desktop_message, t.delete, t.cancel) {
+                                let i = desktop::remove(&mut ed.desktops, here);
+                                edit_desktop(ed, eng, i);
+                            }
+                            false
+                        }
+                        Action::MoveDesktop(by) => {
+                            ed.editor.desktop = desktop::shift(&mut ed.desktops, ed.editor.desktop, by);
+                            eng.set_desktops(ed.desktops.clone(), ed.editor.desktop);
+                            false
+                        }
+                        Action::Fallback(to) => {
+                            desktop::set_fallback(&mut ed.desktops, ed.editor.desktop, to);
+                            eng.set_desktops(ed.desktops.clone(), ed.editor.desktop);
+                            false
+                        }
+                        Action::Reset(to) => {
+                            ed.editor.reset(to);
+                            ed.desktops[ed.editor.desktop].reset(ed.editor.board, to);
+                            eng.set_desktops(ed.desktops.clone(), ed.editor.desktop);
                             false
                         }
                         Action::Done => {
@@ -624,13 +703,15 @@ pub fn run() -> ! {
                             Some(s) if s.orientation == Orientation::Vertical => Board::Standing,
                             _ => Board::Strip,
                         };
-                        let scene = s.map_or(Scene::Alone, |s| s.scene);
-                        let layouts = config::Store::open().current.layout;
-                        let editor = Editor::new(board, scene, layouts.get(board, scene));
+                        // The desktop chosen, also while its fallback is shown.
+                        let settings = config::Store::open().current;
+                        let desktops = settings.desktops();
+                        let here = desktop::find(&desktops, &settings.current_desktop);
+                        let editor = Editor::new(board, here, desktops[here].get(board));
                         let fraction = window.edit(Some(board.size()));
                         eng.edit(Some((editor.view(), fraction)));
                         items.edit_layout.set_text(t.done_editing);
-                        editing = Some(Editing { editor, fraction, layouts, menu: None });
+                        editing = Some(Editing { editor, fraction, desktops, menu: None });
                     }
                     return;
                 }
@@ -700,9 +781,17 @@ fn at(editor: &Editor, (x, y): (f64, f64)) -> (f32, f32) {
 
 /// Keeps the layout being edited, in the settings and for switching back to it.
 fn keep(eng: &Engine, ed: &mut Editing) {
-    let (board, scene) = (ed.editor.board, ed.editor.scene);
-    ed.layouts.set(board, scene, Some(ed.editor.items.clone()));
-    eng.save_layout(board, scene, Some(ed.editor.items.clone()));
+    let here = ed.editor.desktop;
+    ed.desktops[here].set(ed.editor.board, Some(ed.editor.items.clone()));
+    eng.set_desktops(ed.desktops.clone(), here);
+}
+
+/// Edits the desktop at `index`, which becomes the one chosen, on the same picture.
+fn edit_desktop(ed: &mut Editing, eng: &Engine, index: usize) {
+    let index = index.min(ed.desktops.len().saturating_sub(1));
+    let board = ed.editor.board;
+    ed.editor = Editor::new(board, index, ed.desktops.get(index).map(|d| d.get(board)).unwrap_or_default());
+    eng.set_desktops(ed.desktops.clone(), index);
 }
 
 fn stop_editing(editing: &mut Option<Editing>, eng: &Engine, window: &mut platform::FloatingWindow, items: &Items, t: &Strings) {

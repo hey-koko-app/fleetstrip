@@ -3,7 +3,7 @@
 //! language of `i18n`.
 
 use crate::i18n::Strings;
-use crate::layout::{self, Board, Placed, Scene, Widget};
+use crate::layout::{self, Board, Placed, Widget};
 use crate::render::{Canvas, Rect, Style, Weight};
 use crate::widgets::{self, Data};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -63,7 +63,8 @@ pub enum Hover {
 #[derive(Clone, Debug, PartialEq)]
 pub struct EditView {
     pub board: Board,
-    pub scene: Scene,
+    /// The desktop whose layout this is, by its place in the list.
+    pub desktop: usize,
     pub items: Vec<Placed>,
     pub selected: Option<usize>,
     pub hover: Option<Hover>,
@@ -236,4 +237,6 @@ mod tests {
             }
         }
     }
+
 }
+

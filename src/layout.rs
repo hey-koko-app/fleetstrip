@@ -2,8 +2,8 @@
 //! of nearly square cells, about 81 units a side with 14 between them, inside
 //! a margin of 16: 20 x 4 cells on the strip, 4 x 20 standing, 4 x 4 in the
 //! square. A widget covers a block of cells in one of the sizes it is drawn
-//! for, and widgets never overlap. Each picture has two layouts: one for when
-//! the fleet has machines in it, one for this machine alone.
+//! for, and widgets never overlap. Layouts belong to desktops (`desktop`): each
+//! desktop has one for each picture.
 
 use crate::render::Rect;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -77,12 +77,13 @@ impl Board {
     }
 }
 
-/// Which of a picture's two layouts is shown.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Scene {
-    /// Machines are in the fleet.
+/// The layouts FleetStrip comes with, which a desktop has until they are changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Preset {
+    /// This machine next to the machines of the fleet.
     Fleet,
-    /// No fleet, or no machine in it: this machine alone.
+    /// This machine alone.
     Alone,
 }
 
@@ -374,12 +375,12 @@ pub fn nearest_size(board: Board, items: &[Placed], index: usize, wanted: [u8; 2
     candidates.into_iter().filter(|&s| fits(board, items, Some(index), p.at, s)).min_by_key(|&s| (distance(s), s[0] as u16 * s[1] as u16))
 }
 
-/// The layout a picture has until the user changes it.
-pub fn default_layout(board: Board, scene: Scene) -> Vec<Placed> {
+/// A built-in layout of a picture.
+pub fn default_layout(board: Board, preset: Preset) -> Vec<Placed> {
     use Widget::*;
     let p = Placed::new;
-    match (board, scene) {
-        (Board::Strip, Scene::Alone) => vec![
+    match (board, preset) {
+        (Board::Strip, Preset::Alone) => vec![
             p(Clock, [0, 0], [4, 4]),
             p(Cpu, [4, 0], [5, 4]),
             p(Gpu, [9, 0], [3, 4]),
@@ -387,8 +388,8 @@ pub fn default_layout(board: Board, scene: Scene) -> Vec<Placed> {
             p(Sensors, [16, 0], [4, 1]),
             p(Network, [16, 1], [4, 3]),
         ],
-        (Board::Strip, Scene::Fleet) => vec![p(ThisMac, [0, 0], [5, 4]), p(Fleet, [5, 0], [15, 1]), p(Machines, [5, 1], [15, 3])],
-        (Board::Standing, Scene::Alone) => vec![
+        (Board::Strip, Preset::Fleet) => vec![p(ThisMac, [0, 0], [5, 4]), p(Fleet, [5, 0], [15, 1]), p(Machines, [5, 1], [15, 3])],
+        (Board::Standing, Preset::Alone) => vec![
             p(Clock, [0, 0], [4, 4]),
             p(Cpu, [0, 4], [4, 5]),
             p(Gpu, [0, 9], [4, 3]),
@@ -396,12 +397,13 @@ pub fn default_layout(board: Board, scene: Scene) -> Vec<Placed> {
             p(Sensors, [0, 16], [4, 1]),
             p(Network, [0, 17], [4, 3]),
         ],
-        (Board::Standing, Scene::Fleet) => vec![p(ThisMac, [0, 0], [4, 4]), p(Fleet, [0, 4], [4, 2]), p(Machines, [0, 6], [4, 14])],
+        (Board::Standing, Preset::Fleet) => vec![p(ThisMac, [0, 0], [4, 4]), p(Fleet, [0, 4], [4, 2]), p(Machines, [0, 6], [4, 14])],
         (Board::Square, _) => vec![p(Cpu, [0, 0], [2, 2]), p(Gpu, [2, 0], [2, 2]), p(Memory, [0, 2], [2, 2]), p(Sensors, [2, 2], [2, 2])],
     }
 }
 
-/// The two layouts of one picture, each None until the user changes it.
+/// The two layouts of one picture as versions before desktops kept them,
+/// each None until the user changed it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Scenes {
@@ -416,22 +418,16 @@ impl Scenes {
         self.fleet.is_none() && self.alone.is_none()
     }
 
-    fn get(&self, scene: Scene) -> Option<&Vec<Placed>> {
-        match scene {
-            Scene::Fleet => self.fleet.as_ref(),
-            Scene::Alone => self.alone.as_ref(),
-        }
-    }
-
-    fn slot(&mut self, scene: Scene) -> &mut Option<Vec<Placed>> {
-        match scene {
-            Scene::Fleet => &mut self.fleet,
-            Scene::Alone => &mut self.alone,
+    fn get(&self, preset: Preset) -> Option<&Vec<Placed>> {
+        match preset {
+            Preset::Fleet => self.fleet.as_ref(),
+            Preset::Alone => self.alone.as_ref(),
         }
     }
 }
 
-/// The layouts the user has made, as the settings file keeps them.
+/// The layouts as versions before desktops kept them (`[[layout.strip.fleet]]`):
+/// read, and moved into the two built-in desktops.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Layouts {
@@ -448,36 +444,20 @@ impl Layouts {
         self.strip.is_empty() && self.standing.is_empty() && self.square.is_empty()
     }
 
-    fn scenes(&self, board: Board) -> &Scenes {
-        match board {
+    /// The layout the user made for this picture and preset, if any.
+    pub fn get(&self, board: Board, preset: Preset) -> Option<Vec<Placed>> {
+        let scenes = match board {
             Board::Strip => &self.strip,
             Board::Standing => &self.standing,
             Board::Square => &self.square,
-        }
-    }
-
-    /// The layout shown: the user's, or the default one.
-    pub fn get(&self, board: Board, scene: Scene) -> Vec<Placed> {
-        match self.scenes(board).get(scene) {
-            Some(items) => items.clone(),
-            None => default_layout(board, scene),
-        }
-    }
-
-    /// Keeps a layout; None goes back to the default.
-    pub fn set(&mut self, board: Board, scene: Scene, items: Option<Vec<Placed>>) {
-        let scenes = match board {
-            Board::Strip => &mut self.strip,
-            Board::Standing => &mut self.standing,
-            Board::Square => &mut self.square,
         };
-        *scenes.slot(scene) = items;
+        scenes.get(preset).cloned()
     }
 }
 
 /// Reads a layout, leaving out widgets that are not understood (a misspelt or
 /// newer kind) instead of refusing the whole settings file.
-fn lenient<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<Placed>>, D::Error> {
+pub(crate) fn lenient<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<Placed>>, D::Error> {
     let Some(values) = Option::<Vec<toml::Value>>::deserialize(d)? else { return Ok(None) };
     let mut items = Vec::with_capacity(values.len());
     for v in values {
@@ -519,14 +499,14 @@ mod tests {
     #[test]
     fn default_layouts_fill_their_grids_with_allowed_sizes() {
         for board in Board::ALL {
-            for scene in [Scene::Fleet, Scene::Alone] {
-                let items = default_layout(board, scene);
-                assert_eq!(arrange(board, &items).len(), items.len(), "{board:?} {scene:?}");
+            for preset in [Preset::Fleet, Preset::Alone] {
+                let items = default_layout(board, preset);
+                assert_eq!(arrange(board, &items).len(), items.len(), "{board:?} {preset:?}");
                 let (cols, rows) = board.grid();
                 let area: u32 = items.iter().map(|p| p.size[0] as u32 * p.size[1] as u32).sum();
-                assert_eq!(area, cols as u32 * rows as u32, "{board:?} {scene:?}");
+                assert_eq!(area, cols as u32 * rows as u32, "{board:?} {preset:?}");
                 for p in &items {
-                    assert!(p.widget.kind().sizes().allows(p.size), "{board:?} {scene:?} {p:?}");
+                    assert!(p.widget.kind().sizes().allows(p.size), "{board:?} {preset:?} {p:?}");
                 }
             }
         }
@@ -546,7 +526,7 @@ mod tests {
 
     #[test]
     fn new_widgets_take_the_smallest_size_that_fits() {
-        let items = default_layout(Board::Square, Scene::Alone);
+        let items = default_layout(Board::Square, Preset::Alone);
         assert_eq!(place_new(Board::Square, &items, Kind::Clock, [1, 1]), None);
         let some: Vec<Placed> = items.into_iter().take(2).collect();
         // The clock's smallest size is two cells wide; at the right edge it moves left to fit.
@@ -565,50 +545,16 @@ mod tests {
     }
 
     #[test]
-    fn layouts_read_and_write_as_toml() {
-        let mut layouts = Layouts::default();
-        layouts.set(
-            Board::Strip,
-            Scene::Fleet,
-            Some(vec![
-                Placed::new(Widget::ThisMac, [0, 0], [5, 4]),
-                Placed::new(Widget::Machine { name: "DGX-Spark0".into() }, [5, 0], [3, 3]),
-                Placed::new(Widget::Stocks { symbols: vec!["AAPL".into()] }, [8, 0], [4, 2]),
-                Placed::new(Widget::Weather { city: String::new() }, [12, 0], [4, 2]),
-            ]),
-        );
-        let text = toml::to_string(&layouts).unwrap();
-        assert!(text.contains("[[strip.fleet]]"), "{text}");
-        assert!(text.contains("widget = \"this-mac\""), "{text}");
-        assert!(text.contains("at = [5, 0]"), "{text}");
-        assert!(!text.contains("city"), "{text}");
-        assert!(!text.contains("standing"), "{text}");
-        assert_eq!(toml::from_str::<Layouts>(&text).unwrap(), layouts);
-    }
-
-    #[test]
-    fn media_options_are_written_only_when_not_the_default() {
-        let text = "[[strip.alone]]\nwidget = \"media\"\npath = \"~/Pictures/Panel\"\nat = [0, 0]\nsize = [8, 4]\n";
+    fn layouts_of_earlier_versions_are_read() {
+        let text = "[[strip.fleet]]\nwidget = \"this-mac\"\nat = [0, 0]\nsize = [5, 4]\n\n\
+                    [[strip.fleet]]\nwidget = \"teapot\"\nat = [5, 0]\nsize = [2, 2]\n\n\
+                    [[square.alone]]\nwidget = \"media\"\npath = \"~/Pictures/Panel\"\nat = [0, 0]\nsize = [4, 4]\n";
         let layouts: Layouts = toml::from_str(text).unwrap();
+        // A widget not understood is left out, not the whole layout.
+        assert_eq!(layouts.get(Board::Strip, Preset::Fleet), Some(vec![Placed::new(Widget::ThisMac, [0, 0], [5, 4])]));
         let media = Widget::Media { path: "~/Pictures/Panel".into(), seconds: MEDIA_SECONDS, fit: false, shuffle: false };
-        assert_eq!(layouts.get(Board::Strip, Scene::Alone), vec![Placed::new(media, [0, 0], [8, 4])]);
-        let written = toml::to_string(&layouts).unwrap();
-        assert!(!written.contains("seconds") && !written.contains("fit") && !written.contains("shuffle"), "{written}");
-        let mut other = Layouts::default();
-        let fit = Widget::Media { path: String::new(), seconds: 30, fit: true, shuffle: true };
-        other.set(Board::Square, Scene::Fleet, Some(vec![Placed::new(fit, [0, 0], [4, 4])]));
-        let written = toml::to_string(&other).unwrap();
-        assert!(written.contains("seconds = 30") && written.contains("fit = true") && written.contains("shuffle = true"), "{written}");
-        assert_eq!(toml::from_str::<Layouts>(&written).unwrap(), other);
-    }
-
-    #[test]
-    fn widgets_not_understood_are_left_out() {
-        let text = "[[strip.alone]]\nwidget = \"clock\"\nat = [0, 0]\nsize = [4, 4]\n\n\
-                    [[strip.alone]]\nwidget = \"teapot\"\nat = [4, 0]\nsize = [2, 2]\n";
-        let layouts: Layouts = toml::from_str(text).unwrap();
-        assert_eq!(layouts.get(Board::Strip, Scene::Alone), vec![Placed::new(Widget::Clock, [0, 0], [4, 4])]);
-        // Untouched layouts stay the defaults.
-        assert_eq!(layouts.get(Board::Strip, Scene::Fleet), default_layout(Board::Strip, Scene::Fleet));
+        assert_eq!(layouts.get(Board::Square, Preset::Alone), Some(vec![Placed::new(media, [0, 0], [4, 4])]));
+        assert_eq!(layouts.get(Board::Strip, Preset::Alone), None);
+        assert!(!layouts.is_empty() && Layouts::default().is_empty());
     }
 }

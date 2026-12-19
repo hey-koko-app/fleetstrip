@@ -3,12 +3,12 @@
 //! ```text
 //! fleetstrip snapshot OUT.png [local|live|demo|demo-local|demo-widgets|busy|many|few|calibration|square|demo-square]
 //!                             [--lang en|zh-Hans] [--appearance light|dark] [--scale N]
-//!                             [--vertical|--horizontal] [--edit]
+//!                             [--vertical|--horizontal] [--edit] [--desktop NAME]
 //! ```
 //!
 //! "local" and "live" use real readings (live also reads the fleet) and the
-//! layouts of the settings file, with real weather and quotes if they show
-//! any. "demo", "demo-local" and "demo-widgets" are made of fixed sample data
+//! desktop shown as the settings file has it, or the one `--desktop` names,
+//! with real weather and quotes if they show any. "demo", "demo-local" and "demo-widgets" are made of fixed sample data
 //! only, in the default layouts or (demo-widgets) one with the widgets of
 //! other kinds, for the README; the others mix this Mac's readings with invented
 //! machines. "square" and "demo-square" draw the floating window's square
@@ -22,7 +22,7 @@ use crate::config::{Appearance, FleetSource, Language, Orientation, Store};
 use crate::feeds::stocks::{self, Quote};
 use crate::feeds::weather::{self, Day, Forecast, Hour, Report, Sky};
 use crate::fleet::{Alert, Fleet, Llm, Unit, sparkdash, ssh};
-use crate::layout::{Board, DEFAULT_SYMBOLS, Placed, Scene, Widget};
+use crate::layout::{Board, DEFAULT_SYMBOLS, Placed, Preset, Widget};
 use crate::metrics::{CoreGroup, CoreKind, History, LocalSnapshot, Sampler};
 use crate::platform;
 use crate::render::Canvas;
@@ -35,12 +35,13 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 pub fn run(args: &[String]) -> Result<(), String> {
-    let usage = "fleetstrip snapshot OUT.png [local|live|demo|demo-local|demo-widgets|busy|many|few|calibration|square|demo-square] [--lang en|zh-Hans] [--appearance light|dark] [--scale N] [--vertical|--horizontal] [--edit]";
+    let usage = "fleetstrip snapshot OUT.png [local|live|demo|demo-local|demo-widgets|busy|many|few|calibration|square|demo-square] [--lang en|zh-Hans] [--appearance light|dark] [--scale N] [--vertical|--horizontal] [--edit] [--desktop NAME]";
     let settings = Store::open().current;
     let (mut language, mut appearance) = (settings.language, settings.appearance);
     let mut scale = 1.0f32;
     let mut vertical = settings.display.orientation == Orientation::Vertical;
     let mut edit = false;
+    let mut desktop_name: Option<String> = None;
     let mut positional = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -62,6 +63,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "--vertical" => vertical = true,
             "--edit" => edit = true,
             "--horizontal" => vertical = false,
+            "--desktop" => desktop_name = Some(it.next().ok_or(usage)?.clone()),
             "--scale" => {
                 scale = it.next().and_then(|v| v.parse().ok()).filter(|v| (0.1..=4.0).contains(v)).ok_or(usage)?;
             }
@@ -162,11 +164,19 @@ pub fn run(args: &[String]) -> Result<(), String> {
     } else {
         Board::Strip
     };
-    let scene = if fleet.as_ref().is_some_and(|f| !f.units.is_empty()) { Scene::Fleet } else { Scene::Alone };
+    let answers = fleet.as_ref().is_some_and(|f| !f.units.is_empty());
+    let desktops = settings.desktops();
+    let shown = match &desktop_name {
+        Some(name) => desktops.iter().position(|d| &d.name == name).ok_or_else(|| {
+            let names: Vec<&str> = desktops.iter().map(|d| d.name.as_str()).collect();
+            format!("no desktop named {name:?}; the desktops are {names:?}")
+        })?,
+        None => crate::desktop::shown(&desktops, crate::desktop::find(&desktops, &settings.current_desktop), answers),
+    };
     let items = match mode {
         "demo-widgets" => showcase(board),
-        m if m.starts_with("demo") => crate::layout::default_layout(board, scene),
-        _ => settings.layout.get(board, scene),
+        m if m.starts_with("demo") => crate::layout::default_layout(board, if answers { Preset::Fleet } else { Preset::Alone }),
+        _ => desktops[shown].get(board),
     };
     let (forecasts, quotes) = if mode.starts_with("demo") {
         let forecast = Report::Ready(demo_forecast(lang == crate::i18n::Lang::ZhHans));
@@ -225,7 +235,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         let (cols, rows) = board.grid();
         let free = (0..rows).flat_map(|y| (0..cols).map(move |x| [x, y])).find(|&c| crate::layout::widget_at(&items, c).is_none());
         let hover = free.map(Hover::Cell).or((items.len() > 1).then_some(Hover::Widget(1)));
-        EditView { board, scene, items: items.clone(), selected: Some(0), hover, ghost: None }
+        EditView { board, desktop: shown, items: items.clone(), selected: Some(0), hover, ghost: None }
     });
     let frame = |c: &mut Canvas| {
         if mode == "calibration" {

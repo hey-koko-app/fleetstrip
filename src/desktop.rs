@@ -1,0 +1,310 @@
+//! Desktops: named sets of layouts, one for each picture, shown one at a time
+//! and switched between as a whole. FleetStrip comes with two: the fleet, and
+//! this machine alone, which the fleet's desktop falls back to while no
+//! machine answers. The user can add, copy, rename, remove and reorder them.
+
+use crate::layout::{self, Board, Layouts, Placed, Preset};
+use serde::{Deserialize, Serialize};
+
+/// One desktop. A picture whose layout is None shows the preset's layout, or
+/// nothing on a desktop without a preset.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Desktop {
+    pub name: String,
+    /// The desktop shown instead while no machine of the fleet answers; empty for none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub fallback: String,
+    /// The built-in layouts it has until they are changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<Preset>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "layout::lenient")]
+    pub strip: Option<Vec<Placed>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "layout::lenient")]
+    pub standing: Option<Vec<Placed>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "layout::lenient")]
+    pub square: Option<Vec<Placed>>,
+}
+
+impl Desktop {
+    /// A desktop with nothing on it.
+    pub fn empty(name: &str) -> Self {
+        Self { name: name.into(), fallback: String::new(), preset: None, strip: None, standing: None, square: None }
+    }
+
+    fn slot(&self, board: Board) -> &Option<Vec<Placed>> {
+        match board {
+            Board::Strip => &self.strip,
+            Board::Standing => &self.standing,
+            Board::Square => &self.square,
+        }
+    }
+
+    /// The layout of a picture: the user's, or the preset's.
+    pub fn get(&self, board: Board) -> Vec<Placed> {
+        match self.slot(board) {
+            Some(items) => items.clone(),
+            None => self.preset.map(|p| layout::default_layout(board, p)).unwrap_or_default(),
+        }
+    }
+
+    /// Keeps a layout; None goes back to the preset's.
+    pub fn set(&mut self, board: Board, items: Option<Vec<Placed>>) {
+        let slot = match board {
+            Board::Strip => &mut self.strip,
+            Board::Standing => &mut self.standing,
+            Board::Square => &mut self.square,
+        };
+        *slot = items;
+    }
+
+    /// Puts a picture back to a built-in layout, or empties it (None).
+    pub fn reset(&mut self, board: Board, to: Option<Preset>) {
+        if to.is_some() && to == self.preset {
+            self.set(board, None);
+        } else {
+            self.set(board, Some(to.map(|p| layout::default_layout(board, p)).unwrap_or_default()));
+        }
+    }
+}
+
+/// The two desktops FleetStrip comes with, named `fleet` and `alone`, with the
+/// layouts an earlier version kept in `legacy`.
+pub fn builtin(fleet: &str, alone: &str, legacy: &Layouts) -> Vec<Desktop> {
+    let make = |name: &str, preset: Preset, fallback: &str| {
+        let mut d = Desktop { preset: Some(preset), fallback: fallback.into(), ..Desktop::empty(name) };
+        for board in Board::ALL {
+            d.set(board, legacy.get(board, preset));
+        }
+        d
+    };
+    vec![make(fleet, Preset::Fleet, alone), make(alone, Preset::Alone, "")]
+}
+
+/// The desktop with this name, the first if none has it.
+pub fn find(desktops: &[Desktop], name: &str) -> usize {
+    desktops.iter().position(|d| d.name == name).unwrap_or(0)
+}
+
+/// The desktop shown while `current` is chosen: its fallback, while no machine
+/// answers and it has one; otherwise itself. Only one step: a fallback's own
+/// fallback is not followed.
+pub fn shown(desktops: &[Desktop], current: usize, fleet_answers: bool) -> usize {
+    let Some(d) = desktops.get(current) else { return 0 };
+    if fleet_answers || d.fallback.is_empty() {
+        return current;
+    }
+    desktops.iter().position(|o| o.name == d.fallback).unwrap_or(current)
+}
+
+/// The desktop to choose to go `by` steps from the one shown, `from`: the next
+/// one that shows something else, passing over those that would fall back to
+/// what is shown now. `from` itself if every one would.
+pub fn step(desktops: &[Desktop], from: usize, by: i32, fleet_answers: bool) -> usize {
+    let n = desktops.len() as i64;
+    for k in 1..n {
+        let to = (from as i64 + by.signum() as i64 * k).rem_euclid(n) as usize;
+        if shown(desktops, to, fleet_answers) != from {
+            return to;
+        }
+    }
+    from
+}
+
+/// `name` if no other desktop than `skip` has it, else `name 2`, `name 3`…
+pub fn unique(desktops: &[Desktop], name: &str, skip: Option<usize>) -> String {
+    let taken = |n: &str| desktops.iter().enumerate().any(|(i, d)| Some(i) != skip && d.name == n);
+    if !taken(name) {
+        return name.to_string();
+    }
+    (2..).map(|k| format!("{name} {k}")).find(|n| !taken(n)).unwrap_or_default()
+}
+
+/// Adds `desktop` after the one at `after`, with a name no other has. Returns its index.
+pub fn add(desktops: &mut Vec<Desktop>, after: usize, mut desktop: Desktop) -> usize {
+    desktop.name = unique(desktops, desktop.name.trim(), None);
+    let at = (after + 1).min(desktops.len());
+    desktops.insert(at, desktop);
+    at
+}
+
+/// Renames a desktop; fallbacks to it follow. False if the name is empty or unchanged.
+pub fn rename(desktops: &mut [Desktop], index: usize, name: &str) -> bool {
+    let name = name.trim();
+    let Some(old) = desktops.get(index).map(|d| d.name.clone()) else { return false };
+    if name.is_empty() || name == old {
+        return false;
+    }
+    let name = unique(desktops, name, Some(index));
+    for d in desktops.iter_mut() {
+        if d.fallback == old {
+            d.fallback = name.clone();
+        }
+    }
+    desktops[index].name = name;
+    true
+}
+
+/// Removes a desktop, never the last one; fallbacks to it are dropped.
+/// Returns the index of the desktop to show instead.
+pub fn remove(desktops: &mut Vec<Desktop>, index: usize) -> usize {
+    if desktops.len() <= 1 || index >= desktops.len() {
+        return index.min(desktops.len().saturating_sub(1));
+    }
+    let gone = desktops.remove(index);
+    for d in desktops.iter_mut() {
+        if d.fallback == gone.name {
+            d.fallback.clear();
+        }
+    }
+    index.min(desktops.len() - 1)
+}
+
+/// Moves a desktop one place earlier (`by` < 0) or later. Returns where it is now.
+pub fn shift(desktops: &mut [Desktop], index: usize, by: i32) -> usize {
+    let to = index as i64 + by.signum() as i64;
+    if index >= desktops.len() || to < 0 || to >= desktops.len() as i64 {
+        return index;
+    }
+    desktops.swap(index, to as usize);
+    to as usize
+}
+
+/// Which desktop the one at `index` falls back to while no machine answers; None for none.
+pub fn set_fallback(desktops: &mut [Desktop], index: usize, to: Option<usize>) {
+    let name = to.filter(|&t| t != index).and_then(|t| desktops.get(t)).map(|d| d.name.clone()).unwrap_or_default();
+    if let Some(d) = desktops.get_mut(index) {
+        d.fallback = name;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::{MEDIA_SECONDS, Widget};
+
+    fn two() -> Vec<Desktop> {
+        builtin("Fleet", "This Mac", &Layouts::default())
+    }
+
+    #[test]
+    fn the_builtin_desktops_have_the_default_layouts() {
+        let d = two();
+        assert_eq!(d[0].get(Board::Strip), layout::default_layout(Board::Strip, Preset::Fleet));
+        assert_eq!(d[1].get(Board::Standing), layout::default_layout(Board::Standing, Preset::Alone));
+        assert_eq!(d[0].fallback, "This Mac");
+        assert!(Desktop::empty("Photos").get(Board::Square).is_empty());
+    }
+
+    #[test]
+    fn layouts_of_earlier_versions_move_into_the_builtin_desktops() {
+        let text = "[[strip.fleet]]\nwidget = \"claude\"\nat = [0, 0]\nsize = [4, 4]\n\n\
+                    [[square.alone]]\nwidget = \"clock\"\nat = [0, 0]\nsize = [4, 4]\n";
+        let legacy: Layouts = toml::from_str(text).unwrap();
+        let d = builtin("Fleet", "This Mac", &legacy);
+        assert_eq!(d[0].get(Board::Strip), vec![Placed::new(Widget::Claude, [0, 0], [4, 4])]);
+        assert_eq!(d[1].get(Board::Square), vec![Placed::new(Widget::Clock, [0, 0], [4, 4])]);
+        // Pictures not changed then keep following the defaults.
+        assert_eq!(d[0].standing, None);
+        assert_eq!(d[1].get(Board::Strip), layout::default_layout(Board::Strip, Preset::Alone));
+    }
+
+    #[test]
+    fn desktops_read_and_write_as_toml() {
+        #[derive(Serialize, Deserialize, PartialEq, Debug)]
+        struct File {
+            desktops: Vec<Desktop>,
+        }
+        let mut d = two();
+        d[0].set(Board::Strip, Some(vec![Placed::new(Widget::Stocks { symbols: vec!["AAPL".into()] }, [8, 0], [4, 2])]));
+        let mut photos = Desktop::empty("Photos");
+        let media = Widget::Media { path: "~/Pictures/Panel".into(), seconds: MEDIA_SECONDS, fit: false, shuffle: false };
+        photos.set(Board::Strip, Some(vec![Placed::new(media, [0, 0], [20, 4])]));
+        let fit = Widget::Media { path: String::new(), seconds: 30, fit: true, shuffle: true };
+        photos.set(Board::Square, Some(vec![Placed::new(fit, [0, 0], [4, 4])]));
+        d.push(photos);
+        let file = File { desktops: d };
+        let text = toml::to_string(&file).unwrap();
+        assert!(text.contains("[[desktops]]\nname = \"Fleet\"\nfallback = \"This Mac\"\npreset = \"fleet\""), "{text}");
+        assert!(text.contains("[[desktops.strip]]\nwidget = \"stocks\""), "{text}");
+        // Options at their defaults are left out.
+        assert!(text.contains("path = \"~/Pictures/Panel\"\nat = [0, 0]"), "{text}");
+        assert!(text.contains("seconds = 30") && text.contains("fit = true") && text.contains("shuffle = true"), "{text}");
+        // Pictures not changed are not written.
+        assert!(!text.contains("standing"), "{text}");
+        assert_eq!(toml::from_str::<File>(&text).unwrap(), file);
+        // A widget not understood is left out, not the desktop.
+        let text = "[[desktops]]\nname = \"A\"\n[[desktops.strip]]\nwidget = \"teapot\"\nat = [0, 0]\nsize = [2, 2]\n\
+                    [[desktops.strip]]\nwidget = \"clock\"\nat = [2, 0]\nsize = [2, 2]\n";
+        let read: File = toml::from_str(text).unwrap();
+        assert_eq!(read.desktops[0].get(Board::Strip), vec![Placed::new(Widget::Clock, [2, 0], [2, 2])]);
+    }
+
+    #[test]
+    fn the_fleet_desktop_falls_back_while_no_machine_answers() {
+        let d = two();
+        assert_eq!(shown(&d, 0, true), 0);
+        assert_eq!(shown(&d, 0, false), 1);
+        assert_eq!(shown(&d, 1, false), 1);
+        // A fallback that names no desktop is ignored.
+        let mut lost = two();
+        lost[0].fallback = "Gone".into();
+        assert_eq!(shown(&lost, 0, false), 0);
+        assert_eq!(find(&d, "This Mac"), 1);
+        assert_eq!(find(&d, "Gone"), 0);
+    }
+
+    #[test]
+    fn stepping_passes_over_desktops_that_would_show_the_same() {
+        let mut d = two();
+        d.push(Desktop::empty("Photos"));
+        assert_eq!(step(&d, 0, 1, true), 1);
+        assert_eq!(step(&d, 2, 1, true), 0);
+        assert_eq!(step(&d, 0, -1, true), 2);
+        // No machine answers: Fleet would show This Mac, so from This Mac it is passed over.
+        assert_eq!(step(&d, 1, 1, false), 2);
+        // Onwards from Photos, Fleet is chosen, and shows This Mac until the machines answer.
+        assert_eq!(step(&d, 2, 1, false), 0);
+        assert_eq!(step(&d, 1, -1, false), 2);
+        // Only Fleet and This Mac: nothing else to show.
+        assert_eq!(step(&two(), 1, 1, false), 1);
+    }
+
+    #[test]
+    fn adding_renaming_moving_and_removing() {
+        let mut d = two();
+        let i = add(&mut d, 0, Desktop::empty(" This Mac "));
+        assert_eq!((i, d[1].name.as_str()), (1, "This Mac 2"));
+        assert!(rename(&mut d, 2, "Mac"));
+        // The fallback follows the rename.
+        assert_eq!(d[0].fallback, "Mac");
+        assert!(!rename(&mut d, 2, "  "));
+        assert!(rename(&mut d, 1, "Mac"));
+        assert_eq!(d[1].name, "Mac 2");
+        assert_eq!(shift(&mut d, 1, -1), 0);
+        assert_eq!(d[0].name, "Mac 2");
+        assert_eq!(shift(&mut d, 0, -1), 0);
+        set_fallback(&mut d, 0, Some(2));
+        assert_eq!(d[0].fallback, "Mac");
+        set_fallback(&mut d, 0, Some(0));
+        assert_eq!(d[0].fallback, "");
+        // Removing Mac drops Fleet's fallback to it.
+        assert_eq!(remove(&mut d, 2), 1);
+        assert_eq!(d[1].fallback, "");
+        assert_eq!(remove(&mut d, 1), 0);
+        // The last one stays.
+        assert_eq!(remove(&mut d, 0), 0);
+        assert_eq!(d.len(), 1);
+    }
+
+    #[test]
+    fn resetting_goes_back_to_a_preset_or_empties() {
+        let mut d = two();
+        d[0].set(Board::Strip, Some(vec![]));
+        d[0].reset(Board::Strip, Some(Preset::Fleet));
+        assert_eq!(d[0].strip, None);
+        d[0].reset(Board::Strip, Some(Preset::Alone));
+        assert_eq!(d[0].get(Board::Strip), layout::default_layout(Board::Strip, Preset::Alone));
+        d[0].reset(Board::Strip, None);
+        assert_eq!(d[0].strip, Some(vec![]));
+    }
+}

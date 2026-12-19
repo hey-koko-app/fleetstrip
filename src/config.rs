@@ -9,6 +9,7 @@
 //! the command line. Settings left by earlier versions in
 //! ~/Library/Application Support/FleetStrip are copied over once.
 
+use crate::desktop::{self, Desktop};
 use crate::i18n::Lang;
 use crate::layout::Layouts;
 use crate::platform;
@@ -46,6 +47,9 @@ pub enum Appearance {
 pub struct Settings {
     pub language: Language,
     pub appearance: Appearance,
+    /// The desktop chosen, by name; the first when none has this name.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub current_desktop: String,
     pub sparkdash: SparkDashSettings,
     pub display: DisplaySettings,
     pub window: WindowSettings,
@@ -55,7 +59,12 @@ pub struct Settings {
     /// Machines FleetStrip reads itself over SSH. When any are listed, sparkDash is not asked.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub machines: Vec<MachineSettings>,
-    /// The layouts the user has changed; the others are the defaults.
+    /// The desktops and their layouts. Empty until the user changes one: until
+    /// then FleetStrip's own two, named in the user's language.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub desktops: Vec<Desktop>,
+    /// Layouts as versions before desktops kept them. Moved into the desktops
+    /// when these are first changed, and kept until then.
     #[serde(skip_serializing_if = "Layouts::is_empty")]
     pub layout: Layouts,
 }
@@ -315,6 +324,30 @@ impl Settings {
         normalize_address(&self.sparkdash.address)
     }
 
+    /// The desktops: the user's, or FleetStrip's own two with the layouts an
+    /// earlier version kept.
+    pub fn desktops(&self) -> Vec<Desktop> {
+        if !self.desktops.is_empty() {
+            return self.desktops.clone();
+        }
+        let t = self.language.resolve().strings();
+        desktop::builtin(t.desktop_fleet, t.desktop_alone, &self.layout)
+    }
+
+    /// The desktops, made the user's own to change, with the layouts of an earlier version moved in.
+    pub fn desktops_mut(&mut self) -> &mut Vec<Desktop> {
+        if self.desktops.is_empty() {
+            self.desktops = self.desktops();
+            self.layout = Layouts::default();
+        }
+        &mut self.desktops
+    }
+
+    /// Whether the settings still keep layouts as an earlier version wrote them.
+    pub fn has_old_layouts(&self) -> bool {
+        !self.layout.is_empty()
+    }
+
     pub fn fleet_source(&self) -> FleetSource {
         if !self.machines.is_empty() {
             FleetSource::Machines
@@ -483,12 +516,14 @@ mod tests {
             weather: WeatherSettings { unit: TemperatureUnit::Celsius },
             stocks: StocksSettings { rising: Rising::Red },
             claude: ClaudeSettings { notify: true, sound: false },
-            layout: {
-                use crate::layout::{Board, Placed, Scene, Widget};
-                let mut l = Layouts::default();
-                l.set(Board::Square, Scene::Alone, Some(vec![Placed::new(Widget::Weather { city: "上海".into() }, [0, 0], [4, 4])]));
-                l
+            current_desktop: "天气".into(),
+            desktops: {
+                use crate::layout::{Board, Placed, Widget};
+                let mut d = Desktop::empty("天气");
+                d.set(Board::Square, Some(vec![Placed::new(Widget::Weather { city: "上海".into() }, [0, 0], [4, 4])]));
+                vec![d]
             },
+            layout: Layouts::default(),
         };
         let text = render(&s).unwrap();
         assert!(text.contains("language = \"zh-Hans\""));
@@ -497,10 +532,33 @@ mod tests {
         assert!(text.contains("show = \"square\""));
         assert!(text.contains("orientation = \"vertical\""));
         assert!(text.contains("position = [1200, -40]"));
-        assert!(text.contains("[[layout.square.alone]]"), "{text}");
+        assert!(text.contains("current_desktop = \"天气\""), "{text}");
+        assert!(text.contains("[[desktops]]\nname = \"天气\"\n\n[[desktops.square]]"), "{text}");
         assert!(text.contains("rising = \"red\""));
         assert!(text.contains("[claude]\nnotify = true\nsound = false"), "{text}");
         assert_eq!(toml::from_str::<Settings>(&text).unwrap(), s);
+    }
+
+    #[test]
+    fn layouts_of_earlier_versions_move_into_desktops_when_these_change() {
+        use crate::layout::{Board, Placed, Widget};
+        let text = "language = \"en\"\n[[layout.strip.fleet]]\nwidget = \"claude\"\nat = [0, 0]\nsize = [4, 4]\n";
+        let mut s: Settings = toml::from_str(text).unwrap();
+        assert!(s.has_old_layouts());
+        let d = s.desktops();
+        assert_eq!((d[0].name.as_str(), d[1].name.as_str()), ("Fleet", "This Mac"));
+        assert_eq!(d[0].get(Board::Strip), vec![Placed::new(Widget::Claude, [0, 0], [4, 4])]);
+        // Written again unchanged, the old layouts stay.
+        let again: Settings = toml::from_str(&render(&s).unwrap()).unwrap();
+        assert_eq!(again, s);
+        s.desktops_mut()[1].name = "Mac".into();
+        assert!(!s.has_old_layouts());
+        let text = render(&s).unwrap();
+        assert!(!text.contains("[[layout") && text.contains("[[desktops.strip]]\nwidget = \"claude\""), "{text}");
+        assert_eq!(toml::from_str::<Settings>(&text).unwrap().desktops()[0].get(Board::Strip), d[0].get(Board::Strip));
+        // Nothing changed: FleetStrip's own two, in the language of the settings.
+        let zh: Settings = toml::from_str("language = \"zh-Hans\"\n").unwrap();
+        assert_eq!(zh.desktops()[0].name, "机群");
     }
 
     #[test]

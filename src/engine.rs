@@ -1,16 +1,18 @@
 //! Once a second, on the full second: read, draw, send. Runs on its own thread.
-//! Draws the panel's picture and, while it is shown, the floating window's.
+//! Draws the panel's picture and, while it is shown, the floating window's:
+//! the desktop chosen, or its fallback while no machine answers.
 
 use crate::claude::{self, Session};
 use crate::claude_tokens;
 use crate::claude_usage;
 use crate::media;
+use crate::desktop::{self, Desktop};
 use crate::config::{Appearance, ClaudeSettings, FleetSource, Language, Orientation, Store, WindowKind, WindowSettings};
 use crate::feeds::{stocks, weather};
 use crate::fleet::{Fleet, sparkdash, ssh};
 use crate::floating;
 use crate::i18n::Lang;
-use crate::layout::{self, Board, DEFAULT_SYMBOLS, Placed, Scene, Widget};
+use crate::layout::{self, Board, DEFAULT_SYMBOLS, Placed, Widget};
 use crate::metrics::{History, Sampler};
 use crate::output;
 use crate::panel::PanelError;
@@ -47,8 +49,10 @@ pub struct Status {
     /// The language in use, with `Language::Auto` resolved.
     pub lang: Lang,
     pub window: WindowSettings,
-    /// Which of its layouts the panel shows.
-    pub scene: Scene,
+    /// The desktops by name, the one chosen, and the one shown: another while it falls back.
+    pub desktops: Vec<String>,
+    pub desktop: usize,
+    pub showing: usize,
     /// The machines of the fleet, by the names they are shown with.
     pub units: Vec<String>,
     pub claude: ClaudeSettings,
@@ -70,6 +74,13 @@ pub struct Frame {
     pub outline: Rgba,
 }
 
+/// Which desktop to choose: one by its place, or the one so many steps on from the one shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Move {
+    To(usize),
+    By(i32),
+}
+
 enum Command {
     Calibrate(Duration),
     Orientation(Orientation),
@@ -83,8 +94,10 @@ enum Command {
     Backing(f64),
     /// The layout being edited, shown in the floating window at this fraction of its size; None when done.
     Edit(Option<(EditView, f64)>),
-    /// A layout to keep, or None to go back to the default one.
-    SaveLayout(Board, Scene, Option<Vec<Placed>>),
+    /// The desktops as edited, and which of them is chosen.
+    Desktops(Vec<Desktop>, usize),
+    /// Another desktop chosen from the menu, or by a swipe.
+    Switch(Move),
     /// A click on the floating window, at this point of its picture.
     Click((f64, f64)),
     Claude(ClaudeSettings),
@@ -148,11 +161,20 @@ impl Engine {
                             }
                             Ok(Command::Edit(e)) => {
                                 w.edit = e;
+                                w.note_switch();
                                 w.want_feeds();
                                 true
                             }
-                            Ok(Command::SaveLayout(board, scene, items)) => {
-                                w.change(|s| s.layout.set(board, scene, items));
+                            Ok(Command::Desktops(list, current)) => {
+                                let name = list.get(current).map(|d| d.name.clone()).unwrap_or_default();
+                                w.change(|s| {
+                                    *s.desktops_mut() = list;
+                                    s.current_desktop = name;
+                                });
+                                true
+                            }
+                            Ok(Command::Switch(m)) => {
+                                w.switch(m);
                                 true
                             }
                             Ok(Command::Click(point)) => w.click(point),
@@ -235,9 +257,14 @@ impl Engine {
         let _ = self.tx.send(Command::Claude(settings));
     }
 
-    /// Keeps a layout in the settings; None goes back to the default.
-    pub fn save_layout(&self, board: Board, scene: Scene, items: Option<Vec<Placed>>) {
-        let _ = self.tx.send(Command::SaveLayout(board, scene, items));
+    /// Keeps the desktops as edited, with the one at `current` chosen.
+    pub fn set_desktops(&self, desktops: Vec<Desktop>, current: usize) {
+        let _ = self.tx.send(Command::Desktops(desktops, current));
+    }
+
+    /// Chooses another desktop.
+    pub fn switch(&self, m: Move) {
+        let _ = self.tx.send(Command::Switch(m));
     }
 
     /// Stops the thread and releases the panel.
@@ -251,23 +278,26 @@ impl Engine {
 
 /// The time between pictures while one moves.
 const FRAME: Duration = Duration::from_millis(1000 / media::FPS as u64);
+/// How long what a desktop's widgets need is read on after it is left, so
+/// that going back to it finds the weather and quotes ready.
+const LINGER: Duration = Duration::from_secs(300);
 
 fn until_next_second() -> Duration {
     let ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.subsec_millis()).unwrap_or(0);
     Duration::from_millis((1000 - ms as u64) + 10)
 }
 
-/// The layouts on show: the panel's, while a panel is connected (`panel`),
+/// The pictures on show: the panel's, while a panel is connected (`panel`),
 /// and the floating window's, while it is open.
-fn on_show(panel: Option<Board>, window: WindowKind, scene: Scene) -> Vec<(Board, Scene)> {
-    let mut shown: Vec<(Board, Scene)> = panel.map(|b| (b, scene)).into_iter().collect();
+fn on_show(panel: Option<Board>, window: WindowKind) -> Vec<Board> {
+    let mut shown: Vec<Board> = panel.into_iter().collect();
     let board = match window {
         WindowKind::Off => return shown,
         WindowKind::Strip => Board::Strip,
         WindowKind::Square => Board::Square,
     };
-    if !shown.contains(&(board, scene)) {
-        shown.push((board, scene));
+    if !shown.contains(&board) {
+        shown.push(board);
     }
     shown
 }
@@ -294,10 +324,19 @@ struct Worker {
     backing: f64,
     /// The layout being edited, and the fraction of its size the window shows it at.
     edit: Option<(EditView, f64)>,
-    /// Which of its layouts each picture shows now.
-    scene: Scene,
-    /// The layouts on show when the feeds were last chosen.
-    shown: Vec<(Board, Scene)>,
+    /// The desktops, as the settings have them.
+    desktops: Vec<Desktop>,
+    /// Whether machines of the fleet answer, so a desktop shows rather than its fallback.
+    fleet_answers: bool,
+    /// The desktop and the pictures on show when the feeds were last chosen.
+    shown: (usize, Vec<Board>),
+    /// The widgets on show then.
+    shown_widgets: Vec<Widget>,
+    /// The widgets of desktops left, whose weather, quotes and the like are
+    /// read on until then.
+    lingering: Vec<(Instant, Vec<Widget>)>,
+    /// The name of the desktop shown, to notice when another is.
+    showing_name: Option<String>,
     weather: weather::Client,
     stocks: stocks::Client,
     weather_now: weather::Book,
@@ -352,8 +391,12 @@ impl Worker {
             // Most Macs have a Retina screen; the window says otherwise once it is up.
             backing: 2.0,
             edit: None,
-            scene: Scene::Alone,
-            shown: Vec::new(),
+            desktops: Vec::new(),
+            fleet_answers: false,
+            shown: (0, Vec::new()),
+            shown_widgets: Vec::new(),
+            lingering: Vec::new(),
+            showing_name: None,
             weather: weather::Client::new(),
             stocks: stocks::Client::new(),
             weather_now: weather::Book::new(),
@@ -376,25 +419,86 @@ impl Worker {
             dump: std::env::var_os("FLEETSTRIP_DUMP").map(Into::into),
             timing: std::env::var_os("FLEETSTRIP_TIMING").is_some(),
         };
+        // Layouts of an earlier version move into the desktops, written once.
+        if w.store.current.has_old_layouts() {
+            w.store.current.desktops_mut();
+            if let Err(e) = w.store.save() {
+                eprintln!("FleetStrip: settings not saved: {e}");
+            }
+        }
+        w.desktops = w.store.current.desktops();
         w.fit_canvas();
         w.fahrenheit = w.store.current.weather.unit.fahrenheit();
+        w.note_switch();
         w.want_feeds();
         w
     }
 
-    fn shown_layouts(&self) -> Vec<(Board, Scene)> {
-        let panel = self.panel.is_some().then(|| self.panel_board());
-        let window = if floating::SUPPORTED { self.store.current.window.show } else { WindowKind::Off };
-        on_show(panel, window, self.scene)
+    /// The desktop chosen.
+    fn current(&self) -> usize {
+        desktop::find(&self.desktops, &self.store.current.current_desktop)
     }
 
-    /// Reads what the layouts on show, and the one being edited, need, and
-    /// nothing for widgets only in layouts not on show.
+    /// The desktop shown: the one chosen, or its fallback while no machine
+    /// answers; always the one chosen while a layout is edited.
+    fn showing(&self) -> usize {
+        if self.edit.is_some() {
+            return self.current();
+        }
+        desktop::shown(&self.desktops, self.current(), self.fleet_answers)
+    }
+
+    fn shown_layouts(&self) -> (usize, Vec<Board>) {
+        let panel = self.panel.is_some().then(|| self.panel_board());
+        let window = if floating::SUPPORTED { self.store.current.window.show } else { WindowKind::Off };
+        (self.showing(), on_show(panel, window))
+    }
+
+    /// Chooses another desktop. Returns true if the choice changed.
+    fn switch(&mut self, m: Move) -> bool {
+        if self.desktops.is_empty() {
+            return false;
+        }
+        let to = match m {
+            Move::To(i) => i.min(self.desktops.len() - 1),
+            Move::By(by) => desktop::step(&self.desktops, self.showing(), by, self.fleet_answers),
+        };
+        let name = self.desktops[to].name.clone();
+        self.change(|s| {
+            s.desktops_mut();
+            s.current_desktop = name;
+        })
+    }
+
+    /// Notices another desktop on show: what the widgets of the one left need
+    /// is read on for a while.
+    fn note_switch(&mut self) {
+        let name = self.desktops.get(self.showing()).map(|d| d.name.clone());
+        if name == self.showing_name {
+            return;
+        }
+        let first = self.showing_name.is_none();
+        self.showing_name = name;
+        if first {
+            return;
+        }
+        self.lingering.push((Instant::now() + LINGER, self.shown_widgets.clone()));
+    }
+
+    /// Reads what the layouts on show, the one being edited and those of
+    /// desktops just left need, and nothing for widgets only in other layouts.
     fn want_feeds(&mut self) {
         self.shown = self.shown_layouts();
-        let on_show = self.shown.iter().flat_map(|&(b, s)| self.store.current.layout.get(b, s)).map(|p| p.widget);
-        let editing = self.edit.iter().flat_map(|(v, _)| v.items.iter().map(|p| p.widget.clone()));
-        let widgets: Vec<Widget> = on_show.chain(editing).collect();
+        let mut layouts: Vec<(Board, Vec<Placed>)> = match self.desktops.get(self.shown.0) {
+            Some(d) => self.shown.1.iter().map(|&b| (b, d.get(b))).collect(),
+            None => Vec::new(),
+        };
+        layouts.extend(self.edit.iter().map(|(v, _)| (v.board, v.items.clone())));
+        self.shown_widgets = layouts.iter().flat_map(|(_, items)| items.iter().map(|p| p.widget.clone())).collect();
+        let now = Instant::now();
+        self.lingering.retain(|(until, _)| *until > now);
+        let lingering = self.lingering.iter().flat_map(|(_, w)| w.iter().cloned());
+        let widgets: Vec<Widget> = self.shown_widgets.iter().cloned().chain(lingering).collect();
         let (mut cities, mut symbols) = (Vec::new(), Vec::new());
         let c = self.store.current.claude;
         self.claude_wanted = c.notify || c.sound;
@@ -415,12 +519,10 @@ impl Worker {
         self.weather.set(cities, self.lang);
         self.stocks.set(symbols);
         self.tokens.set(tokens_wanted);
-        // Pictures and videos are read at the size their widget is drawn.
+        // Pictures and videos, only on show, are read at the size their widget is drawn.
         let mut media = Vec::new();
-        let layouts = self.shown.iter().map(|&(b, s)| (b, self.store.current.layout.get(b, s)));
-        let editing = self.edit.iter().map(|(v, _)| (v.board, v.items.clone()));
-        for (board, items) in layouts.chain(editing) {
-            media.extend(layout::arrange(board, &items).into_iter().filter_map(|(p, r)| media::Want::of(&p.widget, r)));
+        for (board, items) in &layouts {
+            media.extend(layout::arrange(*board, items).into_iter().filter_map(|(p, r)| media::Want::of(&p.widget, r)));
         }
         self.media.set(media);
     }
@@ -435,9 +537,10 @@ impl Worker {
 
     /// The layout a picture shows now: the one being edited, if it is that one.
     fn items(&self, board: Board) -> Vec<Placed> {
+        let showing = self.showing();
         match &self.edit {
-            Some((v, _)) if v.board == board && v.scene == self.scene => v.items.clone(),
-            _ => self.store.current.layout.get(board, self.scene),
+            Some((v, _)) if v.board == board && v.desktop == showing => v.items.clone(),
+            _ => self.desktops.get(showing).map(|d| d.get(board)).unwrap_or_default(),
         }
     }
 
@@ -473,7 +576,9 @@ impl Worker {
         self.machines.set(&self.store.current.machines);
         self.lang = self.store.current.language.resolve();
         self.fahrenheit = self.store.current.weather.unit.fahrenheit();
+        self.desktops = self.store.current.desktops();
         self.fit_canvas();
+        self.note_switch();
         self.want_feeds();
     }
 
@@ -493,7 +598,9 @@ impl Worker {
             appearance: s.appearance,
             lang: self.lang,
             window: s.window.clone(),
-            scene: self.scene,
+            desktops: self.desktops.iter().map(|d| d.name.clone()).collect(),
+            desktop: self.current(),
+            showing: self.showing(),
             units: self.machines_now.iter().flat_map(|f| f.units.iter().map(|u| u.name.clone())).collect(),
             claude: s.claude,
         }
@@ -511,6 +618,9 @@ impl Worker {
             self.fahrenheit = self.store.current.weather.unit.fahrenheit();
             if self.store.current.language == Language::Auto && self.lang != Language::Auto.resolve() {
                 self.lang = Language::Auto.resolve();
+                // FleetStrip's own desktops, never changed, are named in the language.
+                self.desktops = self.store.current.desktops();
+                self.note_switch();
                 self.want_feeds();
             }
         }
@@ -537,9 +647,11 @@ impl Worker {
             self.fleet_shown = Some(shows_fleet);
         }
         self.machines_now = fleet;
-        self.scene = if shows_fleet { Scene::Fleet } else { Scene::Alone };
-        // A panel plugged in or out, or the other scene: other widgets are on show.
-        if self.shown_layouts() != self.shown {
+        self.fleet_answers = shows_fleet;
+        self.note_switch();
+        // A panel plugged in or out, another desktop, or one left long enough ago: other widgets want reading.
+        let lingered = self.lingering.iter().any(|(until, _)| *until <= Instant::now());
+        if self.shown_layouts() != self.shown || lingered {
             self.want_feeds();
         }
         self.weather_now = self.weather.book();
@@ -784,12 +896,12 @@ mod tests {
     fn only_layouts_on_show_count() {
         use Board::*;
         // Nothing connected, no window: nothing to read for.
-        assert!(on_show(None, WindowKind::Off, Scene::Fleet).is_empty());
+        assert!(on_show(None, WindowKind::Off).is_empty());
         // The panel standing and the square window: both.
-        assert_eq!(on_show(Some(Standing), WindowKind::Square, Scene::Alone), [(Standing, Scene::Alone), (Square, Scene::Alone)]);
+        assert_eq!(on_show(Some(Standing), WindowKind::Square), [Standing, Square]);
         // The window showing the panel's picture: once.
-        assert_eq!(on_show(Some(Strip), WindowKind::Strip, Scene::Fleet), [(Strip, Scene::Fleet)]);
+        assert_eq!(on_show(Some(Strip), WindowKind::Strip), [Strip]);
         // No panel, but the window open.
-        assert_eq!(on_show(None, WindowKind::Strip, Scene::Fleet), [(Strip, Scene::Fleet)]);
+        assert_eq!(on_show(None, WindowKind::Strip), [Strip]);
     }
 }

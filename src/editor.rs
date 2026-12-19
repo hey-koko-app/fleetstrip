@@ -1,7 +1,7 @@
 //! Editing a layout in the floating window: what pressing, dragging and the
 //! menu's choices do to it. Points are in the picture's layout units.
 
-use crate::layout::{self, Board, Kind, Placed, Scene, Widget};
+use crate::layout::{self, Board, Kind, Placed, Preset, Widget};
 use crate::screens::{EditView, Hover};
 
 /// How close to a widget's corner handle a press takes hold of it.
@@ -24,7 +24,8 @@ pub enum Target {
 
 pub struct Editor {
     pub board: Board,
-    pub scene: Scene,
+    /// The desktop whose layout this is, by its place in the list.
+    pub desktop: usize,
     pub items: Vec<Placed>,
     selected: Option<usize>,
     hover: Option<Hover>,
@@ -33,9 +34,9 @@ pub struct Editor {
 
 impl Editor {
     /// Edits `items`, leaving out widgets that are outside the grid or overlap others.
-    pub fn new(board: Board, scene: Scene, items: Vec<Placed>) -> Self {
+    pub fn new(board: Board, desktop: usize, items: Vec<Placed>) -> Self {
         let items = layout::arrange(board, &items).into_iter().map(|(p, _)| p.clone()).collect();
-        Self { board, scene, items, selected: None, hover: None, grab: None }
+        Self { board, desktop, items, selected: None, hover: None, grab: None }
     }
 
     pub fn view(&self) -> EditView {
@@ -48,7 +49,7 @@ impl Editor {
             None => None,
         };
         let hover = if self.grab.is_some() { None } else { self.hover };
-        EditView { board: self.board, scene: self.scene, items: self.items.clone(), selected: self.selected, hover, ghost }
+        EditView { board: self.board, desktop: self.desktop, items: self.items.clone(), selected: self.selected, hover, ghost }
     }
 
     /// The mouse moved over the picture, or left it (None). Returns true if
@@ -205,9 +206,9 @@ impl Editor {
         self.selected = index.filter(|&i| i < self.items.len());
     }
 
-    /// Back to the picture's default layout.
-    pub fn reset(&mut self) {
-        self.items = layout::default_layout(self.board, self.scene);
+    /// Back to a built-in layout, or empty (None).
+    pub fn reset(&mut self, to: Option<Preset>) {
+        self.items = to.map(|p| layout::default_layout(self.board, p)).unwrap_or_default();
         self.selected = None;
         self.hover = None;
         self.grab = None;
@@ -220,7 +221,7 @@ mod tests {
 
     fn editor() -> Editor {
         let items = vec![Placed::new(Widget::Clock, [0, 0], [2, 2]), Placed::new(Widget::Cpu, [4, 0], [2, 2])];
-        Editor::new(Board::Strip, Scene::Alone, items)
+        Editor::new(Board::Strip, 0, items)
     }
 
     fn middle(e: &Editor, cell: [u8; 2]) -> (f32, f32) {
@@ -315,7 +316,9 @@ mod tests {
         assert!(!e.set_widget(2, Widget::Clock));
         assert!(e.remove(0));
         assert_eq!(e.items.len(), 2);
-        e.reset();
-        assert_eq!(e.items, layout::default_layout(Board::Strip, Scene::Alone));
+        e.reset(Some(Preset::Alone));
+        assert_eq!(e.items, layout::default_layout(Board::Strip, Preset::Alone));
+        e.reset(None);
+        assert!(e.items.is_empty());
     }
 }
