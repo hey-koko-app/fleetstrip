@@ -4,7 +4,7 @@
 //! that runs past its mark is using the limit faster than it renews. Near a
 //! limit its bar turns amber, then red, and the card's border with it.
 
-use super::{Data, NARROW, ONE_ROW, fit, pct, s};
+use super::{Data, NARROW, ONE_ROW, fit, pct, s, two_lines};
 use crate::claude_usage::{Level, Limit, Problem, Usage, Window};
 use crate::i18n::Strings;
 use crate::render::{Align, Canvas, Rect, Weight};
@@ -229,19 +229,9 @@ fn nothing_yet(c: &mut Canvas, t: &Strings, problem: Option<Problem>, r: Rect) {
         c.text_max(why, l, r.y + 64.0, s(size).color(th.ink3), right - l);
         return;
     }
-    // On two lines if one is too narrow, split at the space that makes the longer line shortest.
+    // On two lines if one is too narrow.
     let size = 16.0;
-    let lines = if c.text_width(why, size, Weight::Medium) > right - l {
-        let longer = |c: &mut Canvas, i: usize| c.text_width(&why[..i], size, Weight::Medium).max(c.text_width(&why[i + 1..], size, Weight::Medium));
-        let spaces: Vec<usize> = why.match_indices(' ').map(|(i, _)| i).collect();
-        let best = spaces.into_iter().map(|i| (longer(c, i), i)).min_by(|a, b| a.0.total_cmp(&b.0));
-        match best {
-            Some((_, i)) => vec![&why[..i], &why[i + 1..]],
-            None => vec![why],
-        }
-    } else {
-        vec![why]
-    };
+    let lines = two_lines(c, why, size, right - l);
     let y = r.mid_y() + 12.0 - 11.0 * (lines.len() as f32 - 1.0);
     for (i, line) in lines.into_iter().enumerate() {
         c.text_max(line, r.mid_x(), y + 22.0 * i as f32, s(size).color(th.ink3).center(), right - l);
