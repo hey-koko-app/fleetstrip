@@ -1,0 +1,79 @@
+# Developing FleetStrip
+
+You need [Rust](https://rustup.rs) and the Xcode command line tools.
+
+```sh
+cargo test
+scripts/bundle-macos.sh                           # build target/release/FleetStrip.app
+cargo run --release -- snapshot out.png live      # draw one picture, no panel needed
+cargo run --release -- snapshot out.png busy --lang en --appearance light
+cargo run --release -- snapshot out.png demo --vertical   # as drawn for a panel on its end
+cargo run --release -- snapshot out.png demo-widgets --edit   # the other widgets, with the editor's marks
+```
+
+## Snapshots
+
+`fleetstrip snapshot OUT.png MODE` draws one picture without a panel.
+
+Modes: `local`, `live`, `demo`, `demo-local`, `demo-widgets`, `busy`, `many`,
+`few`, `calibration`, and `square` and `demo-square` for the floating window's
+square. `local` and `live` use the settings file's layouts (and read real
+weather and quotes if they show any); the `demo` modes use fixed sample data
+in the default layouts, or for `demo-widgets` a layout of the other widgets.
+
+Options:
+
+- `--lang en|zh-Hans` and `--appearance light|dark`.
+- `--scale 1.5` draws at that many pixels per unit, as the floating window does.
+- `--vertical` draws the panel's picture standing, as for a panel on its end.
+- `--edit` adds what the layout editor shows.
+
+The pictures in the README come from the `demo` and `demo-widgets` modes,
+drawn inside the panel's case. The picture in the media widget is drawn by the
+snapshot itself, so no photograph is needed:
+
+```sh
+for look in dark light; do
+  cargo run --release -- snapshot docs/images/fleet-$look.png demo --lang en --appearance $look
+  cargo run --release -- snapshot docs/images/widgets-$look.png demo-widgets --lang en --appearance $look
+  for name in fleet widgets; do
+    cargo run --release --example device-frame -- docs/images/$name-$look.png docs/images/$name-$look.png
+  done
+done
+```
+
+## Checking a running build
+
+- `FLEETSTRIP_DUMP=/path/frame.jpg` writes every picture sent to the panel.
+- `FLEETSTRIP_TIMING=1` prints how long reading, drawing, encoding and sending take.
+
+## Code map
+
+| Path | What it does |
+|---|---|
+| `src/panel/` | USB driver for the panel ([nusb](https://crates.io/crates/nusb), pure Rust); the wire format is in [protocol.md](protocol.md) |
+| `src/metrics/` | Readings of this machine (macOS: Mach, sysctl, IOKit, SMC) |
+| `src/fleet/` | Fleet sources (SSH, sparkDash) |
+| `src/layout.rs` | The grid, the kinds of widget and their sizes, the default layouts |
+| `src/widgets/` | Each widget's card, at each of its sizes |
+| `src/screens.rs` | A layout's widgets on a picture, the editor's marks, the calibration picture |
+| `src/editor.rs` | What dragging and the editing menu do to a layout |
+| `src/feeds/` | Weather (Open-Meteo) and quotes (Yahoo Finance) |
+| `src/claude.rs` | The Claude Code sessions on this Mac, and which have replied |
+| `src/claude_usage.rs` | How much of the Claude plan's limits is used, as Claude Code's `/usage` hears it |
+| `src/claude_tokens.rs` | The tokens Claude Code used on this Mac, counted from its conversations |
+| `src/media.rs` | Pictures and videos for the media widget, read with ImageIO and AVFoundation |
+| `src/i18n.rs` | Every word the user sees, per language |
+| `src/theme.rs` | Light and dark colours |
+| `src/render/` | Drawing and text on a CPU canvas ([tiny-skia](https://crates.io/crates/tiny-skia), [rustybuzz](https://crates.io/crates/rustybuzz)) |
+| `src/output.rs` | Rotation, padding and JPEG encoding ([mozjpeg](https://crates.io/crates/mozjpeg)) |
+| `src/engine.rs` | The once-a-second loop |
+| `src/floating.rs` | Size of the floating window and where it snaps (the window itself is in `src/platform/`) |
+| `src/app.rs` | Menu bar icon and menu ([tray-icon](https://crates.io/crates/tray-icon)) |
+| `src/platform/` | What differs per operating system |
+
+## Translations
+
+All user-facing text lives in [`src/i18n.rs`](../src/i18n.rs): one `Strings`
+table per language. To add a language, add a table and a `Lang` variant; code
+comments and logs stay in English.
