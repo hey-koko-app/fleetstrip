@@ -3,6 +3,7 @@
 
 pub mod app;
 pub mod claude;
+pub mod claude_tokens;
 pub mod claude_usage;
 pub mod config;
 pub mod editor;

@@ -465,6 +465,7 @@ dependencies = [
  "block2",
  "core-foundation-sys",
  "libc",
+ "memchr",
  "memmap2",
  "mozjpeg",
  "nusb",
