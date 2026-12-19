@@ -166,6 +166,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let (w, h) = board.size();
     let mut canvas = Canvas::scaled(w, h, scale)?;
     canvas.set_theme(theme);
+    let mut tracker = crate::claude::Tracker::new();
+    let sessions = if mode.starts_with("demo") {
+        demo_sessions(now.unix * 1000, lang == crate::i18n::Lang::ZhHans)
+    } else {
+        tracker.poll();
+        tracker.sessions().to_vec()
+    };
     let data = Data {
         local: &local,
         fleet: fleet.as_ref(),
@@ -175,6 +182,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         quotes: &quotes,
         fahrenheit: settings.weather.unit.fahrenheit(),
         red_rises: settings.stocks.rising.red(lang),
+        claude: &sessions,
     };
     // Editing: the first widget selected, the mouse over the first free cell (else the second widget).
     let view = edit.then(|| {
@@ -385,7 +393,7 @@ fn showcase(board: Board) -> Vec<Placed> {
             p(weather, [0, 0], [4, 4]),
             p(stocks, [4, 0], [4, 4]),
             p(Clock, [8, 0], [4, 2]),
-            p(Network, [8, 2], [4, 2]),
+            p(Claude, [8, 2], [4, 2]),
             p(Cpu, [12, 0], [2, 2]),
             p(Gpu, [14, 0], [2, 2]),
             p(Memory, [12, 2], [2, 2]),
@@ -400,11 +408,11 @@ fn showcase(board: Board) -> Vec<Placed> {
             p(Cpu, [0, 9], [2, 2]),
             p(Gpu, [2, 9], [2, 2]),
             p(Memory, [0, 11], [2, 2]),
-            p(Disk, [2, 11], [2, 2]),
+            p(Claude, [2, 11], [2, 2]),
             p(Fleet, [0, 13], [4, 1]),
             p(Machines, [0, 14], [4, 6]),
         ],
-        Board::Square => vec![p(weather, [0, 0], [4, 2]), p(Clock, [0, 2], [2, 2]), p(stocks, [2, 2], [2, 2])],
+        Board::Square => vec![p(Claude, [0, 0], [4, 2]), p(weather, [0, 2], [2, 2]), p(stocks, [2, 2], [2, 2])],
     }
 }
 
@@ -470,4 +478,30 @@ fn demo_quotes() -> stocks::Book {
     ]
     .into_iter()
     .collect()
+}
+
+/// Claude Code sessions in several states, `now` in Unix milliseconds. Sample data only.
+fn demo_sessions(now: i64, chinese: bool) -> Vec<crate::claude::Session> {
+    use crate::claude::{Session, Source, State};
+    let names: [&str; 5] = if chinese {
+        ["SeqArray 待办事项清单", "小组件系统设计", "修复 CI 矩阵", "Hey Koko 接入 computer use", "CoreArrayGDS 发布"]
+    } else {
+        ["SeqArray to-do list", "Design a widget system", "Fix the CI matrix", "Computer use in Hey Koko", "Release CoreArrayGDS"]
+    };
+    let s = |i: usize, folder: &str, source: Source, state: State, ago: i64| Session {
+        id: i.to_string(),
+        pid: 0,
+        name: names[i].into(),
+        cwd: format!("/Users/me/Code/{folder}"),
+        source,
+        state,
+        since: now - ago * 1000,
+    };
+    vec![
+        s(0, "SeqArray", Source::VsCode, State::Replied, 40),
+        s(2, "ci", Source::Terminal, State::Replied, 320),
+        s(1, "fleetstrip", Source::VsCode, State::Working, 200),
+        s(3, "hey-koko", Source::VsCode, State::Working, 65),
+        s(4, "jugds.jl", Source::VsCode, State::Idle, 7200),
+    ]
 }

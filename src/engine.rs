@@ -1,6 +1,7 @@
 //! Once a second, on the full second: read, draw, send. Runs on its own thread.
 //! Draws the panel's picture and, while it is shown, the floating window's.
 
+use crate::claude;
 use crate::config::{Appearance, FleetSource, Language, Orientation, Store, WindowKind, WindowSettings};
 use crate::feeds::{stocks, weather};
 use crate::fleet::{Fleet, sparkdash, ssh};
@@ -239,6 +240,9 @@ struct Worker {
     weather_now: weather::Book,
     quotes_now: stocks::Book,
     fahrenheit: bool,
+    claude: claude::Tracker,
+    /// Whether anything shows or tells of Claude Code sessions, so they are read.
+    claude_wanted: bool,
     on_frame: Box<dyn Fn(Frame) + Send>,
     lang: Lang,
     system_dark: bool,
@@ -280,6 +284,8 @@ impl Worker {
             weather_now: weather::Book::new(),
             quotes_now: stocks::Book::new(),
             fahrenheit: false,
+            claude: claude::Tracker::new(),
+            claude_wanted: false,
             on_frame,
             lang,
             system_dark: platform::system_dark(),
@@ -298,8 +304,10 @@ impl Worker {
     fn want_feeds(&mut self) {
         let editing = self.edit.iter().flat_map(|(v, _)| v.items.iter().map(|p| p.widget.clone()));
         let (mut cities, mut symbols) = (Vec::new(), Vec::new());
+        self.claude_wanted = false;
         for w in self.store.current.layout.all_widgets().chain(editing) {
             match w {
+                Widget::Claude => self.claude_wanted = true,
                 Widget::Weather { city } => cities.push(city.trim().to_string()),
                 Widget::Stocks { symbols: s } if s.is_empty() => symbols.extend(DEFAULT_SYMBOLS.iter().map(|s| s.to_string())),
                 Widget::Stocks { symbols: s } => symbols.extend(s),
@@ -423,6 +431,9 @@ impl Worker {
         self.scene = if shows_fleet { Scene::Fleet } else { Scene::Alone };
         self.weather_now = self.weather.book();
         self.quotes_now = self.stocks.book();
+        if self.claude_wanted {
+            self.claude.poll();
+        }
         if self.calibrate_until.is_some_and(|t| Instant::now() >= t) {
             self.calibrate_until = None;
         }
@@ -492,6 +503,7 @@ impl Worker {
             quotes: &self.quotes_now,
             fahrenheit: self.fahrenheit,
             red_rises: self.store.current.stocks.rising.red(self.lang),
+            claude: self.claude.sessions(),
         };
         match edit {
             Some(v) => {

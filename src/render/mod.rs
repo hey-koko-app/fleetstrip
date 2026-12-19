@@ -35,6 +35,9 @@ impl Rect {
     pub fn mid_y(&self) -> f32 {
         self.y + self.h / 2.0
     }
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        x >= self.x && x < self.max_x() && y >= self.y && y < self.max_y()
+    }
     pub fn inset(&self, dx: f32, dy: f32) -> Rect {
         Rect::new(self.x + dx, self.y + dy, self.w - 2.0 * dx, self.h - 2.0 * dy)
     }
@@ -530,6 +533,13 @@ impl Canvas {
         if let Some(path) = rounded(r.inset(width / 2.0, width / 2.0), (radius - width / 2.0).max(0.0)) {
             let stroke = Stroke { width, ..Default::default() };
             self.pixmap.stroke_path(&path, &paint(c), &stroke, self.transform(), None);
+        }
+    }
+
+    /// Part of a circle's line, from `start` to `end` (radians, clockwise from the right), with round ends.
+    pub fn arc_line(&mut self, cx: f32, cy: f32, radius: f32, start: f32, end: f32, width: f32, c: Rgba) {
+        if let Some(path) = arc(cx, cy, radius, start, end) {
+            self.stroke(&path, c, width, LineCap::Round);
         }
     }
 

@@ -119,6 +119,8 @@ pub enum Widget {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         symbols: Vec<String>,
     },
+    /// The Claude Code sessions on this Mac, and which have replied.
+    Claude,
 }
 
 /// The kinds of widget, without their options: what can be added.
@@ -137,6 +139,7 @@ pub enum Kind {
     Machines,
     Weather,
     Stocks,
+    Claude,
 }
 
 /// The sizes a widget is drawn for, in cells.
@@ -171,7 +174,7 @@ impl Kind {
     pub const LOCAL: [Kind; 8] =
         [Kind::Clock, Kind::Cpu, Kind::Gpu, Kind::Memory, Kind::Sensors, Kind::Network, Kind::Disk, Kind::ThisMac];
     pub const FLEET: [Kind; 3] = [Kind::Fleet, Kind::Machine, Kind::Machines];
-    pub const OTHER: [Kind; 2] = [Kind::Weather, Kind::Stocks];
+    pub const OTHER: [Kind; 3] = [Kind::Claude, Kind::Weather, Kind::Stocks];
 
     pub fn sizes(self) -> Sizes {
         use Sizes::List;
@@ -192,6 +195,7 @@ impl Kind {
             },
             Kind::Weather => List(&[[2, 2], [4, 2], [4, 4]]),
             Kind::Stocks => List(&[[2, 1], [4, 1], [2, 2], [4, 2], [4, 3], [4, 4]]),
+            Kind::Claude => List(&[[4, 1], [2, 2], [4, 2], [4, 3], [4, 4], [4, 6], [8, 2], [8, 3], [8, 4]]),
         }
     }
 
@@ -211,6 +215,7 @@ impl Kind {
             Kind::Machines => Widget::Machines,
             Kind::Weather => Widget::Weather { city: String::new() },
             Kind::Stocks => Widget::Stocks { symbols: DEFAULT_SYMBOLS.iter().map(|s| s.to_string()).collect() },
+            Kind::Claude => Widget::Claude,
         }
     }
 }
@@ -231,6 +236,7 @@ impl Widget {
             Widget::Machines => Kind::Machines,
             Widget::Weather { .. } => Kind::Weather,
             Widget::Stocks { .. } => Kind::Stocks,
+            Widget::Claude => Kind::Claude,
         }
     }
 }

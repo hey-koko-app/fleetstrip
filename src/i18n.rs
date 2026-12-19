@@ -4,6 +4,7 @@
 //! To add a language: add a variant to `Lang`, a `Strings` table, and a match
 //! arm in `Lang::strings` and `Lang::from_tag`.
 
+use crate::claude::Source;
 use crate::feeds::weather::Sky;
 use crate::layout::{Board, Kind, Scene};
 use crate::metrics::CoreKind;
@@ -122,6 +123,20 @@ pub struct Strings {
     pub hour: fn(u32) -> String,
     pub today: &'static str,
     pub weekday_short: fn(u32) -> &'static str,
+
+    // Panel: Claude Code
+    pub claude_code: &'static str,
+    pub claude_sessions: fn(usize) -> String,
+    pub claude_waiting: fn(usize) -> String,
+    pub claude_working: fn(usize) -> String,
+    pub claude_waiting_for_you: &'static str,
+    pub claude_none: &'static str,
+    pub claude_all_idle: &'static str,
+    pub claude_at_work: &'static str,
+    pub claude_new_reply: &'static str,
+    /// How long ago, from seconds.
+    pub ago: fn(i64) -> String,
+    pub source: fn(&Source) -> String,
 
     // Calibration picture
     pub calibration_up: &'static str,
@@ -305,6 +320,29 @@ pub static EN: Strings = Strings {
     today: "Today",
     weekday_short: |d| ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d as usize % 7],
 
+    claude_code: "Claude Code",
+    claude_sessions: |n| if n == 1 { "1 session".into() } else { format!("{n} sessions") },
+    claude_waiting: |n| format!("{n} waiting"),
+    claude_working: |n| format!("{n} working"),
+    claude_waiting_for_you: "waiting for you",
+    claude_none: "No sessions running",
+    claude_all_idle: "All quiet",
+    claude_at_work: "Working",
+    claude_new_reply: "New reply",
+    ago: |s| match s {
+        s if s < 60 => "just now".into(),
+        s if s < 3600 => format!("{} min ago", s / 60),
+        s if s < 86_400 => format!("{} h ago", s / 3600),
+        s => format!("{} d ago", s / 86_400),
+    },
+    source: |s| match s {
+        Source::VsCode => "VS Code".into(),
+        Source::Terminal => "Terminal".into(),
+        Source::Desktop => "Claude Desktop".into(),
+        Source::JetBrains => "JetBrains".into(),
+        Source::Other(o) => o.clone(),
+    },
+
     calibration_up: "↑ Top",
     calibration_hint: "Each edge should show 3 lines: red, yellow, green",
 
@@ -356,6 +394,7 @@ pub static EN: Strings = Strings {
         Kind::Machines => "Other Machines",
         Kind::Weather => "Weather",
         Kind::Stocks => "Stocks",
+        Kind::Claude => "Claude Code",
     },
     widgets_this_mac: "This Mac",
     widgets_fleet: "Fleet",
@@ -431,7 +470,7 @@ pub static EN: Strings = Strings {
 #   square (the square window, 4 x 4). Layouts: fleet (machines in the fleet), alone (this Mac alone).
 #   Delete a layout's tables to get its default back.
 # widget    clock, cpu, gpu, memory, sensors, network, disk, this-mac, fleet, machine, machines,
-#           weather or stocks
+#           weather, stocks or claude
 # at        its top-left cell, [column, row] from [0, 0]
 # size      [columns, rows]
 # name      machine: the name of the machine to show
@@ -533,6 +572,29 @@ pub static ZH_HANS: Strings = Strings {
     today: "今天",
     weekday_short: |d| ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][d as usize % 7],
 
+    claude_code: "Claude Code",
+    claude_sessions: |n| format!("共 {n} 个会话"),
+    claude_waiting: |n| format!("{n} 个等你"),
+    claude_working: |n| format!("{n} 个工作中"),
+    claude_waiting_for_you: "等你回复",
+    claude_none: "没有运行中的会话",
+    claude_all_idle: "都空闲着",
+    claude_at_work: "工作中",
+    claude_new_reply: "新回复",
+    ago: |s| match s {
+        s if s < 60 => "刚刚".into(),
+        s if s < 3600 => format!("{} 分钟前", s / 60),
+        s if s < 86_400 => format!("{} 小时前", s / 3600),
+        s => format!("{} 天前", s / 86_400),
+    },
+    source: |s| match s {
+        Source::VsCode => "VS Code".into(),
+        Source::Terminal => "终端".into(),
+        Source::Desktop => "Claude 桌面版".into(),
+        Source::JetBrains => "JetBrains".into(),
+        Source::Other(o) => o.clone(),
+    },
+
     calibration_up: "↑ 上",
     calibration_hint: "四边应各看到 3 条线：红、黄、绿",
 
@@ -584,6 +646,7 @@ pub static ZH_HANS: Strings = Strings {
         Kind::Machines => "其余机器",
         Kind::Weather => "天气",
         Kind::Stocks => "股票",
+        Kind::Claude => "Claude Code",
     },
     widgets_this_mac: "本机",
     widgets_fleet: "机群",
@@ -658,7 +721,7 @@ pub static ZH_HANS: Strings = Strings {
 #   画面：strip（横放的屏幕，20 x 4 格）、standing（竖放，4 x 20）、square（方块悬浮窗，4 x 4）。
 #   布局：fleet（有机群时）、alone（仅本机时）。删掉某个布局的各段即恢复默认。
 # widget    clock、cpu、gpu、memory、sensors、network、disk、this-mac、fleet、machine、machines、
-#           weather 或 stocks
+#           weather、stocks 或 claude
 # at        左上角所在的格子，[列, 行]，从 [0, 0] 算起
 # size      [列数, 行数]
 # name      machine：要显示的机器名

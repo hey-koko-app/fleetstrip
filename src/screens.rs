@@ -202,6 +202,7 @@ mod tests {
             quotes: &quotes,
             fahrenheit: false,
             red_rises: false,
+            claude: &[],
         };
         let t = crate::i18n::Lang::En.strings();
         let kinds = layout::Kind::LOCAL.iter().chain(&layout::Kind::FLEET).chain(&layout::Kind::OTHER);

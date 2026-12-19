@@ -2,6 +2,7 @@
 //! form made for that size: the same widget is a small tile, a wide card or a
 //! full-height card depending on where it is put.
 
+mod claude;
 mod fleet;
 mod local;
 mod stocks;
@@ -39,6 +40,8 @@ pub struct Data<'a> {
     pub fahrenheit: bool,
     /// Rising prices in red and falling ones in green, as in China; otherwise the other way round.
     pub red_rises: bool,
+    /// The Claude Code sessions on this Mac, replies first.
+    pub claude: &'a [crate::claude::Session],
 }
 
 /// Adds to `key` what, besides the layout, decides how a widget's cards look:
@@ -48,6 +51,7 @@ pub fn chrome(w: &Widget, d: &Data, pinned: &[&str], r: Rect, key: &mut String) 
     match w {
         Widget::Machine { name } => fleet::machine_chrome(d, name, key),
         Widget::Machines => fleet::machines_chrome(d, pinned, r, key),
+        Widget::Claude => claude::chrome(d, key),
         _ => {}
     }
 }
@@ -68,7 +72,13 @@ pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, w: &Widget, pinned: &[&str], 
         Widget::Machines => fleet::machines(c, t, d, pinned, r),
         Widget::Weather { city } => weather::draw(c, t, d, city, r),
         Widget::Stocks { symbols } => stocks::draw(c, t, d, symbols, r),
+        Widget::Claude => claude::draw(c, t, d, r),
     }
+}
+
+/// The Claude Code session a click at (x, y) is on, in a Claude Code widget drawn in `r`.
+pub fn claude_session_at<'a>(sessions: &'a [crate::claude::Session], r: Rect, x: f32, y: f32) -> Option<&'a crate::claude::Session> {
+    claude::hit(sessions, r, x, y)
 }
 
 // MARK: Shared by the widgets
