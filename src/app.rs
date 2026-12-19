@@ -49,6 +49,7 @@ struct Items {
     desktop_made: (Vec<String>, String),
     previous_desktop: MenuItem,
     next_desktop: MenuItem,
+    new_desktop: MenuItem,
     appearance: Submenu,
     appearances: Vec<(Appearance, CheckMenuItem)>,
     language: Submenu,
@@ -95,6 +96,8 @@ impl Items {
             desktop_made: (Vec::new(), String::new()),
             previous_desktop: MenuItem::new(t.previous_desktop, true, None),
             next_desktop: MenuItem::new(t.next_desktop, true, None),
+            // A new desktop opens in the editor, which only the floating window has.
+            new_desktop: MenuItem::new(t.new_desktop, floating::SUPPORTED, None),
             appearance: Submenu::new(t.appearance, true),
             appearances: vec![
                 (Appearance::Auto, CheckMenuItem::new(t.match_system, true, false, None)),
@@ -186,6 +189,7 @@ impl Items {
         self.desktop.set_text(t.desktop);
         self.previous_desktop.set_text(t.previous_desktop);
         self.next_desktop.set_text(t.next_desktop);
+        self.new_desktop.set_text(t.new_desktop);
         self.window.set_text(t.floating_window);
         for (k, item) in &self.window_kinds {
             item.set_text(match k {
@@ -252,7 +256,13 @@ impl Items {
             for item in &self.desktop_items {
                 let _ = self.desktop.append(item);
             }
-            let _ = self.desktop.append_items(&[&PredefinedMenuItem::separator(), &self.previous_desktop, &self.next_desktop]);
+            let _ = self.desktop.append_items(&[
+                &PredefinedMenuItem::separator(),
+                &self.previous_desktop,
+                &self.next_desktop,
+                &PredefinedMenuItem::separator(),
+                &self.new_desktop,
+            ]);
             if !wanted.1.is_empty() {
                 let _ = self.desktop.append_items(&[&PredefinedMenuItem::separator(), &MenuItem::new(&wanted.1, false, None)]);
             }
@@ -686,11 +696,8 @@ pub fn run() -> ! {
                             false
                         }
                         Action::NewDesktop => {
-                            let suggested = desktop::unique(&ed.desktops, &(t.desktop_numbered)(ed.desktops.len() + 1), None);
-                            let name = platform::ask_text(t.desktop_name_title, t.new_desktop_message, &suggested, t.ok, t.cancel);
-                            if let Some(name) = name.filter(|n| !n.trim().is_empty()) {
-                                let i = desktop::add(&mut ed.desktops, ed.editor.desktop, Desktop::empty(&name));
-                                edit_desktop(ed, eng, i);
+                            if let Some(name) = ask_new_desktop(t, &ed.desktops) {
+                                add_desktop(ed, eng, &name);
                             }
                             false
                         }
@@ -751,21 +758,26 @@ pub fn run() -> ! {
                     if editing.is_some() {
                         stop_editing(&mut editing, eng, &mut window, &items, t);
                     } else {
-                        let s = status.as_ref();
-                        let board = match s {
-                            Some(s) if s.window.show == WindowKind::Square => Board::Square,
-                            Some(s) if s.orientation == Orientation::Vertical => Board::Standing,
-                            _ => Board::Strip,
-                        };
-                        // The desktop chosen, also while its fallback is shown.
-                        let settings = config::Store::open().current;
-                        let desktops = settings.desktops();
-                        let here = desktop::find(&desktops, &settings.current_desktop);
-                        let editor = Editor::new(board, here, desktops[here].get(board));
-                        let fraction = window.edit(Some(board.size()));
-                        eng.edit(Some((editor.view(), fraction)));
+                        editing = Some(start_editing(status.as_ref(), &mut window, eng));
                         items.edit_layout.set_text(t.done_editing);
-                        editing = Some(Editing { editor, fraction, desktops, menu: None });
+                    }
+                    return;
+                }
+                if e.id == items.new_desktop.id() {
+                    let t = lang.strings();
+                    let known = match &editing {
+                        Some(ed) => ed.desktops.clone(),
+                        None => config::Store::open().current.desktops(),
+                    };
+                    let Some(name) = ask_new_desktop(t, &known) else { return };
+                    // A new desktop is empty: it opens in the editor, for widgets to be added.
+                    if editing.is_none() {
+                        editing = Some(start_editing(status.as_ref(), &mut window, eng));
+                        items.edit_layout.set_text(t.done_editing);
+                    }
+                    if let Some(ed) = editing.as_mut() {
+                        add_desktop(ed, eng, &name);
+                        eng.edit(Some((ed.editor.view(), ed.fraction)));
                     }
                     return;
                 }
@@ -870,6 +882,35 @@ fn edit_desktop(ed: &mut Editing, eng: &Engine, index: usize) {
     let board = ed.editor.board;
     ed.editor = Editor::new(board, index, ed.desktops.get(index).map(|d| d.get(board)).unwrap_or_default());
     eng.set_desktops(ed.desktops.clone(), index);
+}
+
+/// Starts editing the desktop chosen, also while its fallback is shown, on the
+/// picture the panel or the window shows.
+fn start_editing(status: Option<&Status>, window: &mut platform::FloatingWindow, eng: &Engine) -> Editing {
+    let board = match status {
+        Some(s) if s.window.show == WindowKind::Square => Board::Square,
+        Some(s) if s.orientation == Orientation::Vertical => Board::Standing,
+        _ => Board::Strip,
+    };
+    let settings = config::Store::open().current;
+    let desktops = settings.desktops();
+    let here = desktop::find(&desktops, &settings.current_desktop);
+    let editor = Editor::new(board, here, desktops[here].get(board));
+    let fraction = window.edit(Some(board.size()));
+    eng.edit(Some((editor.view(), fraction)));
+    Editing { editor, fraction, desktops, menu: None }
+}
+
+/// Asks for a new desktop's name, offering one not taken. None if cancelled or left empty.
+fn ask_new_desktop(t: &Strings, desktops: &[Desktop]) -> Option<String> {
+    let suggested = desktop::unique(desktops, &(t.desktop_numbered)(desktops.len() + 1), None);
+    platform::ask_text(t.desktop_name_title, t.new_desktop_message, &suggested, t.ok, t.cancel).filter(|n| !n.trim().is_empty())
+}
+
+/// Adds an empty desktop after the one edited, and edits it.
+fn add_desktop(ed: &mut Editing, eng: &Engine, name: &str) {
+    let i = desktop::add(&mut ed.desktops, ed.editor.desktop, Desktop::empty(name));
+    edit_desktop(ed, eng, i);
 }
 
 fn stop_editing(editing: &mut Option<Editing>, eng: &Engine, window: &mut platform::FloatingWindow, items: &Items, t: &Strings) {
