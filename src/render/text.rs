@@ -178,6 +178,13 @@ impl Fonts {
 
     /// Draws `text` with its baseline at `y`, starting at `x`.
     pub fn draw(&mut self, pm: &mut Pixmap, text: &str, x: f32, y: f32, size: f32, weight: Weight, color: Rgba) {
+        self.draw_by(pm, text, x, y, size, weight, &|_| color);
+    }
+
+    /// Like `draw`, each glyph in the colour `ink` gives for how far its middle
+    /// is from `x`, in pixels.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_by(&mut self, pm: &mut Pixmap, text: &str, x: f32, y: f32, size: f32, weight: Weight, ink: &dyn Fn(f32) -> Rgba) {
         let shaped = self.shape(text, weight);
         let baseline = y.round() as i32;
         for g in &shaped.glyphs {
@@ -190,7 +197,8 @@ impl Fonts {
             }
             let key = GlyphKey { face: g.face, glyph: g.glyph, size: (size * 16.0).round() as u32, sub };
             if let Some(b) = self.bitmap(key) {
-                blit(pm, &b, ix, baseline - (g.y * size).round() as i32, color);
+                let middle = ix as f32 + b.left as f32 + b.width as f32 / 2.0 - x;
+                blit(pm, &b, ix, baseline - (g.y * size).round() as i32, ink(middle));
             }
         }
     }

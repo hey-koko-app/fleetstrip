@@ -350,30 +350,41 @@ impl Canvas {
 
     /// Like `text`, but cut off with "…" so it is no wider than `max`.
     pub fn text_max(&mut self, s: &str, x: f32, y: f32, st: Style, max: f32) -> f32 {
+        let color = st.color.unwrap_or(self.theme.ink);
+        self.text_max_by(s, x, y, st, max, &|_| color)
+    }
+
+    /// Like `text_max`, each letter in the colour `ink` gives for how far its
+    /// middle is from the start of the text, in layout units.
+    pub fn text_max_by(&mut self, s: &str, x: f32, y: f32, st: Style, max: f32, ink: &dyn Fn(f32) -> Rgba) -> f32 {
         let w = self.fonts.width(s, st.size, st.weight);
         if w <= max {
-            return self.draw_text(s, w, x, y, st);
+            return self.draw_text_by(s, w, x, y, st, ink);
         }
         let chars: Vec<char> = s.chars().collect();
         for n in (0..chars.len()).rev() {
             let cut = format!("{}…", chars[..n].iter().collect::<String>().trim_end());
             let cw = self.fonts.width(&cut, st.size, st.weight);
             if cw <= max || n == 0 {
-                return self.draw_text(&cut, cw, x, y, st);
+                return self.draw_text_by(&cut, cw, x, y, st, ink);
             }
         }
         0.0
     }
 
     fn draw_text(&mut self, s: &str, w: f32, x: f32, y: f32, st: Style) -> f32 {
+        let color = st.color.unwrap_or(self.theme.ink);
+        self.draw_text_by(s, w, x, y, st, &|_| color)
+    }
+
+    fn draw_text_by(&mut self, s: &str, w: f32, x: f32, y: f32, st: Style, ink: &dyn Fn(f32) -> Rgba) -> f32 {
         let left = match st.align {
             Align::Left => x,
             Align::Center => x - w / 2.0,
             Align::Right => x - w,
         };
-        let color = st.color.unwrap_or(self.theme.ink);
         let k = self.scale;
-        self.fonts.draw(&mut self.pixmap, s, left * k, y * k, st.size * k, st.weight, color);
+        self.fonts.draw_by(&mut self.pixmap, s, left * k, y * k, st.size * k, st.weight, &|px| ink(px / k));
         w
     }
 
