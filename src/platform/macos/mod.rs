@@ -166,3 +166,24 @@ pub fn set_login_item(on: bool) -> Result<LoginItem, String> {
 pub fn open_for_editing(path: &Path) {
     let _ = std::process::Command::new("/usr/bin/open").arg("-t").arg(path).spawn();
 }
+
+/// Asks for a line of text in a small dialog. None if cancelled.
+pub fn ask_text(title: &str, message: &str, initial: &str, ok: &str, cancel: &str) -> Option<String> {
+    use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSApplication, NSTextField};
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
+    let mtm = objc2::MainThreadMarker::new()?;
+    // A menu bar app is not in front; the dialog would open behind the active app.
+    #[allow(deprecated)]
+    NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+    let alert = NSAlert::new(mtm);
+    alert.setMessageText(&NSString::from_str(title));
+    alert.setInformativeText(&NSString::from_str(message));
+    alert.addButtonWithTitle(&NSString::from_str(ok));
+    alert.addButtonWithTitle(&NSString::from_str(cancel));
+    let field = NSTextField::textFieldWithString(&NSString::from_str(initial), mtm);
+    field.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(340.0, 24.0)));
+    alert.setAccessoryView(Some(&field));
+    alert.window().setInitialFirstResponder(Some(&field));
+    let answer = alert.runModal();
+    (answer == NSAlertFirstButtonReturn).then(|| field.stringValue().to_string())
+}

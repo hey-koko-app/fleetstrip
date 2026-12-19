@@ -53,6 +53,11 @@ pub fn set_login_item(_on: bool) -> Result<LoginItem, String> {
     Err("not supported on this system yet".into())
 }
 
+/// No dialogs yet: settings that need text are made in the settings file.
+pub fn ask_text(_title: &str, _message: &str, _initial: &str, _ok: &str, _cancel: &str) -> Option<String> {
+    None
+}
+
 pub fn open_for_editing(path: &Path) {
     let opener = if cfg!(windows) { "notepad" } else { "xdg-open" };
     let _ = std::process::Command::new(opener).arg(path).spawn();
@@ -67,6 +72,10 @@ impl FloatingWindow {
     }
 
     pub fn apply(&mut self, _settings: &WindowSettings) {}
+
+    pub fn edit(&mut self, _size: Option<(u32, u32)>) -> f64 {
+        1.0
+    }
 
     pub fn show_picture(&mut self, _rgba: Vec<u8>, _width: u32, _height: u32, _outline: crate::theme::Rgba) {}
 

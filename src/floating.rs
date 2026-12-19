@@ -9,16 +9,26 @@ use crate::screens;
 /// Whether this platform has the window yet.
 pub const SUPPORTED: bool = cfg!(target_os = "macos");
 
-/// What the window tells the app.
+/// What the window tells the app. Points of the picture are fractions of its
+/// width and height, from its top left.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
     /// Dropped after a drag, or moved to fit a new size: the top-left corner in
     /// points from the top left of the main screen.
     Moved((i32, i32)),
-    /// Right-click or Control-click: show the menu here.
-    Menu,
+    /// Right-click or Control-click at this point of the picture: show a menu here.
+    Menu((f64, f64)),
     /// Now on a screen with this many pixels per point.
     Backing(f64),
+    /// While a layout is edited: the mouse went down, moved or came up here.
+    Pointer(Pointer, (f64, f64)),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pointer {
+    Down,
+    Drag,
+    Up,
 }
 
 /// How close to an edge of the screen the window has to come to snap to it.
@@ -68,6 +78,19 @@ pub fn size(s: &WindowSettings) -> (f64, f64) {
 
 pub fn corner_radius(s: &WindowSettings) -> f64 {
     CORNER * s.fraction()
+}
+
+/// The fraction of a picture's size the window shows it at while its layout is
+/// edited: large enough to work in, and inside `area`.
+pub fn edit_fraction(picture: (u32, u32), area: Frame) -> f64 {
+    let (w, h) = (picture.0 as f64, picture.1 as f64);
+    let most: f64 = if w.max(h) <= 400.0 { 1.0 } else { 0.75 };
+    most.min((area.w - 2.0 * GAP) / w).min((area.h - 2.0 * GAP) / h)
+}
+
+/// The window's corner radius at `fraction` of the picture's size.
+pub fn corner_at(fraction: f64) -> f64 {
+    CORNER * fraction
 }
 
 /// One axis of `snap`: the window starts at `pos` and is `len` long; the area spans `lo..hi`.
@@ -130,6 +153,14 @@ mod tests {
         assert_eq!(size(&s(WindowKind::Strip, 75)), (1440.0, 300.0));
         assert_eq!(size(&s(WindowKind::Square, 25)), (100.0, 100.0));
         assert_eq!(corner_radius(&s(WindowKind::Square, 50)), 19.0);
+    }
+
+    #[test]
+    fn editing_shows_the_picture_large_but_on_the_screen() {
+        assert_eq!(edit_fraction((1920, 400), AREA), 0.75);
+        assert_eq!(edit_fraction((400, 400), AREA), 1.0);
+        let standing = edit_fraction((400, 1920), AREA);
+        assert!(1920.0 * standing <= AREA.h - 2.0 * GAP && standing > 0.4);
     }
 
     #[test]

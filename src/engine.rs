@@ -13,7 +13,7 @@ use crate::panel::PanelError;
 use crate::panel::trofeo::TrofeoPanel;
 use crate::platform;
 use crate::render::Canvas;
-use crate::screens;
+use crate::screens::{self, EditView};
 use crate::theme::{Mode, Rgba, Theme};
 use crate::timefmt::LocalTime;
 use crate::widgets::Data;
@@ -69,6 +69,10 @@ enum Command {
     WindowMoved((i32, i32)),
     /// Pixels per point of the screen the floating window is on.
     Backing(f64),
+    /// The layout being edited, shown in the floating window at this fraction of its size; None when done.
+    Edit(Option<(EditView, f64)>),
+    /// A layout to keep, or None to go back to the default one.
+    SaveLayout(Board, Scene, Option<Vec<Placed>>),
     Stop,
 }
 
@@ -118,6 +122,15 @@ impl Engine {
                             }
                             Ok(Command::Backing(b)) => {
                                 w.backing = b;
+                                true
+                            }
+                            Ok(Command::Edit(e)) => {
+                                w.edit = e;
+                                w.want_feeds();
+                                true
+                            }
+                            Ok(Command::SaveLayout(board, scene, items)) => {
+                                w.change(|s| s.layout.set(board, scene, items));
                                 true
                             }
                             Ok(Command::Stop) | Err(RecvTimeoutError::Disconnected) => return,
@@ -174,6 +187,17 @@ impl Engine {
         let _ = self.tx.send(Command::Backing(scale));
     }
 
+    /// Shows a layout being edited in the floating window, drawn at `fraction`
+    /// of the picture's size; None to show the window as the settings say.
+    pub fn edit(&self, view: Option<(EditView, f64)>) {
+        let _ = self.tx.send(Command::Edit(view));
+    }
+
+    /// Keeps a layout in the settings; None goes back to the default.
+    pub fn save_layout(&self, board: Board, scene: Scene, items: Option<Vec<Placed>>) {
+        let _ = self.tx.send(Command::SaveLayout(board, scene, items));
+    }
+
     /// Stops the thread and releases the panel.
     pub fn stop(&mut self) {
         let _ = self.tx.send(Command::Stop);
@@ -206,6 +230,8 @@ struct Worker {
     /// The floating window's canvas, with the picture and scale it was made for.
     window: Option<((Board, u32), Canvas)>,
     backing: f64,
+    /// The layout being edited, and the fraction of its size the window shows it at.
+    edit: Option<(EditView, f64)>,
     /// Which of its layouts each picture shows now.
     scene: Scene,
     weather: weather::Client,
@@ -247,6 +273,7 @@ impl Worker {
             window: None,
             // Most Macs have a Retina screen; the window says otherwise once it is up.
             backing: 2.0,
+            edit: None,
             scene: Scene::Alone,
             weather: weather::Client::new(),
             stocks: stocks::Client::new(),
@@ -269,8 +296,9 @@ impl Worker {
     /// Asks the weather and stocks clients for what the layouts show, and
     /// nothing when they show none of it.
     fn want_feeds(&mut self) {
+        let editing = self.edit.iter().flat_map(|(v, _)| v.items.iter().map(|p| p.widget.clone()));
         let (mut cities, mut symbols) = (Vec::new(), Vec::new());
-        for w in self.store.current.layout.all_widgets() {
+        for w in self.store.current.layout.all_widgets().chain(editing) {
             match w {
                 Widget::Weather { city } => cities.push(city.trim().to_string()),
                 Widget::Stocks { symbols: s } if s.is_empty() => symbols.extend(DEFAULT_SYMBOLS.iter().map(|s| s.to_string())),
@@ -290,9 +318,12 @@ impl Worker {
         }
     }
 
-    /// The layout a picture shows now.
+    /// The layout a picture shows now: the one being edited, if it is that one.
     fn items(&self, board: Board) -> Vec<Placed> {
-        self.store.current.layout.get(board, self.scene)
+        match &self.edit {
+            Some((v, _)) if v.board == board && v.scene == self.scene => v.items.clone(),
+            _ => self.store.current.layout.get(board, self.scene),
+        }
     }
 
     /// Makes the panel's canvas the shape the panel is mounted in, if it is not yet.
@@ -408,7 +439,7 @@ impl Worker {
             let (board, calibrating) = (self.panel_board(), self.calibrate_until.is_some());
             let mut canvas = std::mem::replace(&mut self.canvas, Err(String::new()));
             if let Ok(c) = &mut canvas {
-                self.paint(c, board, calibrating);
+                self.paint(c, board, calibrating, None);
             }
             self.canvas = canvas;
         }
@@ -442,8 +473,9 @@ impl Worker {
         }
     }
 
-    /// Draws `board` on `canvas`: the layout it shows now, or the calibration picture.
-    fn paint(&self, canvas: &mut Canvas, board: Board, calibrating: bool) {
+    /// Draws `board` on `canvas`: the layout it shows now, the layout being
+    /// edited with the editor's marks over it, or the calibration picture.
+    fn paint(&self, canvas: &mut Canvas, board: Board, calibrating: bool, edit: Option<&EditView>) {
         canvas.set_theme(Theme::get(self.mode()));
         let strings = self.lang.strings();
         if calibrating {
@@ -461,7 +493,13 @@ impl Worker {
             fahrenheit: self.fahrenheit,
             red_rises: self.store.current.stocks.rising.red(self.lang),
         };
-        screens::draw(canvas, strings, &data, board, &self.items(board));
+        match edit {
+            Some(v) => {
+                screens::draw(canvas, strings, &data, v.board, &v.items);
+                screens::overlay(canvas, v);
+            }
+            None => screens::draw(canvas, strings, &data, board, &self.items(board)),
+        }
     }
 
     /// Draws the floating window's picture at the size it is shown, if it is.
@@ -470,7 +508,8 @@ impl Worker {
     /// once, on the panel's canvas.
     fn draw_window(&mut self) -> bool {
         let ws = &self.store.current.window;
-        if !floating::SUPPORTED || ws.show == WindowKind::Off {
+        let editing = self.edit.as_ref().map(|(v, f)| (v.board, *f));
+        if !floating::SUPPORTED || (editing.is_none() && ws.show == WindowKind::Off) {
             self.window = None;
             return false;
         }
@@ -478,9 +517,10 @@ impl Worker {
         if self.ticks == 0 {
             return false;
         }
-        let board = if ws.show == WindowKind::Square { Board::Square } else { Board::Strip };
-        let scale = (ws.fraction() * self.backing.clamp(1.0, 4.0)) as f32;
-        let shared = board == Board::Strip && scale == 1.0 && self.panel_board() == Board::Strip;
+        let shown = if ws.show == WindowKind::Square { Board::Square } else { Board::Strip };
+        let (board, fraction) = editing.unwrap_or((shown, ws.fraction()));
+        let scale = (fraction * self.backing.clamp(1.0, 4.0)) as f32;
+        let shared = editing.is_none() && board == Board::Strip && scale == 1.0 && self.panel_board() == Board::Strip;
         let key = (board, scale.to_bits());
         if shared {
             self.window = None;
@@ -494,7 +534,8 @@ impl Worker {
                 }
             };
         }
-        let calibrating = self.calibrate_until.is_some() && board == Board::Strip;
+        let calibrating = self.calibrate_until.is_some() && board == Board::Strip && editing.is_none();
+        let edit = self.edit.as_ref().map(|(v, _)| v.clone());
         let frame = |c: &Canvas| {
             let p = &c.pixmap;
             Frame { rgba: p.data().to_vec(), width: p.width(), height: p.height(), outline: c.theme().outline }
@@ -502,7 +543,7 @@ impl Worker {
         let picture = if shared {
             let mut canvas = std::mem::replace(&mut self.canvas, Err(String::new()));
             let f = canvas.as_mut().ok().map(|c| {
-                self.paint(c, board, calibrating);
+                self.paint(c, board, calibrating, None);
                 frame(c)
             });
             self.canvas = canvas;
@@ -510,7 +551,7 @@ impl Worker {
         } else {
             let mut window = self.window.take();
             let f = window.as_mut().map(|(_, c)| {
-                self.paint(c, board, calibrating);
+                self.paint(c, board, calibrating, edit.as_ref());
                 frame(c)
             });
             self.window = window;

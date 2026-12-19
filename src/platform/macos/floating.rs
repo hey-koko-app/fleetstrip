@@ -4,7 +4,7 @@
 //! dragged, snapping to the edges of the screen.
 
 use crate::config::{WindowKind, WindowSettings};
-use crate::floating::{self, Event, Frame};
+use crate::floating::{self, Event, Frame, Pointer};
 use crate::theme::Rgba;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -37,6 +37,8 @@ struct Drag {
 
 struct Ivars {
     drag: Cell<Option<Drag>>,
+    /// A layout is being edited: the mouse works on it instead of moving the window.
+    editing: Cell<bool>,
     on_event: OnEvent,
 }
 
@@ -57,7 +59,11 @@ define_class!(
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
             if event.modifierFlags().contains(NSEventModifierFlags::Control) {
-                (self.ivars().on_event)(Event::Menu);
+                (self.ivars().on_event)(Event::Menu(self.point(event)));
+                return;
+            }
+            if self.ivars().editing.get() {
+                (self.ivars().on_event)(Event::Pointer(Pointer::Down, self.point(event)));
                 return;
             }
             let Some(window) = self.window() else { return };
@@ -66,7 +72,11 @@ define_class!(
         }
 
         #[unsafe(method(mouseDragged:))]
-        fn mouse_dragged(&self, _event: &NSEvent) {
+        fn mouse_dragged(&self, event: &NSEvent) {
+            if self.ivars().editing.get() {
+                (self.ivars().on_event)(Event::Pointer(Pointer::Drag, self.point(event)));
+                return;
+            }
             let (Some(mut drag), Some(window)) = (self.ivars().drag.get(), self.window()) else { return };
             // Screen coordinates, so the window moving under the mouse does not feed back.
             let mouse = NSEvent::mouseLocation();
@@ -87,7 +97,11 @@ define_class!(
         }
 
         #[unsafe(method(mouseUp:))]
-        fn mouse_up(&self, _event: &NSEvent) {
+        fn mouse_up(&self, event: &NSEvent) {
+            if self.ivars().editing.get() {
+                (self.ivars().on_event)(Event::Pointer(Pointer::Up, self.point(event)));
+                return;
+            }
             let (Some(drag), Some(window)) = (self.ivars().drag.take(), self.window()) else { return };
             if drag.moved {
                 (self.ivars().on_event)(Event::Moved(saved_position(self.mtm(), frame(window.frame()))));
@@ -95,8 +109,8 @@ define_class!(
         }
 
         #[unsafe(method(rightMouseDown:))]
-        fn right_mouse_down(&self, _event: &NSEvent) {
-            (self.ivars().on_event)(Event::Menu);
+        fn right_mouse_down(&self, event: &NSEvent) {
+            (self.ivars().on_event)(Event::Menu(self.point(event)));
         }
 
         /// Dragged onto a screen with another pixel density.
@@ -111,10 +125,20 @@ define_class!(
 
 impl FloatView {
     fn new(mtm: MainThreadMarker, on_event: OnEvent) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(Ivars { drag: Cell::new(None), on_event });
+        let this = Self::alloc(mtm).set_ivars(Ivars { drag: Cell::new(None), editing: Cell::new(false), on_event });
         let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(100.0, 100.0));
         // SAFETY: NSView's designated initializer, on a freshly allocated view.
         unsafe { msg_send![super(this), initWithFrame: rect] }
+    }
+}
+
+impl FloatView {
+    /// Where an event happened, as a fraction of the picture from its top left.
+    fn point(&self, event: &NSEvent) -> (f64, f64) {
+        let p = self.convertPoint_fromView(event.locationInWindow(), None);
+        let b = self.bounds();
+        let (w, h) = (b.size.width.max(1.0), b.size.height.max(1.0));
+        ((p.x / w).clamp(0.0, 1.0), (1.0 - p.y / h).clamp(0.0, 1.0))
     }
 }
 
@@ -228,6 +252,10 @@ pub struct FloatingWindow {
     on_event: OnEvent,
     space: Option<CFRetained<CGColorSpace>>,
     panel: Option<Panel>,
+    /// While a layout is edited: where the window was before, to go back to.
+    editing: Option<Option<NSRect>>,
+    /// The settings last applied, for when editing ends.
+    settings: Option<WindowSettings>,
 }
 
 impl FloatingWindow {
@@ -236,7 +264,7 @@ impl FloatingWindow {
         let mtm = MainThreadMarker::new().expect("the floating window lives on the main thread");
         // SAFETY: reading an immutable CoreGraphics constant.
         let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }));
-        Self { mtm, on_event: Rc::new(on_event), space, panel: None }
+        Self { mtm, on_event: Rc::new(on_event), space, panel: None, editing: None, settings: None }
     }
 
     fn create(&self) -> Panel {
@@ -295,6 +323,10 @@ impl FloatingWindow {
     /// was left is read only when it first appears; after that the window itself
     /// knows, also while hidden, so it comes back to the edges it was snapped to.
     pub fn apply(&mut self, s: &WindowSettings) {
+        self.settings = Some(s.clone());
+        if self.editing.is_some() {
+            return;
+        }
         if s.show == WindowKind::Off {
             if let Some(p) = self.panel.as_mut().filter(|p| p.shown.0 != WindowKind::Off) {
                 p.window.orderOut(None);
@@ -337,6 +369,62 @@ impl FloatingWindow {
         if s.position != Some(position) {
             (self.on_event)(Event::Moved(position));
         }
+    }
+
+    /// Shows a picture of `size` (in layout units) whose layout is being
+    /// edited, as large as fits on the screen, and the mouse then edits it;
+    /// None goes back to what the settings say. Returns the fraction of the
+    /// picture's size it is shown at.
+    pub fn edit(&mut self, size: Option<(u32, u32)>) -> f64 {
+        let Some((w, h)) = size else {
+            let Some(before) = self.editing.take() else { return 1.0 };
+            if let Some(p) = self.panel.as_mut() {
+                p.view.ivars().editing.set(false);
+                p.window.orderOut(None);
+                // SAFETY: clearing the contents lets the last picture go.
+                at_once(|| unsafe { p.layer.setContents(None) });
+                if let Some(rect) = before {
+                    p.window.setFrame_display(rect, false);
+                }
+                p.shown = (WindowKind::Off, 0);
+            }
+            if let Some(s) = self.settings.clone() {
+                self.apply(&s);
+            }
+            return 1.0;
+        };
+        if self.panel.is_none() {
+            self.panel = Some(self.create());
+        }
+        let Some(panel) = self.panel.as_mut() else { return 1.0 };
+        if self.editing.is_none() {
+            let shown = panel.shown.0 != WindowKind::Off;
+            self.editing = Some(shown.then(|| panel.window.frame()));
+        }
+        let now = frame(panel.window.frame());
+        let (cx, cy) = if panel.shown.0 != WindowKind::Off || self.editing.is_some_and(|b| b.is_some()) {
+            now.center()
+        } else {
+            screens(self.mtm).first().map_or((0.0, 0.0), |sc| frame(sc.visibleFrame()).center())
+        };
+        let area = screen_at(self.mtm, NSPoint::new(cx, cy))
+            .or_else(|| screens(self.mtm).into_iter().next())
+            .map_or(Frame::new(0.0, 0.0, w as f64, h as f64), |sc| frame(sc.visibleFrame()));
+        let fraction = floating::edit_fraction((w, h), area);
+        let (fw, fh) = (w as f64 * fraction, h as f64 * fraction);
+        let f = floating::snap(Frame::new(cx - fw / 2.0, cy - fh / 2.0, fw, fh), area);
+        let rect = NSRect::new(NSPoint::new(f.x, f.y), NSSize::new(f.w, f.h));
+        panel.view.ivars().editing.set(true);
+        panel.shown = (WindowKind::Strip, 0);
+        panel.shadow_stale = true;
+        at_once(|| {
+            panel.window.setFrame_display(rect, true);
+            panel.layer.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), rect.size));
+            panel.layer.setCornerRadius(floating::corner_at(fraction));
+        });
+        panel.window.orderFrontRegardless();
+        (self.on_event)(Event::Backing(panel.window.backingScaleFactor()));
+        fraction
     }
 
     pub fn show_picture(&mut self, rgba: Vec<u8>, width: u32, height: u32, outline: Rgba) {

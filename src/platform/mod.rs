@@ -59,15 +59,16 @@ pub mod macos;
 pub use macos::floating::FloatingWindow;
 #[cfg(target_os = "macos")]
 pub use macos::{
-    fahrenheit, font_set, keep_awake, login_item, open_for_editing, preferred_languages, set_login_item, system_dark,
+    ask_text, fahrenheit, font_set, keep_awake, login_item, open_for_editing, preferred_languages, set_login_item,
+    system_dark,
 };
 
 #[cfg(not(target_os = "macos"))]
 mod other;
 #[cfg(not(target_os = "macos"))]
 pub use other::{
-    FloatingWindow, fahrenheit, font_set, keep_awake, login_item, open_for_editing, preferred_languages, set_login_item,
-    system_dark,
+    FloatingWindow, ask_text, fahrenheit, font_set, keep_awake, login_item, open_for_editing, preferred_languages,
+    set_login_item, system_dark,
 };
 
 /// Whether a locale such as "en_US" or "en-US" is of a region that measures in Fahrenheit.

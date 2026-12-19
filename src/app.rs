@@ -1,8 +1,13 @@
-//! The menu bar app: an icon with a menu, the floating window, and the engine behind them.
+//! The menu bar app: an icon with a menu, the floating window, and the engine
+//! behind them; and editing layouts in the floating window.
 
 use crate::config::{self, Appearance, FleetSource, Language, Orientation, WindowKind, WindowSettings};
+use crate::editor::{Editor, Target};
 use crate::engine::{Engine, Frame, PanelState, Status};
+use crate::feeds::stocks;
+use crate::floating::Pointer;
 use crate::i18n::{Lang, Strings};
+use crate::layout::{Board, Kind, Layouts, Scene, Widget};
 use crate::{floating, icon, platform};
 use platform::LoginItem;
 use tao::event::{Event, StartCause};
@@ -41,6 +46,7 @@ struct Items {
     languages: Vec<(Language, CheckMenuItem)>,
     settings: MenuItem,
     login: CheckMenuItem,
+    edit_layout: MenuItem,
     about: MenuItem,
     quit: MenuItem,
 }
@@ -87,6 +93,7 @@ impl Items {
                 login_state == LoginItem::On,
                 None,
             ),
+            edit_layout: MenuItem::new(t.edit_layout, true, None),
             about: MenuItem::new(format!("FleetStrip {}", env!("CARGO_PKG_VERSION")), false, None),
             quit: MenuItem::new(t.quit, true, Some(Accelerator::new(Modifiers::META, Code::KeyQ))),
         }
@@ -122,6 +129,7 @@ impl Items {
         ]);
         if floating::SUPPORTED {
             let _ = menu.append(&self.window);
+            let _ = menu.append(&self.edit_layout);
         }
         let _ = menu.append_items(&[
             &self.appearance,
@@ -137,7 +145,8 @@ impl Items {
     }
 
     /// Puts every label in the language `t`.
-    fn relabel(&self, t: &Strings) {
+    fn relabel(&self, t: &Strings, editing: bool) {
+        self.edit_layout.set_text(if editing { t.done_editing } else { t.edit_layout });
         self.calibrate.set_text(t.show_calibration);
         self.orientation.set_text(t.orientation);
         for (o, item) in &self.orientations {
@@ -227,6 +236,114 @@ impl Items {
     }
 }
 
+/// What a choice in the editing menu does.
+#[derive(Clone, Debug)]
+enum Action {
+    Add(Kind, [u8; 2]),
+    Size(usize, [u8; 2]),
+    Remove(usize),
+    Machine(usize, String),
+    City(usize),
+    Symbols(usize),
+    Board(Board),
+    Scene(Scene),
+    Reset,
+    Done,
+}
+
+/// A layout being edited in the floating window.
+struct Editing {
+    editor: Editor,
+    /// The fraction of the picture's size the window shows it at.
+    fraction: f64,
+    /// Every layout as last kept, to switch between them.
+    layouts: Layouts,
+    /// The menu last opened on the window, and what its items do.
+    menu: Option<(Menu, Vec<(MenuId, Action)>)>,
+}
+
+/// The menu for a right-click on the layout being edited: on a widget, its
+/// size, options and removal; on a free cell, the widgets that fit there; then
+/// which layout to edit.
+fn edit_menu(t: &Strings, e: &Editor, target: Target, units: &[String]) -> (Menu, Vec<(MenuId, Action)>) {
+    let menu = Menu::new();
+    let mut actions = Vec::new();
+    let mut item = |text: &str, enabled: bool, action: Action| {
+        let i = MenuItem::new(text, enabled, None);
+        actions.push((i.id().clone(), action));
+        i
+    };
+    let mut checks: Vec<(CheckMenuItem, Action)> = Vec::new();
+    let mut check = |text: &str, enabled: bool, checked: bool, action: Action| {
+        let i = CheckMenuItem::new(text, enabled, checked, None);
+        checks.push((i.clone(), action));
+        i
+    };
+    match target {
+        Target::Widget(i) => {
+            let p = &e.items[i];
+            let _ = menu.append(&MenuItem::new((t.widget_name)(p.widget.kind()), false, None));
+            let sizes = Submenu::new(t.size, true);
+            for (size, fits) in e.sizes(i) {
+                let _ = sizes.append(&check(&format!("{} × {}", size[0], size[1]), fits, size == p.size, Action::Size(i, size)));
+            }
+            let _ = menu.append(&sizes);
+            match &p.widget {
+                Widget::Machine { name } => {
+                    let machines = Submenu::new(t.show_machine, !units.is_empty());
+                    for u in units {
+                        let _ = machines.append(&check(u, true, u.eq_ignore_ascii_case(name), Action::Machine(i, u.clone())));
+                    }
+                    let _ = menu.append(&machines);
+                }
+                Widget::Weather { .. } => {
+                    let _ = menu.append(&item(t.set_city, true, Action::City(i)));
+                }
+                Widget::Stocks { .. } => {
+                    let _ = menu.append(&item(t.set_symbols, true, Action::Symbols(i)));
+                }
+                _ => {}
+            }
+            let _ = menu.append(&item(t.remove, true, Action::Remove(i)));
+        }
+        Target::Cell(cell) => {
+            let add = Submenu::new(t.add_widget, true);
+            let groups = [(t.widgets_this_mac, &Kind::LOCAL[..]), (t.widgets_fleet, &Kind::FLEET[..]), (t.widgets_more, &Kind::OTHER[..])];
+            for (n, (title, kinds)) in groups.into_iter().enumerate() {
+                if n > 0 {
+                    let _ = add.append(&PredefinedMenuItem::separator());
+                }
+                let _ = add.append(&MenuItem::new(title, false, None));
+                for &k in kinds {
+                    let _ = add.append(&item((t.widget_name)(k), e.can_add(k, cell), Action::Add(k, cell)));
+                }
+            }
+            let _ = menu.append(&add);
+        }
+    }
+    let _ = menu.append(&PredefinedMenuItem::separator());
+    let boards = Submenu::new(t.editing_board, true);
+    for b in Board::ALL {
+        let _ = boards.append(&check((t.board_name)(b), true, b == e.board, Action::Board(b)));
+    }
+    let scenes = Submenu::new(t.editing_scene, true);
+    for sc in [Scene::Fleet, Scene::Alone] {
+        let _ = scenes.append(&check((t.scene_name)(sc), true, sc == e.scene, Action::Scene(sc)));
+    }
+    let _ = menu.append_items(&[&boards, &scenes]);
+    let _ = menu.append(&item(t.reset_layout, true, Action::Reset));
+    let _ = menu.append(&PredefinedMenuItem::separator());
+    let _ = menu.append(&MenuItem::new(t.edit_hint, false, None));
+    let _ = menu.append(&item(t.done_editing, true, Action::Done));
+    actions.extend(checks.into_iter().map(|(i, a)| (i.id().clone(), a)));
+    (menu, actions)
+}
+
+/// Symbols typed as "AAPL, nvda ^GSPC", each as Yahoo takes it.
+fn parse_symbols(text: &str) -> Vec<String> {
+    text.split([',', ' ', ';', '，']).filter_map(stocks::clean).collect()
+}
+
 pub fn run() -> ! {
     #[allow(unused_mut)]
     let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
@@ -260,6 +377,8 @@ pub fn run() -> ! {
     let menu = items.menu();
     let mut tray: Option<TrayIcon> = None;
     let mut shown_ok: Option<bool> = None;
+    let mut status: Option<Status> = None;
+    let mut editing: Option<Editing> = None;
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         let _keep = &awake;
@@ -275,7 +394,7 @@ pub fn run() -> ! {
             Event::UserEvent(UserEvent::Status(s)) => {
                 if s.lang != lang {
                     lang = s.lang;
-                    items.relabel(lang.strings());
+                    items.relabel(lang.strings(), editing.is_some());
                 }
                 items.show(&s);
                 window.apply(&s.window);
@@ -286,18 +405,133 @@ pub fn run() -> ! {
                     }
                     shown_ok = Some(ok);
                 }
+                status = Some(s);
             }
             Event::UserEvent(UserEvent::Frame(f)) => window.show_picture(f.rgba, f.width, f.height, f.outline),
             Event::UserEvent(UserEvent::Window(e)) => {
                 let Some(eng) = &engine else { return };
-                match e {
-                    floating::Event::Moved(position) => eng.window_moved(position),
-                    floating::Event::Backing(scale) => eng.set_backing_scale(scale),
-                    floating::Event::Menu => show_menu_at(&menu, &window),
+                match (e, editing.as_mut()) {
+                    (floating::Event::Moved(position), _) => eng.window_moved(position),
+                    (floating::Event::Backing(scale), _) => eng.set_backing_scale(scale),
+                    (floating::Event::Menu(_), None) => show_menu_at(&menu, &window),
+                    (floating::Event::Menu(point), Some(ed)) => {
+                        let (x, y) = at(&ed.editor, point);
+                        let target = ed.editor.target(x, y);
+                        ed.editor.select(match target {
+                            Target::Widget(i) => Some(i),
+                            Target::Cell(_) => None,
+                        });
+                        eng.edit(Some((ed.editor.view(), ed.fraction)));
+                        let units = status.as_ref().map(|s| s.units.clone()).unwrap_or_default();
+                        ed.menu = Some(edit_menu(lang.strings(), &ed.editor, target, &units));
+                        if let Some((m, _)) = &ed.menu {
+                            show_menu_at(m, &window);
+                        }
+                    }
+                    (floating::Event::Pointer(kind, point), Some(ed)) => {
+                        let (x, y) = at(&ed.editor, point);
+                        let redraw = match kind {
+                            Pointer::Down => {
+                                ed.editor.press(x, y);
+                                true
+                            }
+                            Pointer::Drag => ed.editor.drag(x, y),
+                            Pointer::Up => {
+                                if ed.editor.release() {
+                                    keep(eng, ed);
+                                }
+                                true
+                            }
+                        };
+                        if redraw {
+                            eng.edit(Some((ed.editor.view(), ed.fraction)));
+                        }
+                    }
+                    (floating::Event::Pointer(..), None) => {}
                 }
             }
             Event::UserEvent(UserEvent::Menu(e)) => {
                 let Some(eng) = &engine else { return };
+                let action = editing
+                    .as_ref()
+                    .and_then(|ed| ed.menu.as_ref())
+                    .and_then(|(_, actions)| actions.iter().find(|(id, _)| *id == e.id))
+                    .map(|(_, a)| a.clone());
+                if let Some(action) = action {
+                    let t = lang.strings();
+                    let Some(ed) = editing.as_mut() else { return };
+                    let changed = match action {
+                        Action::Add(kind, cell) => ed.editor.add(kind, cell),
+                        Action::Size(i, size) => ed.editor.resize(i, size),
+                        Action::Remove(i) => ed.editor.remove(i),
+                        Action::Machine(i, name) => ed.editor.set_widget(i, Widget::Machine { name }),
+                        Action::City(i) => {
+                            let current = match ed.editor.items.get(i).map(|p| &p.widget) {
+                                Some(Widget::Weather { city }) => city.clone(),
+                                _ => String::new(),
+                            };
+                            match platform::ask_text(t.city_title, t.city_message, &current, t.ok, t.cancel) {
+                                Some(city) => ed.editor.set_widget(i, Widget::Weather { city: city.trim().to_string() }),
+                                None => false,
+                            }
+                        }
+                        Action::Symbols(i) => {
+                            let current = match ed.editor.items.get(i).map(|p| &p.widget) {
+                                Some(Widget::Stocks { symbols }) if !symbols.is_empty() => symbols.join(", "),
+                                _ => crate::layout::DEFAULT_SYMBOLS.join(", "),
+                            };
+                            match platform::ask_text(t.symbols_title, t.symbols_message, &current, t.ok, t.cancel) {
+                                Some(text) => ed.editor.set_widget(i, Widget::Stocks { symbols: parse_symbols(&text) }),
+                                None => false,
+                            }
+                        }
+                        Action::Board(board) => {
+                            ed.fraction = window.edit(Some(board.size()));
+                            ed.editor = Editor::new(board, ed.editor.scene, ed.layouts.get(board, ed.editor.scene));
+                            false
+                        }
+                        Action::Scene(scene) => {
+                            ed.editor = Editor::new(ed.editor.board, scene, ed.layouts.get(ed.editor.board, scene));
+                            false
+                        }
+                        Action::Reset => {
+                            ed.editor.reset();
+                            ed.layouts.set(ed.editor.board, ed.editor.scene, None);
+                            eng.save_layout(ed.editor.board, ed.editor.scene, None);
+                            false
+                        }
+                        Action::Done => {
+                            stop_editing(&mut editing, eng, &mut window, &items, t);
+                            return;
+                        }
+                    };
+                    if changed {
+                        keep(eng, ed);
+                    }
+                    eng.edit(Some((ed.editor.view(), ed.fraction)));
+                    return;
+                }
+                if e.id == items.edit_layout.id() {
+                    let t = lang.strings();
+                    if editing.is_some() {
+                        stop_editing(&mut editing, eng, &mut window, &items, t);
+                    } else {
+                        let s = status.as_ref();
+                        let board = match s {
+                            Some(s) if s.window.show == WindowKind::Square => Board::Square,
+                            Some(s) if s.orientation == Orientation::Vertical => Board::Standing,
+                            _ => Board::Strip,
+                        };
+                        let scene = s.map_or(Scene::Alone, |s| s.scene);
+                        let layouts = config::Store::open().current.layout;
+                        let editor = Editor::new(board, scene, layouts.get(board, scene));
+                        let fraction = window.edit(Some(board.size()));
+                        eng.edit(Some((editor.view(), fraction)));
+                        items.edit_layout.set_text(t.done_editing);
+                        editing = Some(Editing { editor, fraction, layouts, menu: None });
+                    }
+                    return;
+                }
                 if e.id == items.calibrate.id() {
                     eng.calibrate(15);
                 } else if let Some(o) = items.orientation_for(&e.id) {
@@ -346,6 +580,26 @@ pub fn run() -> ! {
             _ => {}
         }
     })
+}
+
+/// A point of the window's picture, given as fractions, in the layout's units.
+fn at(editor: &Editor, (x, y): (f64, f64)) -> (f32, f32) {
+    let (w, h) = editor.board.size();
+    (x as f32 * w as f32, y as f32 * h as f32)
+}
+
+/// Keeps the layout being edited, in the settings and for switching back to it.
+fn keep(eng: &Engine, ed: &mut Editing) {
+    let (board, scene) = (ed.editor.board, ed.editor.scene);
+    ed.layouts.set(board, scene, Some(ed.editor.items.clone()));
+    eng.save_layout(board, scene, Some(ed.editor.items.clone()));
+}
+
+fn stop_editing(editing: &mut Option<Editing>, eng: &Engine, window: &mut platform::FloatingWindow, items: &Items, t: &Strings) {
+    *editing = None;
+    eng.edit(None);
+    window.edit(None);
+    items.edit_layout.set_text(t.edit_layout);
 }
 
 /// The menu bar menu, opened under the mouse on the floating window.
