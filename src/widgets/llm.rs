@@ -100,9 +100,45 @@ fn requests(c: &Canvas, t: &Strings, sv: &Serving) -> (String, Rgba) {
     }
 }
 
-/// The chart's top: a little over its highest reading, and at least 10 tokens a second.
+/// The chart's top: a round number a little over its highest reading, and at
+/// least 10 tokens a second, so that its lines can be labelled.
 fn chart_top(d: &Data) -> f64 {
-    (d.llm_history.max() * 1.15).max(10.0)
+    round_up((d.llm_history.max() * 1.05).max(10.0))
+}
+
+/// The first of 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6 and 8 times a power of ten at
+/// or above `v`: their halves are round too.
+fn round_up(v: f64) -> f64 {
+    let p = 10f64.powf(v.log10().floor());
+    let steps = [1.0, 1.2, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0];
+    steps.iter().map(|m| m * p).find(|top| *top >= v * (1.0 - 1e-9)).unwrap_or(10.0 * p)
+}
+
+/// A line's label: tokens a second, in thousands from 10,000.
+fn tick(v: f64) -> String {
+    if v >= 10_000.0 {
+        format!("{}k", v / 1000.0)
+    } else if v.fract() == 0.0 {
+        format!("{v:.0}")
+    } else {
+        format!("{v:.1}")
+    }
+}
+
+/// The chart in `r`, with lines at its top, middle and bottom, the top and
+/// middle labelled with the tokens a second they stand for. The labels take up
+/// to `spare` units left of `r`, and the chart's own left edge if they need more.
+fn chart(c: &mut Canvas, d: &Data, r: Rect, spare: f32) {
+    let th = c.theme();
+    let top = chart_top(d);
+    let labels = [(tick(top), 0.0), (tick(top / 2.0), 0.5)];
+    let wide = labels.iter().map(|(text, _)| c.text_width(text, 12.0, Weight::Medium)).fold(0.0, f32::max);
+    let shift = (wide + 6.0 - spare).max(0.0);
+    let plot = Rect::new(r.x + shift, r.y, r.w - shift, r.h);
+    for (text, at) in &labels {
+        c.text(text, plot.x - 6.0, plot.y + plot.h * at + 4.0, s(12.0).color(th.ink3).right());
+    }
+    c.area(plot, d.llm_history, top, th.llm, 2.0, true);
 }
 
 pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, r: Rect) {
@@ -179,7 +215,7 @@ fn card(c: &mut Canvas, t: &Strings, d: &Data, sv: &Serving, r: Rect) {
     }
     let x = l + w + 24.0;
     c.text(&(t.llm_minutes)(CHART_MINUTES), right, r.y + 64.0, s(13.0).color(th.ink3).right());
-    c.area(Rect::new(x, r.y + 76.0, right - x, r.max_y() - 16.0 - (r.y + 76.0)), d.llm_history, chart_top(d), th.llm, 2.0, true);
+    chart(c, d, Rect::new(x, r.y + 76.0, right - x, r.max_y() - 16.0 - (r.y + 76.0)), 14.0);
 }
 
 /// Three rows or more: four figures, the chart, and a row per server.
@@ -211,8 +247,9 @@ fn tall(c: &mut Canvas, t: &Strings, d: &Data, sv: &Serving, r: Rect) {
     let room = r.max_y() - 6.0 - (r.y + 132.0) - 14.0;
     let rows = (((room - LOWEST_CHART) / ROW).floor().max(0.0) as usize).min(sv.servers.len());
     let chart_h = room - ROW * rows as f32;
-    c.text(&(t.llm_minutes)(CHART_MINUTES), l, r.y + 122.0, s(13.0).color(th.ink3));
-    c.area(Rect::new(l, r.y + 132.0, right - l, chart_h), d.llm_history, chart_top(d), th.llm, 2.0, true);
+    // On the right, clear of the label of the chart's top line.
+    c.text(&(t.llm_minutes)(CHART_MINUTES), right, r.y + 122.0, s(13.0).color(th.ink3).right());
+    chart(c, d, Rect::new(l, r.y + 132.0, right - l, chart_h), 0.0);
     for (i, (unit, llm)) in sv.servers.iter().take(rows).enumerate() {
         let y = r.y + 132.0 + chart_h + 14.0 + ROW * i as f32;
         server(c, t, unit, llm, Rect::new(l, y, right - l, ROW - 2.0));
@@ -272,6 +309,18 @@ fn nothing(c: &mut Canvas, t: &Strings, r: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_chart_tops_at_a_round_number() {
+        assert_eq!(round_up(10.0), 10.0);
+        assert_eq!(round_up(11.0), 12.0);
+        assert_eq!(round_up(186.4 * 1.05), 200.0);
+        assert_eq!(round_up(201.0), 250.0);
+        assert_eq!(round_up(95.0), 100.0);
+        assert_eq!(round_up(1_300.0), 1_500.0);
+        assert_eq!(round_up(9_000.0), 10_000.0);
+        assert_eq!([tick(250.0), tick(125.0), tick(7.5), tick(1_500.0), tick(25_000.0)], ["250", "125", "7.5", "1500", "25k"]);
+    }
 
     #[test]
     fn figures_read_short() {
