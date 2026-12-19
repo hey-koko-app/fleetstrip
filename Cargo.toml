@@ -31,7 +31,7 @@ mozjpeg = "0.10"
 core-foundation-sys = "0.8"
 objc2 = "0.6"
 objc2-foundation = "0.3"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "objc2-quartz-core", "NSResponder", "NSView", "NSWindow", "NSPanel", "NSEvent", "NSScreen", "NSColor", "NSColorSpace", "NSGraphics", "NSAlert", "NSTextField", "NSControl", "NSButton", "NSApplication", "NSRunningApplication", "NSTrackingArea", "NSSound", "NSOpenPanel", "NSSavePanel"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "objc2-quartz-core", "NSResponder", "NSView", "NSWindow", "NSPanel", "NSEvent", "NSScreen", "NSColor", "NSColorSpace", "NSGraphics", "NSAlert", "NSTextField", "NSControl", "NSButton", "NSApplication", "NSRunningApplication", "NSTrackingArea", "NSSound", "NSOpenPanel", "NSSavePanel", "NSFont", "NSAttributedString"] }
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "UNUserNotificationCenter", "UNNotificationRequest", "UNNotificationContent", "UNNotificationTrigger"] }
 block2 = "0.6"
 objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "objc2-core-graphics", "CALayer", "CATransaction"] }

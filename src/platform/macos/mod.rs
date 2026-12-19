@@ -318,6 +318,19 @@ pub fn play_sound() {
     }
 }
 
+/// `text` in the bold of the menu's font, for a menu item to stand out.
+pub fn bold_menu_text(text: &str) -> Retained<objc2_foundation::NSAttributedString> {
+    use objc2_app_kit::{NSFont, NSFontAttributeName};
+    use objc2_foundation::{NSAttributedString, NSDictionary};
+    let font = NSFont::boldSystemFontOfSize(NSFont::menuFontOfSize(0.0).pointSize());
+    let value: &AnyObject = &font;
+    // SAFETY: reading an immutable AppKit constant.
+    let key = unsafe { NSFontAttributeName };
+    let attributes = NSDictionary::from_slices(&[key], &[value]);
+    // SAFETY: a font is what the font attribute takes.
+    unsafe { NSAttributedString::new_with_attributes(&NSString::from_str(text), &attributes) }
+}
+
 /// Asks whether to go ahead, in a small dialog with `ok` as the button that does.
 pub fn confirm(title: &str, message: &str, ok: &str, cancel: &str) -> bool {
     use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSApplication};

@@ -61,7 +61,7 @@ pub use macos::floating::FloatingWindow;
 pub use macos::video::{Animation, Video};
 #[cfg(target_os = "macos")]
 pub use macos::{
-    ask_text, ask_to_notify, confirm, choose_media, decode_image, fahrenheit, font_set, host_app, keep_awake, login_item, notify,
+    ask_text, ask_to_notify, bold_menu_text, confirm, choose_media, decode_image, fahrenheit, font_set, host_app, keep_awake, login_item, notify,
     open_for_editing, play_sound, preferred_languages, program_path, set_login_item, system_dark,
 };
 

@@ -174,7 +174,11 @@ impl Items {
 
     /// Puts every label in the language `t`.
     fn relabel(&self, t: &Strings, editing: bool) {
-        self.edit_layout.set_text(if editing { t.done_editing } else { t.edit_layout });
+        if editing {
+            set_bold(&self.edit_layout, t.done_editing);
+        } else {
+            self.edit_layout.set_text(t.edit_layout);
+        }
         self.claude_notify.set_text(t.claude_notify);
         self.claude_sound.set_text(t.claude_sound);
         self.calibrate.set_text(t.show_calibration);
@@ -496,7 +500,9 @@ fn edit_menu(t: &Strings, e: &Editor, target: Target, units: &[String], desktops
     let _ = menu.append_items(&[&d, &boards, &reset]);
     let _ = menu.append(&PredefinedMenuItem::separator());
     let _ = menu.append(&MenuItem::new(t.edit_hint, false, None));
-    let _ = menu.append(&item(t.done_editing, true, Action::Done));
+    let done = item(t.done_editing, true, Action::Done);
+    set_bold(&done, t.done_editing);
+    let _ = menu.append(&done);
     actions.extend(checks.into_iter().map(|(i, a)| (i.id().clone(), a)));
     (menu, actions)
 }
@@ -759,7 +765,7 @@ pub fn run() -> ! {
                         stop_editing(&mut editing, eng, &mut window, &items, t);
                     } else {
                         editing = Some(start_editing(status.as_ref(), &mut window, eng));
-                        items.edit_layout.set_text(t.done_editing);
+                        set_bold(&items.edit_layout, t.done_editing);
                     }
                     return;
                 }
@@ -773,7 +779,7 @@ pub fn run() -> ! {
                     // A new desktop is empty: it opens in the editor, for widgets to be added.
                     if editing.is_none() {
                         editing = Some(start_editing(status.as_ref(), &mut window, eng));
-                        items.edit_layout.set_text(t.done_editing);
+                        set_bold(&items.edit_layout, t.done_editing);
                     }
                     if let Some(ed) = editing.as_mut() {
                         add_desktop(ed, eng, &name);
@@ -918,6 +924,13 @@ fn stop_editing(editing: &mut Option<Editing>, eng: &Engine, window: &mut platfo
     eng.edit(None);
     window.edit(None);
     items.edit_layout.set_text(t.edit_layout);
+}
+
+/// A menu item's text in bold, where menus can show it: for the way out of editing.
+fn set_bold(item: &MenuItem, text: &str) {
+    item.set_text(text);
+    #[cfg(target_os = "macos")]
+    item.set_attributed_title(Some(&platform::bold_menu_text(text)));
 }
 
 /// The menu bar menu, opened under the mouse on the floating window.
