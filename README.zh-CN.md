@@ -31,6 +31,103 @@
 
 <sub>自己排列的一组小组件（英文界面）。图中为示例数据。</sub>
 
+每个小组件单独的样子（英文界面）：
+
+<table>
+<tr><th colspan="3" align="left">本机</th></tr>
+<tr>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/clock.webp" alt="时钟" width="100%">
+<br><b>时钟</b>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/cpu.webp" alt="CPU" width="100%">
+<br><b>CPU</b>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/gpu.webp" alt="GPU" width="100%">
+<br><b>GPU</b>
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/memory.webp" alt="内存" width="100%">
+<br><b>内存</b>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/sensors.webp" alt="温度与功耗" width="100%">
+<br><b>温度与功耗</b>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/network.webp" alt="网络" width="100%">
+<br><b>网络</b>
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/this-mac.webp" alt="本机" width="100%">
+<br><b>本机</b>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/disk.webp" alt="磁盘" width="50%">
+<br><b>磁盘</b>
+</td>
+<td width="33%"></td>
+</tr>
+<tr><th colspan="3" align="left">机群</th></tr>
+<tr>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/fleet.webp" alt="机群概况" width="100%">
+<br><b>机群概况</b>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/machines.webp" alt="其余机器" width="100%">
+<br><b>其余机器</b>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/llm.webp" alt="LLM 推理" width="100%">
+<br><b>LLM 推理</b>
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/machine.webp" alt="单台机器" width="100%">
+<br><b>单台机器</b>
+</td>
+<td width="33%"></td>
+<td width="33%"></td>
+</tr>
+<tr><th colspan="3" align="left">更多</th></tr>
+<tr>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/claude.webp" alt="Claude Code" width="100%">
+<br><b>Claude Code</b>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/claude-usage.webp" alt="Claude 用量" width="100%">
+<br><b>Claude 用量</b>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/claude-tokens.webp" alt="Claude Token 数" width="100%">
+<br><b>Claude Token 数</b>
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/weather.webp" alt="天气" width="100%">
+<br><b>天气</b>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/stocks.webp" alt="股票" width="100%">
+<br><b>股票</b>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/media.webp" alt="图片和视频" width="100%">
+<br><b>图片和视频</b>
+</td>
+</tr>
+</table>
+
 | 小组件 | 显示什么 |
 |---|---|
 | **本机** | 时钟、CPU、GPU、内存、温度和功耗、网络、磁盘，可以各占一张卡，也可以合在一张里 |

@@ -204,6 +204,8 @@ size = [4, 4]
 
 ### LLM 推理
 
+<img src="images/widgets/llm.webp" alt="LLM 推理" width="400">
+
 汇总机群里的 LLM 服务（每台机器的 `llm_ports`，或者 sparkDash 里的）：
 
 - 每秒生成多少 token，附近 5 分钟的曲线，以及每秒读入多少 token；
@@ -214,6 +216,8 @@ size = [4, 4]
 大尺寸会逐台列出各个服务的模型和所在机器。
 
 ### 图片和视频
+
+<img src="images/widgets/media.webp" alt="图片和视频" width="400">
 
 显示一个文件夹里的图片和视频，按文件名顺序（或随机）轮流显示，也可以只显示一个文件。
 编辑布局时在它上面右键，可以选择文件夹或文件、每张图片显示多久（默认 10 秒）、填充方式和
@@ -249,6 +253,8 @@ size = [8, 4]
 
 ### 天气
 
+<img src="images/widgets/weather.webp" alt="天气" width="400">
+
 来自 [Open-Meteo](https://open-meteo.com)，不需要密钥：先按名字查到地点，再每 15 分钟
 读一次预报。
 
@@ -258,6 +264,8 @@ unit = "auto"    # auto（跟随系统的“语言与地区”）、celsius、fa
 ```
 
 ### 股票
+
+<img src="images/widgets/stocks.webp" alt="股票" width="400">
 
 来自 Yahoo 财经的行情接口，不需要密钥。代码按 Yahoo 的写法：`AAPL`、`^GSPC`（标普 500）、
 `600519.SS`（上交所）、`0700.HK`、`BTC-USD`。Mac 自带的“股市” App 把自选股存在其他程序
@@ -272,6 +280,8 @@ rising = "auto"  # 上涨的颜色：auto（中文时红色，和国内行情软
 天气和行情都用系统自带的 `curl` 通过 https 读取，而且只在这类小组件正在显示时才读取。
 
 ### Claude Code
+
+<img src="images/widgets/claude.webp" alt="Claude Code" width="400">
 
 列出本机正在运行的 Claude Code 会话，不管是在终端、VS Code 还是别处，数据来自
 Claude Code 自己在 `~/.claude/sessions` 里的登记：每个会话的标题、文件夹、在哪里运行、
@@ -291,6 +301,8 @@ sound = false    # 会话回复时播放提示音
 
 ### Claude 用量
 
+<img src="images/widgets/claude-usage.webp" alt="Claude 用量" width="400">
+
 显示的就是 Pro 或 Max 套餐下 Claude Code 的 `/usage`：5 小时时段和本周各用了多少，套餐有
 单个模型的周上限时也显示，以及各自什么时候重置。每根进度条上有一条细竖线，标出这个时段已经
 过去多少：进度条跑到竖线前面，说明用得比恢复得快。到 75% 进度条变成琥珀色，到 90% 变红，
@@ -307,6 +319,8 @@ Claude Code 自己的命令，用的是 Claude Code 自己的登录：不调用�
 `claude -p /usage` 不会要求登录，也不会打开任何窗口）；用 API key 登录时没有套餐上限可显示。
 
 ### Claude Token 数
+
+<img src="images/widgets/claude-tokens.webp" alt="Claude Token 数" width="400">
 
 统计本机的 Claude Code 今天和过去七天每天用了多少 token，数据来自 Claude Code 存在
 `~/.claude/projects` 里的对话记录（包括子代理的）：输入、输出、缓存写入、缓存读取，以及按

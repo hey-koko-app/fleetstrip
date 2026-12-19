@@ -38,9 +38,10 @@ Options:
   at the size the README shows it at.
 
 The pictures in the README come from the `demo` and `demo-widgets` modes,
-drawn inside the panel's case. The picture in the media widget is drawn by the
-snapshot itself, so no photograph is needed. They are kept as lossless WebP,
-about half the size of PNG, made with `cwebp` (`brew install webp`):
+drawn inside the panel's case, and from the `widget` mode, each widget alone
+and light only. The picture in the media widget is drawn by the snapshot
+itself, so no photograph is needed. They are kept as lossless WebP, about half
+the size of PNG, made with `cwebp` (`brew install webp`):
 
 ```sh
 out=$(mktemp -d)
@@ -52,7 +53,16 @@ for look in dark light; do
     cwebp -quiet -lossless -z 9 $out/$name-$look.png -o docs/images/$name-$look.webp
   done
 done
+cargo run --release -- snapshot "$out/widget-{}.png" widget all --lang en --appearance light --scale 2
+for f in $out/widget-*.png; do
+  name=$(basename $f .png)
+  cwebp -quiet -lossless -z 9 $f -o docs/images/widgets/${name#widget-}.webp
+done
 ```
+
+A new widget gets its pictures from the same loop. It is drawn at 4 × 2 unless
+`pictured_size` in `src/snapshot.rs` gives it another size; add a cell for it
+to the gallery in both READMEs, in the group its menu puts it in.
 
 ## Checking a running build
 

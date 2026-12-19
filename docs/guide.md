@@ -236,6 +236,8 @@ the Fleet and This Mac desktops the first time the new version runs.
 
 ### LLM Serving
 
+<img src="images/widgets/llm.webp" alt="LLM Serving" width="400">
+
 Sums up the LLM servers of the fleet (the `llm_ports` of each machine, or
 sparkDash's):
 
@@ -250,6 +252,8 @@ sparkDash's):
 The larger cards list each server with its model and machine.
 
 ### Pictures & Videos
+
+<img src="images/widgets/media.webp" alt="Pictures &amp; Videos" width="400">
 
 Shows a folder of pictures and videos, taking turns in the order of their names
 (or shuffled), or one file. Right-click it while editing to choose them, how
@@ -295,6 +299,8 @@ instead of once.
 
 ### Weather
 
+<img src="images/widgets/weather.webp" alt="Weather" width="400">
+
 From [Open-Meteo](https://open-meteo.com), which needs no key: the place is
 looked up by name, then its forecast is read every 15 minutes.
 
@@ -304,6 +310,8 @@ unit = "auto"    # auto (as in Language & Region), celsius, fahrenheit
 ```
 
 ### Stocks
+
+<img src="images/widgets/stocks.webp" alt="Stocks" width="400">
 
 From Yahoo Finance's chart service, which needs no key. Symbols are written as
 Yahoo writes them: `AAPL`, `^GSPC` (S&P 500), `600519.SS` (Shanghai),
@@ -321,6 +329,8 @@ Weather and quotes are read over https with the system's `curl`, and only while
 such a widget is on show.
 
 ### Claude Code
+
+<img src="images/widgets/claude.webp" alt="Claude Code" width="400">
 
 Lists the Claude Code sessions running on this Mac, in a terminal, in VS Code
 or elsewhere, as Claude Code itself records them in `~/.claude/sessions`: each
@@ -344,6 +354,8 @@ Claude Code may change them; sessions FleetStrip cannot read are left out.
 
 ### Claude Usage
 
+<img src="images/widgets/claude-usage.webp" alt="Claude Usage" width="400">
+
 Shows what Claude Code's `/usage` shows on a Pro or Max plan: how much of the
 5-hour window and of the week is used, and of the week of a single model when
 the plan has one, with when each starts again. A thin mark across each bar
@@ -366,6 +378,8 @@ widget says so (`claude -p /usage` then asks for no sign-in and opens nothing);
 signed in with an API key, there are no plan limits to show.
 
 ### Claude Tokens
+
+<img src="images/widgets/claude-tokens.webp" alt="Claude Tokens" width="400">
 
 Counts the tokens Claude Code used on this Mac today and on each of the last
 seven days, from the conversations it keeps in `~/.claude/projects`

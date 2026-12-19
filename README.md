@@ -38,6 +38,103 @@ NVIDIA DGX Sparks.
 
 <sub>Some of the widgets, in a layout of your own. Sample data.</sub>
 
+Every widget on its own:
+
+<table>
+<tr><th colspan="3" align="left">This Mac</th></tr>
+<tr>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/clock.webp" alt="Clock" width="100%">
+<br><b>Clock</b>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/cpu.webp" alt="CPU" width="100%">
+<br><b>CPU</b>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/gpu.webp" alt="GPU" width="100%">
+<br><b>GPU</b>
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/memory.webp" alt="Memory" width="100%">
+<br><b>Memory</b>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/sensors.webp" alt="Temperature &amp; Power" width="100%">
+<br><b>Temperature &amp; Power</b>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/network.webp" alt="Network" width="100%">
+<br><b>Network</b>
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/this-mac.webp" alt="This Mac" width="100%">
+<br><b>This Mac</b>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/disk.webp" alt="Disk" width="50%">
+<br><b>Disk</b>
+</td>
+<td width="33%"></td>
+</tr>
+<tr><th colspan="3" align="left">Fleet</th></tr>
+<tr>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/fleet.webp" alt="Fleet Summary" width="100%">
+<br><b>Fleet Summary</b>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/machines.webp" alt="Other Machines" width="100%">
+<br><b>Other Machines</b>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/llm.webp" alt="LLM Serving" width="100%">
+<br><b>LLM Serving</b>
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/machine.webp" alt="Machine" width="100%">
+<br><b>Machine</b>
+</td>
+<td width="33%"></td>
+<td width="33%"></td>
+</tr>
+<tr><th colspan="3" align="left">More</th></tr>
+<tr>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/claude.webp" alt="Claude Code" width="100%">
+<br><b>Claude Code</b>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/claude-usage.webp" alt="Claude Usage" width="100%">
+<br><b>Claude Usage</b>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/claude-tokens.webp" alt="Claude Tokens" width="100%">
+<br><b>Claude Tokens</b>
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/weather.webp" alt="Weather" width="100%">
+<br><b>Weather</b>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/stocks.webp" alt="Stocks" width="100%">
+<br><b>Stocks</b>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/media.webp" alt="Pictures &amp; Videos" width="100%">
+<br><b>Pictures &amp; Videos</b>
+</td>
+</tr>
+</table>
+
 | Widget | What it shows |
 |---|---|
 | **This Mac** | The clock, CPU, GPU, memory, temperature and power, network and disk, each on a card of its own or all in one |
