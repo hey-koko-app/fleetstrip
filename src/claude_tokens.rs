@@ -409,7 +409,7 @@ struct Shared {
     stats: Option<Arc<Stats>>,
 }
 
-/// Keeps the counts while a layout shows them, on its own thread.
+/// Keeps the counts while a widget on show needs them, on its own thread.
 pub struct Counter {
     shared: Arc<Mutex<Shared>>,
     bell: Bell,

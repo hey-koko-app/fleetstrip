@@ -246,6 +246,21 @@ fn until_next_second() -> Duration {
     Duration::from_millis((1000 - ms as u64) + 10)
 }
 
+/// The layouts on show: the panel's, while a panel is connected (`panel`),
+/// and the floating window's, while it is open.
+fn on_show(panel: Option<Board>, window: WindowKind, scene: Scene) -> Vec<(Board, Scene)> {
+    let mut shown: Vec<(Board, Scene)> = panel.map(|b| (b, scene)).into_iter().collect();
+    let board = match window {
+        WindowKind::Off => return shown,
+        WindowKind::Strip => Board::Strip,
+        WindowKind::Square => Board::Square,
+    };
+    if !shown.contains(&(board, scene)) {
+        shown.push((board, scene));
+    }
+    shown
+}
+
 struct Worker {
     store: Store,
     sparkdash: sparkdash::Client,
@@ -270,6 +285,8 @@ struct Worker {
     edit: Option<(EditView, f64)>,
     /// Which of its layouts each picture shows now.
     scene: Scene,
+    /// The layouts on show when the feeds were last chosen.
+    shown: Vec<(Board, Scene)>,
     weather: weather::Client,
     stocks: stocks::Client,
     weather_now: weather::Book,
@@ -321,6 +338,7 @@ impl Worker {
             backing: 2.0,
             edit: None,
             scene: Scene::Alone,
+            shown: Vec::new(),
             weather: weather::Client::new(),
             stocks: stocks::Client::new(),
             weather_now: weather::Book::new(),
@@ -346,16 +364,25 @@ impl Worker {
         w
     }
 
-    /// Asks the weather and stocks clients for what the layouts show, and
-    /// nothing when they show none of it.
+    fn shown_layouts(&self) -> Vec<(Board, Scene)> {
+        let panel = self.panel.is_some().then(|| self.panel_board());
+        let window = if floating::SUPPORTED { self.store.current.window.show } else { WindowKind::Off };
+        on_show(panel, window, self.scene)
+    }
+
+    /// Reads what the layouts on show, and the one being edited, need, and
+    /// nothing for widgets only in layouts not on show.
     fn want_feeds(&mut self) {
+        self.shown = self.shown_layouts();
+        let on_show = self.shown.iter().flat_map(|&(b, s)| self.store.current.layout.get(b, s)).map(|p| p.widget);
         let editing = self.edit.iter().flat_map(|(v, _)| v.items.iter().map(|p| p.widget.clone()));
+        let widgets: Vec<Widget> = on_show.chain(editing).collect();
         let (mut cities, mut symbols) = (Vec::new(), Vec::new());
         let c = self.store.current.claude;
         self.claude_wanted = c.notify || c.sound;
         self.usage_wanted = false;
         let mut tokens_wanted = false;
-        for w in self.store.current.layout.all_widgets().chain(editing) {
+        for w in widgets {
             match w {
                 Widget::Claude => self.claude_wanted = true,
                 // The sessions say when Claude is at work, and so when the usage changes.
@@ -485,6 +512,10 @@ impl Worker {
         }
         self.machines_now = fleet;
         self.scene = if shows_fleet { Scene::Fleet } else { Scene::Alone };
+        // A panel plugged in or out, or the other scene: other widgets are on show.
+        if self.shown_layouts() != self.shown {
+            self.want_feeds();
+        }
         self.weather_now = self.weather.book();
         self.quotes_now = self.stocks.book();
         if self.claude_wanted {
@@ -693,5 +724,23 @@ fn panel_size(orientation: Orientation) -> (u32, u32) {
     match orientation {
         Orientation::Horizontal => (screens::WIDTH, screens::HEIGHT),
         Orientation::Vertical => (screens::HEIGHT, screens::WIDTH),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_layouts_on_show_count() {
+        use Board::*;
+        // Nothing connected, no window: nothing to read for.
+        assert!(on_show(None, WindowKind::Off, Scene::Fleet).is_empty());
+        // The panel standing and the square window: both.
+        assert_eq!(on_show(Some(Standing), WindowKind::Square, Scene::Alone), [(Standing, Scene::Alone), (Square, Scene::Alone)]);
+        // The window showing the panel's picture: once.
+        assert_eq!(on_show(Some(Strip), WindowKind::Strip, Scene::Fleet), [(Strip, Scene::Fleet)]);
+        // No panel, but the window open.
+        assert_eq!(on_show(None, WindowKind::Strip, Scene::Fleet), [(Strip, Scene::Fleet)]);
     }
 }

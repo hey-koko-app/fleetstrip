@@ -437,14 +437,6 @@ impl Layouts {
         };
         *scenes.slot(scene) = items;
     }
-
-    /// Every widget in every layout that can be shown, defaults included.
-    pub fn all_widgets(&self) -> impl Iterator<Item = Widget> + '_ {
-        Board::ALL
-            .into_iter()
-            .flat_map(move |b| [Scene::Fleet, Scene::Alone].into_iter().flat_map(move |s| self.get(b, s)))
-            .map(|p| p.widget)
-    }
 }
 
 /// Reads a layout, leaving out widgets that are not understood (a misspelt or

@@ -1,6 +1,6 @@
 //! Data from the internet for the weather and stocks widgets. Fetched over
 //! https with the system's curl, so FleetStrip links no TLS library of its
-//! own, and only while a layout has such a widget in it.
+//! own, and only while such a widget is on show.
 
 pub mod stocks;
 pub mod weather;
