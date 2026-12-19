@@ -6,6 +6,7 @@ mod claude;
 mod claude_tokens;
 mod claude_usage;
 mod fleet;
+mod llm;
 mod local;
 mod stocks;
 mod weather;
@@ -36,6 +37,8 @@ pub struct Data<'a> {
     pub fleet: Option<&'a Fleet>,
     /// GPU load over two minutes, by machine.
     pub history: &'a HashMap<String, History>,
+    /// Tokens the fleet's LLM servers generated per second, over five minutes.
+    pub llm_history: &'a History,
     pub now: &'a LocalTime,
     pub weather: &'a feeds::weather::Book,
     pub quotes: &'a feeds::stocks::Book,
@@ -58,6 +61,7 @@ pub fn chrome(w: &Widget, d: &Data, pinned: &[&str], r: Rect, key: &mut String) 
         Widget::Machine { name } => fleet::machine_chrome(d, name, key),
         Widget::Machines => fleet::machines_chrome(d, pinned, r, key),
         Widget::Claude => claude::chrome(d, key),
+        Widget::Llm => llm::chrome(d, key),
         Widget::ClaudeUsage => claude_usage::chrome(d, key),
         _ => {}
     }
@@ -77,6 +81,7 @@ pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, w: &Widget, pinned: &[&str], 
         Widget::Fleet => fleet::summary(c, t, d.fleet, r),
         Widget::Machine { name } => fleet::machine(c, t, d, name, r),
         Widget::Machines => fleet::machines(c, t, d, pinned, r),
+        Widget::Llm => llm::draw(c, t, d, r),
         Widget::Weather { city } => weather::draw(c, t, d, city, r),
         Widget::Stocks { symbols } => stocks::draw(c, t, d, symbols, r),
         Widget::Claude => claude::draw(c, t, d, r),

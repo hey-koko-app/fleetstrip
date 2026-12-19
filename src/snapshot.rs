@@ -144,6 +144,17 @@ pub fn run(args: &[String]) -> Result<(), String> {
         _ => return Err(usage.into()),
     }
 
+    // The fleet's generation over five minutes: made up around what it generates now, but for real readings.
+    let generating: f64 = fleet.as_ref().map_or(0.0, |f| f.llm().map(|l| l.generating).sum());
+    let mut llm_history = crate::metrics::History::new(300);
+    let invented = !matches!(mode, "live" | "local");
+    for i in 0..300 {
+        let x = i as f64;
+        let swing = 0.72 + 0.22 * (x / 23.0).sin() + 0.06 * (x * 0.7).sin();
+        if invented || i == 299 {
+            llm_history.add(if i == 299 { generating } else { generating * swing });
+        }
+    }
     let board = if mode.ends_with("square") {
         Board::Square
     } else if vertical {
@@ -185,6 +196,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         local: &local,
         fleet: fleet.as_ref(),
         history: &history,
+        llm_history: &llm_history,
         now: &now,
         weather: &forecasts,
         quotes: &quotes,

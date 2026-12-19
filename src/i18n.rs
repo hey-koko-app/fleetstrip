@@ -158,6 +158,19 @@ pub struct Strings {
     /// What the mark across a bar shows.
     pub usage_mark: &'static str,
 
+    // Panel: LLM serving
+    pub llm_serving: &'static str,
+    pub llm_none: &'static str,
+    pub llm_hint: &'static str,
+    pub llm_ttft: &'static str,
+    pub llm_cache: &'static str,
+    /// How full the KV cache is, from a percent such as "63%".
+    pub llm_kv: fn(&str) -> String,
+    /// The tokens in the running requests' context, from a number such as "41.2 万".
+    pub llm_context: fn(&str) -> String,
+    /// Over what the chart is drawn.
+    pub llm_minutes: fn(u32) -> String,
+
     // Panel: Claude tokens
     pub claude_tokens: &'static str,
     pub tokens_today: &'static str,
@@ -425,6 +438,15 @@ pub static EN: Strings = Strings {
     usage_failed: "Cannot read usage",
     usage_mark: "How much of the window has gone by",
 
+    llm_serving: "LLM Serving",
+    llm_none: "No LLM server answering",
+    llm_hint: "Set llm_ports in the settings",
+    llm_ttft: "First token",
+    llm_cache: "Cache hits",
+    llm_kv: |p| format!("KV cache {p}"),
+    llm_context: |n| format!("Context {n}"),
+    llm_minutes: |n| format!("Last {n} min"),
+
     claude_tokens: "Claude Tokens",
     tokens_today: "Today",
     tokens_week: "7 days",
@@ -487,6 +509,7 @@ pub static EN: Strings = Strings {
         Kind::Fleet => "Fleet Summary",
         Kind::Machine => "Machine",
         Kind::Machines => "Other Machines",
+        Kind::Llm => "LLM Serving",
         Kind::Weather => "Weather",
         Kind::Stocks => "Stocks",
         Kind::Claude => "Claude Code",
@@ -573,7 +596,7 @@ pub static EN: Strings = Strings {
 #   Pictures: strip (the panel lying, 20 x 4 cells), standing (on its end, 4 x 20),
 #   square (the square window, 4 x 4). Layouts: fleet (machines in the fleet), alone (this Mac alone).
 #   Delete a layout's tables to get its default back.
-# widget    clock, cpu, gpu, memory, sensors, network, disk, this-mac, fleet, machine, machines,
+# widget    clock, cpu, gpu, memory, sensors, network, disk, this-mac, fleet, machine, machines, llm,
 #           weather, stocks, claude, claude-usage or claude-tokens
 # at        its top-left cell, [column, row] from [0, 0]
 # size      [columns, rows]
@@ -713,6 +736,15 @@ pub static ZH_HANS: Strings = Strings {
     usage_failed: "读不到用量",
     usage_mark: "这个时段已过去多少",
 
+    llm_serving: "LLM 推理",
+    llm_none: "没有 LLM 服务在响应",
+    llm_hint: "在设置里给机器填上 llm_ports",
+    llm_ttft: "首字延迟",
+    llm_cache: "缓存命中",
+    llm_kv: |p| format!("KV 缓存 {p}"),
+    llm_context: |n| format!("上下文 {n}"),
+    llm_minutes: |n| format!("近 {n} 分钟"),
+
     claude_tokens: "Claude Token",
     tokens_today: "今天",
     tokens_week: "近 7 天",
@@ -775,6 +807,7 @@ pub static ZH_HANS: Strings = Strings {
         Kind::Fleet => "机群概况",
         Kind::Machine => "单台机器",
         Kind::Machines => "其余机器",
+        Kind::Llm => "LLM 推理",
         Kind::Weather => "天气",
         Kind::Stocks => "股票",
         Kind::Claude => "Claude Code",
@@ -860,7 +893,7 @@ pub static ZH_HANS: Strings = Strings {
 # [[layout.strip.fleet]]  画面上的小组件，每个一段；用菜单里的“编辑布局…”时自动写入。
 #   画面：strip（横放的屏幕，20 x 4 格）、standing（竖放，4 x 20）、square（方块悬浮窗，4 x 4）。
 #   布局：fleet（有机群时）、alone（仅本机时）。删掉某个布局的各段即恢复默认。
-# widget    clock、cpu、gpu、memory、sensors、network、disk、this-mac、fleet、machine、machines、
+# widget    clock、cpu、gpu、memory、sensors、network、disk、this-mac、fleet、machine、machines、llm、
 #           weather、stocks、claude、claude-usage 或 claude-tokens
 # at        左上角所在的格子，[列, 行]，从 [0, 0] 算起
 # size      [列数, 行数]

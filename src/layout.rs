@@ -109,6 +109,8 @@ pub enum Widget {
     },
     /// The machines no `Machine` widget shows; more than fit take turns.
     Machines,
+    /// What the fleet's LLM servers do: tokens per second, requests, latency.
+    Llm,
     /// Weather where `city` is; left empty, where this Mac's time zone is.
     Weather {
         #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -141,6 +143,7 @@ pub enum Kind {
     Fleet,
     Machine,
     Machines,
+    Llm,
     Weather,
     Stocks,
     Claude,
@@ -179,7 +182,7 @@ pub const DEFAULT_SYMBOLS: [&str; 4] = ["^GSPC", "^IXIC", "AAPL", "NVDA"];
 impl Kind {
     pub const LOCAL: [Kind; 8] =
         [Kind::Clock, Kind::Cpu, Kind::Gpu, Kind::Memory, Kind::Sensors, Kind::Network, Kind::Disk, Kind::ThisMac];
-    pub const FLEET: [Kind; 3] = [Kind::Fleet, Kind::Machine, Kind::Machines];
+    pub const FLEET: [Kind; 4] = [Kind::Fleet, Kind::Machine, Kind::Machines, Kind::Llm];
     pub const OTHER: [Kind; 5] = [Kind::Claude, Kind::ClaudeUsage, Kind::ClaudeTokens, Kind::Weather, Kind::Stocks];
 
     pub fn sizes(self) -> Sizes {
@@ -199,6 +202,7 @@ impl Kind {
                 min: [2, 2],
                 presets: &[[4, 2], [6, 2], [3, 3], [6, 3], [9, 3], [12, 3], [15, 3], [4, 6], [4, 9], [4, 12], [4, 14]],
             },
+            Kind::Llm => List(&[[4, 1], [2, 2], [4, 2], [4, 3], [4, 4]]),
             Kind::Weather => List(&[[2, 2], [4, 2], [4, 4]]),
             Kind::Stocks => List(&[[2, 1], [4, 1], [2, 2], [4, 2], [4, 3], [4, 4]]),
             Kind::Claude => List(&[[4, 1], [2, 2], [4, 2], [4, 3], [4, 4], [4, 6], [8, 2], [8, 3], [8, 4]]),
@@ -221,6 +225,7 @@ impl Kind {
             Kind::Fleet => Widget::Fleet,
             Kind::Machine => Widget::Machine { name: String::new() },
             Kind::Machines => Widget::Machines,
+            Kind::Llm => Widget::Llm,
             Kind::Weather => Widget::Weather { city: String::new() },
             Kind::Stocks => Widget::Stocks { symbols: DEFAULT_SYMBOLS.iter().map(|s| s.to_string()).collect() },
             Kind::Claude => Widget::Claude,
@@ -244,6 +249,7 @@ impl Widget {
             Widget::Fleet => Kind::Fleet,
             Widget::Machine { .. } => Kind::Machine,
             Widget::Machines => Kind::Machines,
+            Widget::Llm => Kind::Llm,
             Widget::Weather { .. } => Kind::Weather,
             Widget::Stocks { .. } => Kind::Stocks,
             Widget::Claude => Kind::Claude,

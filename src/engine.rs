@@ -257,6 +257,8 @@ struct Worker {
     next_attempt: Instant,
     calibrate_until: Option<Instant>,
     history: HashMap<String, History>,
+    /// Tokens the fleet's LLM servers generate per second, over five minutes.
+    llm_history: History,
     /// The machines as last read, for pictures drawn between seconds.
     machines_now: Option<Fleet>,
     fleet_shown: Option<bool>,
@@ -310,6 +312,7 @@ impl Worker {
             next_attempt: Instant::now(),
             calibrate_until: None,
             history: HashMap::new(),
+            llm_history: History::new(300),
             machines_now: None,
             fleet_shown: None,
             fleet: None,
@@ -473,6 +476,7 @@ impl Worker {
                 self.history.entry(u.id.clone()).or_default().add(u.gpu.unwrap_or(0.0));
             }
         }
+        self.llm_history.add(fleet.as_ref().map_or(0.0, |f| f.llm().map(|l| l.generating).sum()));
         self.fleet = counts;
         let shows_fleet = fleet.as_ref().is_some_and(|f| !f.units.is_empty());
         if self.fleet_shown != Some(shows_fleet) {
@@ -560,6 +564,7 @@ impl Worker {
             local: self.sampler.now(),
             fleet: self.machines_now.as_ref(),
             history: &self.history,
+            llm_history: &self.llm_history,
             now: &now,
             weather: &self.weather_now,
             quotes: &self.quotes_now,

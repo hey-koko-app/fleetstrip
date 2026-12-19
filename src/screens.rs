@@ -197,6 +197,7 @@ mod tests {
             local: &local,
             fleet: None,
             history: &history,
+            llm_history: &crate::metrics::History::default(),
             now: &now,
             weather: &weather,
             quotes: &quotes,
