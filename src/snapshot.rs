@@ -3,7 +3,7 @@
 //! ```text
 //! fleetstrip snapshot OUT.png [local|live|demo|demo-local|demo-widgets|busy|many|few|calibration|square|demo-square]
 //!                             [--lang en|zh-Hans] [--appearance light|dark] [--scale N]
-//!                             [--vertical|--horizontal]
+//!                             [--vertical|--horizontal] [--edit]
 //! ```
 //!
 //! "local" and "live" use real readings (live also reads the fleet) and the
@@ -15,7 +15,8 @@
 //! picture. `--scale` draws at that many pixels per unit, as the floating
 //! window does. `--vertical` draws the panel's picture standing, 400 x 1920, as
 //! it is drawn for a panel mounted on its end, before it is turned to be sent.
-//! Language, appearance and orientation default to the settings file.
+//! `--edit` adds what the layout editor shows. Language, appearance and
+//! orientation default to the settings file.
 
 use crate::config::{Appearance, FleetSource, Language, Orientation, Store};
 use crate::feeds::stocks::{self, Quote};
@@ -25,6 +26,7 @@ use crate::layout::{Board, DEFAULT_SYMBOLS, Placed, Scene, Widget};
 use crate::metrics::{CoreGroup, CoreKind, History, LocalSnapshot, Sampler};
 use crate::platform;
 use crate::render::Canvas;
+use crate::screens::EditView;
 use crate::theme::Theme;
 use crate::timefmt::LocalTime;
 use crate::widgets::Data;
@@ -33,11 +35,12 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 pub fn run(args: &[String]) -> Result<(), String> {
-    let usage = "fleetstrip snapshot OUT.png [local|live|demo|demo-local|demo-widgets|busy|many|few|calibration|square|demo-square] [--lang en|zh-Hans] [--appearance light|dark] [--scale N] [--vertical|--horizontal]";
+    let usage = "fleetstrip snapshot OUT.png [local|live|demo|demo-local|demo-widgets|busy|many|few|calibration|square|demo-square] [--lang en|zh-Hans] [--appearance light|dark] [--scale N] [--vertical|--horizontal] [--edit]";
     let settings = Store::open().current;
     let (mut language, mut appearance) = (settings.language, settings.appearance);
     let mut scale = 1.0f32;
     let mut vertical = settings.display.orientation == Orientation::Vertical;
+    let mut edit = false;
     let mut positional = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -57,6 +60,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 }
             }
             "--vertical" => vertical = true,
+            "--edit" => edit = true,
             "--horizontal" => vertical = false,
             "--scale" => {
                 scale = it.next().and_then(|v| v.parse().ok()).filter(|v| (0.1..=4.0).contains(v)).ok_or(usage)?;
@@ -172,12 +176,16 @@ pub fn run(args: &[String]) -> Result<(), String> {
         fahrenheit: settings.weather.unit.fahrenheit(),
         red_rises: settings.stocks.rising.red(lang),
     };
+    let view = edit.then(|| EditView { board, scene, items: items.clone(), selected: Some(0), ghost: None });
     let frame = |c: &mut Canvas| {
         if mode == "calibration" {
             screens::calibration(c, strings);
             return;
         }
         screens::draw(c, strings, &data, board, &items);
+        if let Some(v) = &view {
+            screens::overlay(c, v);
+        }
     };
     let t = Instant::now();
     frame(&mut canvas);

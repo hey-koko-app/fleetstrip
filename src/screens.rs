@@ -3,7 +3,7 @@
 //! language of `i18n`.
 
 use crate::i18n::Strings;
-use crate::layout::{self, Board, Placed, Widget};
+use crate::layout::{self, Board, Placed, Scene, Widget};
 use crate::render::{Canvas, Rect, Style, Weight};
 use crate::widgets::{self, Data};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -44,6 +44,58 @@ pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, board: Board, items: &[Placed
     c.begin(&key);
     for (p, r) in placed {
         widgets::draw(c, t, d, &p.widget, &pinned, r);
+    }
+}
+
+// MARK: Editing
+
+/// What the layout editor shows: the layout being changed, and the widget
+/// being moved or resized.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EditView {
+    pub board: Board,
+    pub scene: Scene,
+    pub items: Vec<Placed>,
+    pub selected: Option<usize>,
+    /// Where the widget at this index would go, at what size, and whether it fits there.
+    pub ghost: Option<(usize, [u8; 2], [u8; 2], bool)>,
+}
+
+/// Over the widgets: the free cells, a handle on each widget's corner to
+/// resize it, and where a widget being dragged would land.
+pub fn overlay(c: &mut Canvas, view: &EditView) {
+    let th = c.theme();
+    let board = view.board;
+    let (cols, rows) = board.grid();
+    for y in 0..rows {
+        for x in 0..cols {
+            if layout::widget_at(&view.items, [x, y]).is_none() {
+                c.outline(board.rect([x, y], [1, 1]), 16.0, th.ink3.alpha(0.45), 1.5);
+            }
+        }
+    }
+    let accent = th.cpu;
+    for (i, p) in view.items.iter().enumerate() {
+        let r = board.rect(p.at, p.size);
+        if !board.holds(p.at, p.size) {
+            continue;
+        }
+        if view.selected == Some(i) {
+            c.outline(r, 22.0, accent, 3.0);
+        }
+        // The corner handle.
+        c.dot(r.max_x() - 13.0, r.max_y() - 13.0, 10.0, th.card_bottom, false);
+        c.dot(r.max_x() - 13.0, r.max_y() - 13.0, 7.0, accent, false);
+    }
+    if let Some((i, at, size, ok)) = view.ghost {
+        if let Some(p) = view.items.get(i) {
+            let from = board.rect(p.at, p.size);
+            c.pill(from, th.background_bottom.alpha(0.6), Some(22.0));
+            let to = board.rect(at, size);
+            let color = if ok { accent } else { th.critical };
+            c.pill(to, color.alpha(0.16), Some(22.0));
+            c.outline(to, 22.0, color, 3.0);
+        }
     }
 }
 
