@@ -198,10 +198,10 @@ desktop shown, in the panel's picture while a panel is connected and in the
 floating window's while the window is open, or in the layout being edited. A
 widget on no picture on show reads nothing. When you leave a desktop, its
 widgets keep reading for five minutes, so that coming back finds them ready;
-pictures and videos stop at once. On a desktop that was not shown for longer,
-figures take a few seconds to arrive. This Mac's own readings and the machines
-of the fleet are read all the time: they are cheap, and whether the machines
-answer decides what is shown.
+pictures and videos stop at once, and go on where they were when you come
+back. On a desktop that was not shown for longer, figures take a few seconds to
+arrive. This Mac's own readings and the machines of the fleet are read all the
+time: they are cheap, and whether the machines answer decides what is shown.
 
 ### Layouts in the settings file
 
@@ -253,16 +253,27 @@ The larger cards list each server with its model and machine.
 
 Shows a folder of pictures and videos, taking turns in the order of their names
 (or shuffled), or one file. Right-click it while editing to choose them, how
-long each picture shows (10 seconds unless you choose otherwise), and whether
-pictures fill the card or show whole. Each picture fades into the next. A
-folder is read again each time round, so pictures added to it come up.
+long each picture shows (10 seconds unless you choose otherwise), how they fit
+the card and how fast videos play. Each picture fades into the next. A folder
+is read again each time round, so pictures added to it come up.
+
+- **Fit**: fill the card, cropping what is wider or taller (the default); show
+  each whole, with space beside it or above and below; stretch it to the card;
+  or show it whole on a blurred copy of itself that fills the card.
+- **Playback Speed**: 2×, 1.5×, 1× (the default), 0.5× or 0.25×, for videos
+  and animated pictures. Each widget has its own.
+- **Where it was**: a widget not on show (another desktop, or no panel and no
+  window) reads nothing, and shown again it goes on from the same picture, and
+  in a video from the same moment, with the last picture shown at once. This
+  lasts while FleetStrip runs.
 
 ```toml
 [[desktops.strip]]
 widget = "media"
 path = "~/Pictures/Panel"    # a folder, or one file
 seconds = 30                 # each picture; left out, 10
-fit = true                   # whole, not cut to fill the card
+fit = "blur"                 # "fill" (left out), "whole", "stretch" or "blur"
+speed = 0.5                  # videos at half speed; from 0.25 to 2, left out 1
 shuffle = true               # a random order
 at = [0, 0]
 size = [8, 4]
@@ -274,8 +285,8 @@ size = [8, 4]
   pace.
 - **Videos** are read by macOS too, with AVFoundation (MP4, MOV, M4V; H.264,
   HEVC, ProRes and the rest macOS plays), decoded in hardware, scaled to the
-  widget and turned upright. They play to their end at 10 frames a second,
-  without sound; a video alone plays over and over.
+  widget and turned upright. They play to their end at 10 frames a second, at
+  the widget's speed and without sound; a video alone plays over and over.
 - Formats macOS does not play (MKV, WebM, AVI and the like) are passed over:
   convert them to MP4 to show them.
 
