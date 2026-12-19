@@ -158,6 +158,24 @@ pub struct Strings {
     /// What the mark across a bar shows.
     pub usage_mark: &'static str,
 
+    // Panel: Claude tokens
+    pub claude_tokens: &'static str,
+    pub tokens_today: &'static str,
+    pub tokens_week: &'static str,
+    pub tokens_input: &'static str,
+    pub tokens_output: &'static str,
+    pub tokens_cache_write: &'static str,
+    pub tokens_cache_read: &'static str,
+    /// What the tokens would cost at API prices, from an amount such as "$12".
+    pub tokens_at_api: fn(&str) -> String,
+    /// The same, as a label under the amount.
+    pub tokens_api: &'static str,
+    pub tokens_counting: &'static str,
+    /// A number of tokens, short: the number and its unit, such as ("152", "万") or ("1.52", "M").
+    pub token_count: fn(u64) -> (String, &'static str),
+    /// A weekday in one letter or character, 0 = Sunday.
+    pub weekday_letter: fn(u32) -> &'static str,
+
     // Calibration picture
     pub calibration_up: &'static str,
     pub calibration_hint: &'static str,
@@ -238,6 +256,32 @@ const WEEKDAYS_ZH: [&str; 7] = ["星期日", "星期一", "星期二", "星期�
 
 fn plural(n: u64, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// `n` in the largest of `units` (scale, name) it reaches, to three
+/// significant figures: 1.52, 15.2, 152 (and 1520 when the next unit is ten
+/// thousand times larger). Below the second unit, the whole number.
+fn short_count(n: u64, units: &[(f64, &'static str)]) -> (String, &'static str) {
+    let v = n as f64;
+    let mut i = units.iter().rposition(|&(scale, _)| v >= scale).unwrap_or(0);
+    // 999.96 thousand reads as 1.00 million.
+    if let Some(&(next, _)) = units.get(i + 1) {
+        if v / units[i].0 >= next / units[i].0 - 0.5 {
+            i += 1;
+        }
+    }
+    if i == 0 {
+        return (n.to_string(), units[0].1);
+    }
+    let x = v / units[i].0;
+    let number = if x < 9.995 {
+        format!("{x:.2}")
+    } else if x < 99.95 {
+        format!("{x:.1}")
+    } else {
+        format!("{x:.0}")
+    };
+    (number, units[i].1)
 }
 
 /// (days, hours, minutes) of a duration in seconds.
@@ -381,6 +425,19 @@ pub static EN: Strings = Strings {
     usage_failed: "Cannot read usage",
     usage_mark: "How much of the window has gone by",
 
+    claude_tokens: "Claude Tokens",
+    tokens_today: "Today",
+    tokens_week: "7 days",
+    tokens_input: "Input",
+    tokens_output: "Output",
+    tokens_cache_write: "Cache write",
+    tokens_cache_read: "Cache read",
+    tokens_at_api: |c| format!("{c} at API prices"),
+    tokens_api: "at API prices",
+    tokens_counting: "Counting…",
+    token_count: |n| short_count(n, &[(1.0, ""), (1e3, "K"), (1e6, "M"), (1e9, "B")]),
+    weekday_letter: |d| ["S", "M", "T", "W", "T", "F", "S"][d as usize % 7],
+
     calibration_up: "↑ Top",
     calibration_hint: "Each edge should show 3 lines: red, yellow, green",
 
@@ -434,6 +491,7 @@ pub static EN: Strings = Strings {
         Kind::Stocks => "Stocks",
         Kind::Claude => "Claude Code",
         Kind::ClaudeUsage => "Claude Usage",
+        Kind::ClaudeTokens => "Claude Tokens",
     },
     widgets_this_mac: "This Mac",
     widgets_fleet: "Fleet",
@@ -516,7 +574,7 @@ pub static EN: Strings = Strings {
 #   square (the square window, 4 x 4). Layouts: fleet (machines in the fleet), alone (this Mac alone).
 #   Delete a layout's tables to get its default back.
 # widget    clock, cpu, gpu, memory, sensors, network, disk, this-mac, fleet, machine, machines,
-#           weather, stocks, claude or claude-usage
+#           weather, stocks, claude, claude-usage or claude-tokens
 # at        its top-left cell, [column, row] from [0, 0]
 # size      [columns, rows]
 # name      machine: the name of the machine to show
@@ -655,6 +713,19 @@ pub static ZH_HANS: Strings = Strings {
     usage_failed: "读不到用量",
     usage_mark: "这个时段已过去多少",
 
+    claude_tokens: "Claude Token",
+    tokens_today: "今天",
+    tokens_week: "近 7 天",
+    tokens_input: "输入",
+    tokens_output: "输出",
+    tokens_cache_write: "缓存写入",
+    tokens_cache_read: "缓存读取",
+    tokens_at_api: |c| format!("按 API 价 {c}"),
+    tokens_api: "按 API 价",
+    tokens_counting: "正在统计…",
+    token_count: |n| short_count(n, &[(1.0, ""), (1e4, "万"), (1e8, "亿")]),
+    weekday_letter: |d| ["日", "一", "二", "三", "四", "五", "六"][d as usize % 7],
+
     calibration_up: "↑ 上",
     calibration_hint: "四边应各看到 3 条线：红、黄、绿",
 
@@ -708,6 +779,7 @@ pub static ZH_HANS: Strings = Strings {
         Kind::Stocks => "股票",
         Kind::Claude => "Claude Code",
         Kind::ClaudeUsage => "Claude 用量",
+        Kind::ClaudeTokens => "Claude Token 数",
     },
     widgets_this_mac: "本机",
     widgets_fleet: "机群",
@@ -789,7 +861,7 @@ pub static ZH_HANS: Strings = Strings {
 #   画面：strip（横放的屏幕，20 x 4 格）、standing（竖放，4 x 20）、square（方块悬浮窗，4 x 4）。
 #   布局：fleet（有机群时）、alone（仅本机时）。删掉某个布局的各段即恢复默认。
 # widget    clock、cpu、gpu、memory、sensors、network、disk、this-mac、fleet、machine、machines、
-#           weather、stocks、claude 或 claude-usage
+#           weather、stocks、claude、claude-usage 或 claude-tokens
 # at        左上角所在的格子，[列, 行]，从 [0, 0] 算起
 # size      [列数, 行数]
 # name      machine：要显示的机器名
@@ -809,6 +881,21 @@ mod tests {
         assert_eq!(Lang::from_preferences(&["en-US", "zh-Hans"]), Lang::En);
         assert_eq!(Lang::from_preferences(&["zh-Hant-TW", "ja"]), Lang::En);
         assert_eq!(Lang::from_preferences(&["zh_CN.UTF-8"]), Lang::ZhHans);
+    }
+
+    #[test]
+    fn token_counts_read_short() {
+        let en = |n| (EN.token_count)(n);
+        let zh = |n| (ZH_HANS.token_count)(n);
+        assert_eq!(en(999), ("999".into(), ""));
+        assert_eq!(en(1_520), ("1.52".into(), "K"));
+        assert_eq!(en(999_960), ("1.00".into(), "M"));
+        assert_eq!(en(299_859_673), ("300".into(), "M"));
+        assert_eq!(en(1_234_000_000), ("1.23".into(), "B"));
+        assert_eq!(zh(9_999), ("9999".into(), ""));
+        assert_eq!(zh(1_517_513), ("152".into(), "万"));
+        assert_eq!(zh(15_200_000), ("1520".into(), "万"));
+        assert_eq!(zh(299_859_673), ("3.00".into(), "亿"));
     }
 
     #[test]

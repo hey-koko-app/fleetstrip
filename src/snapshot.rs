@@ -180,6 +180,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         watcher.look();
         watcher.reading().clone()
     };
+    let tokens = if mode.starts_with("demo") { demo_tokens() } else { crate::claude_tokens::count_now() };
     let data = Data {
         local: &local,
         fleet: fleet.as_ref(),
@@ -191,6 +192,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         red_rises: settings.stocks.rising.red(lang),
         claude: &sessions,
         usage: &usage,
+        tokens: Some(&tokens),
     };
     // Editing: the first widget selected, the mouse over the first free cell (else the second widget).
     let view = edit.then(|| {
@@ -486,6 +488,22 @@ fn demo_quotes() -> stocks::Book {
     ]
     .into_iter()
     .collect()
+}
+
+/// Sample token counts: a busy week, busier today.
+fn demo_tokens() -> crate::claude_tokens::Stats {
+    use crate::claude_tokens::{Count, Stats};
+    let day = |k: f64| Count {
+        input: (2_000.0 * k) as u64,
+        output: (1_000_000.0 * k) as u64,
+        cache_write: (4_000_000.0 * k) as u64,
+        cache_read: (160_000_000.0 * k) as u64,
+        cost: 85.0 * k,
+        unpriced: 0,
+    };
+    let days = [day(1.6), day(0.9), day(1.1), day(0.5), day(1.3), day(0.8), day(0.7)];
+    let models = vec![("claude-opus-5-5".into(), day(1.4)), ("claude-haiku-5-5".into(), day(0.2))];
+    Stats { days, models }
 }
 
 /// Sample usage: well into the 5-hour window, the week past half.

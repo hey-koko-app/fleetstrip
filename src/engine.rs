@@ -2,6 +2,7 @@
 //! Draws the panel's picture and, while it is shown, the floating window's.
 
 use crate::claude::{self, Session};
+use crate::claude_tokens;
 use crate::claude_usage;
 use crate::config::{Appearance, ClaudeSettings, FleetSource, Language, Orientation, Store, WindowKind, WindowSettings};
 use crate::feeds::{stocks, weather};
@@ -278,6 +279,8 @@ struct Worker {
     usage: claude_usage::Watcher,
     /// Whether a widget shows the Claude plan's usage, so it is read.
     usage_wanted: bool,
+    tokens: claude_tokens::Counter,
+    tokens_now: Option<std::sync::Arc<claude_tokens::Stats>>,
     on_reply: Box<dyn Fn(Replies) + Send>,
     on_frame: Box<dyn Fn(Frame) + Send>,
     lang: Lang,
@@ -324,6 +327,8 @@ impl Worker {
             claude_wanted: false,
             usage: claude_usage::Watcher::new(),
             usage_wanted: false,
+            tokens: claude_tokens::Counter::new(),
+            tokens_now: None,
             on_reply,
             on_frame,
             lang,
@@ -346,11 +351,13 @@ impl Worker {
         let c = self.store.current.claude;
         self.claude_wanted = c.notify || c.sound;
         self.usage_wanted = false;
+        let mut tokens_wanted = false;
         for w in self.store.current.layout.all_widgets().chain(editing) {
             match w {
                 Widget::Claude => self.claude_wanted = true,
                 // The sessions say when Claude is at work, and so when the usage changes.
                 Widget::ClaudeUsage => (self.usage_wanted, self.claude_wanted) = (true, true),
+                Widget::ClaudeTokens => tokens_wanted = true,
                 Widget::Weather { city } => cities.push(city.trim().to_string()),
                 Widget::Stocks { symbols: s } if s.is_empty() => symbols.extend(DEFAULT_SYMBOLS.iter().map(|s| s.to_string())),
                 Widget::Stocks { symbols: s } => symbols.extend(s),
@@ -359,6 +366,7 @@ impl Worker {
         }
         self.weather.set(cities, self.lang);
         self.stocks.set(symbols);
+        self.tokens.set(tokens_wanted);
     }
 
     /// The picture the panel shows, as it is mounted.
@@ -487,6 +495,7 @@ impl Worker {
         let working = sessions.iter().any(|s| s.state == claude::State::Working);
         let pids: Vec<i32> = sessions.iter().map(|s| s.pid).collect();
         self.usage.tick(self.usage_wanted, working, &pids);
+        self.tokens_now = self.tokens.stats();
         if self.calibrate_until.is_some_and(|t| Instant::now() >= t) {
             self.calibrate_until = None;
         }
@@ -558,6 +567,7 @@ impl Worker {
             red_rises: self.store.current.stocks.rising.red(self.lang),
             claude: self.claude.sessions(),
             usage: self.usage.reading(),
+            tokens: self.tokens_now.as_deref(),
         };
         match edit {
             Some(v) => {

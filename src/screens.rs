@@ -204,6 +204,7 @@ mod tests {
             red_rises: false,
             claude: &[],
             usage: &crate::claude_usage::Reading::default(),
+            tokens: None,
         };
         let t = crate::i18n::Lang::En.strings();
         let kinds = layout::Kind::LOCAL.iter().chain(&layout::Kind::FLEET).chain(&layout::Kind::OTHER);
@@ -222,9 +223,15 @@ mod tests {
             Limit { window: Window::WeekOf("Opus".into()), percent: 80.0, resets_at: None },
         ];
         let usage = Reading { usage: Some(Usage { limits, fetched: 0, warning: 75.0, critical: 90.0 }), problem: None };
-        let d = Data { usage: &usage, ..d };
-        for &size in layout::Kind::ClaudeUsage.sizes().offered() {
-            draw(&mut c, t, &d, Board::Strip, &[Placed::new(Widget::ClaudeUsage, [0, 0], size)]);
+        // And the tokens, counted.
+        use crate::claude_tokens::{Count, Stats};
+        let day = Count { input: 10, output: 1_500_000, cache_write: 5_000_000, cache_read: 290_000_000, cost: 129.0, unpriced: 0 };
+        let tokens = Stats { days: [day; crate::claude_tokens::DAYS], models: vec![("claude-opus-5-5".into(), day)] };
+        let d = Data { usage: &usage, tokens: Some(&tokens), ..d };
+        for kind in [layout::Kind::ClaudeUsage, layout::Kind::ClaudeTokens] {
+            for &size in kind.sizes().offered() {
+                draw(&mut c, t, &d, Board::Strip, &[Placed::new(kind.widget(), [0, 0], size)]);
+            }
         }
     }
 }
