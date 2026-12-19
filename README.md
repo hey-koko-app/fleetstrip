@@ -185,6 +185,7 @@ pictures shown above.
 | Claude Code: the sessions on this Mac, and which have replied | 4×1, 2×2, 4×2, 4×3, 4×4, 4×6, 8×2, 8×3, 8×4 |
 | Claude Usage: how much of the plan's 5-hour and weekly limits is used | 2×1, 4×1, 2×2, 4×2, 4×3, 4×4 |
 | Claude Tokens: the tokens Claude Code used on this Mac, today and this week | 2×1, 4×1, 2×2, 4×2, 4×3, 4×4 |
+| Pictures & Videos: a folder of them taking turns, or one file | any, from 2×2 |
 
 To change a layout, choose **Edit Layout…** in the menu. The floating window
 opens large with the panel's picture (or the square, if the window shows the
@@ -197,12 +198,13 @@ square), and the panel follows each change:
   to its default, and ends editing.
 
 What a widget needs (weather, quotes, Claude's usage and tokens, the Claude
-Code sessions) is read only while it is on show: in the panel's layout while
-a panel is connected, in the floating window's while the window is open, or in
-the layout being edited. A widget only in a layout not on show reads nothing;
-when its layout comes on show, its figures take a few seconds to arrive. This
-Mac's own readings and the machines of the fleet are read all the time: they
-are cheap, and the fleet decides which layout is on show.
+Code sessions, pictures and videos) is read only while it is on show: in the
+panel's layout while a panel is connected, in the floating window's while the
+window is open, or in the layout being edited. A widget only in a layout not on
+show reads nothing; when its layout comes on show, its figures take a few
+seconds to arrive. This Mac's own readings and the machines of the fleet are
+read all the time: they are cheap, and the fleet decides which layout is on
+show.
 
 Layouts are kept in the settings file, one table per widget, and can also be
 written by hand:
@@ -229,6 +231,33 @@ publish them, the mean time to the first token and the share of prompt tokens
 served from the cache over the last five minutes, and how full the KV cache is
 (vLLM, SGLang, llama.cpp) or how many tokens the running requests hold. The
 larger cards list each server with its model and machine.
+
+**Pictures & Videos** shows a folder of pictures and videos, taking turns in
+the order of their names (or shuffled), or one file; right-click it while
+editing to choose them, how long each picture shows (10 seconds unless you
+choose otherwise), and whether pictures fill the card or show whole. Each
+picture fades into the next. Pictures are read by macOS itself, with ImageIO
+(JPEG, PNG, HEIC, GIF, TIFF, WebP and more), scaled down to the widget and
+turned upright as their camera wrote; animated ones (GIF, animated PNG and
+WebP) move at their own pace. Videos are read by macOS too, with AVFoundation
+(MP4, MOV, M4V; H.264, HEVC, ProRes and the rest macOS plays), decoded in
+hardware, scaled to the widget and turned upright, and play to their end at 10
+frames a second, without sound; a video alone plays over and over. Formats
+macOS does not play (MKV, WebM, AVI and the like) are passed over: convert them
+to MP4 to show them. While a picture moves, the panel and the window are drawn
+ten times a second instead of once. A folder is read again each time round, so
+pictures added to it come up.
+
+```toml
+[[layout.strip.alone]]
+widget = "media"
+path = "~/Pictures/Panel"    # a folder, or one file
+seconds = 30                 # each picture; left out, 10
+fit = true                   # whole, not cut to fill the card
+shuffle = true               # a random order
+at = [0, 0]
+size = [8, 4]
+```
 
 **Weather** comes from [Open-Meteo](https://open-meteo.com), which needs no
 key: the place is looked up by name, then its forecast is read every 15
@@ -347,6 +376,7 @@ Code map:
 | `src/claude.rs` | The Claude Code sessions on this Mac, and which have replied |
 | `src/claude_usage.rs` | How much of the Claude plan's limits is used, as Claude Code's `/usage` hears it |
 | `src/claude_tokens.rs` | The tokens Claude Code used on this Mac, counted from its conversations |
+| `src/media.rs` | Pictures and videos for the media widget, read with ImageIO and AVFoundation |
 | `src/i18n.rs` | Every word the user sees, per language |
 | `src/theme.rs` | Light and dark colours |
 | `src/render/` | Drawing and text on a CPU canvas ([tiny-skia](https://crates.io/crates/tiny-skia), [rustybuzz](https://crates.io/crates/rustybuzz)) |
