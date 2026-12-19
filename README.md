@@ -23,7 +23,7 @@ NVIDIA DGX Sparks.
   answers, the Mac fills the whole strip.
 - **Widgets you arrange**: every picture is a grid of widgets you can move,
   resize, add and remove by dragging in the floating window, including
-  [weather and stocks](#widgets).
+  [weather, stocks and your Claude Code sessions](#widgets).
 - **On your screen too, if you like**: a floating window shows the same strip,
   or a square of widgets, at 75%, 50% or 25%. It stays above other windows
   without taking the focus, snaps to the edges of the screen, and works without
@@ -107,6 +107,8 @@ machines or sparkDash are connected, and offers:
   edge of the screen it snaps to it. Right-click it (or Control-click) for this
   menu.
 - **Edit Layout…**: arrange the widgets; see [Widgets](#widgets).
+- **Claude Code**: a macOS notification, or a sound, when a Claude Code session
+  replies. Both are off until you choose them.
 - **Appearance**: match the system, light or dark.
 - **Language**: match the system, English or 简体中文.
 - **Edit Settings…**: opens the settings file. Changes apply within a few seconds.
@@ -179,6 +181,7 @@ pictures shown above.
 | Other Machines: the rest, taking turns when they do not fit | any, from 2×2 |
 | Weather | 2×2, 4×2, 4×4 |
 | Stocks | 2×1, 4×1, 2×2, 4×2, 4×3, 4×4 |
+| Claude Code: the sessions on this Mac, and which have replied | 4×1, 2×2, 4×2, 4×3, 4×4, 4×6, 8×2, 8×3, 8×4 |
 
 To change a layout, choose **Edit Layout…** in the menu. The floating window
 opens large with the panel's picture (or the square, if the window shows the
@@ -223,6 +226,25 @@ or `red`.
 
 Both are read over https with the system's `curl`, and only while a layout
 shows such a widget.
+
+**Claude Code** lists the Claude Code sessions running on this Mac, in a
+terminal, in VS Code or elsewhere, as Claude Code itself records them in
+`~/.claude/sessions`: each session's name, its folder, where it runs and
+whether it is working. Only those records are read, never a conversation, and
+nothing leaves the Mac. A session that stops working has replied: its row and
+the widget's border light up, blinking for the first ten seconds, until you
+write to it again or click it in the floating window. A click also brings its
+app to the front (for an editor, the window with the session's folder). The
+menu's **Claude Code** submenu adds a notification or a sound for each reply:
+
+```toml
+[claude]
+notify = false   # a macOS notification when a session replies
+sound = false    # a sound when a session replies
+```
+
+The records are Claude Code's own and not documented, so a later version of
+Claude Code may change them; sessions FleetStrip cannot read are left out.
 
 ## Development
 
@@ -270,6 +292,7 @@ Code map:
 | `src/screens.rs` | A layout's widgets on a picture, the editor's marks, the calibration picture |
 | `src/editor.rs` | What dragging and the editing menu do to a layout |
 | `src/feeds/` | Weather (Open-Meteo) and quotes (Yahoo Finance) |
+| `src/claude.rs` | The Claude Code sessions on this Mac, and which have replied |
 | `src/i18n.rs` | Every word the user sees, per language |
 | `src/theme.rs` | Light and dark colours |
 | `src/render/` | Drawing and text on a CPU canvas ([tiny-skia](https://crates.io/crates/tiny-skia), [rustybuzz](https://crates.io/crates/rustybuzz)) |
