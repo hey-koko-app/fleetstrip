@@ -7,8 +7,8 @@ use crate::metrics::History;
 pub use text::Weight;
 use text::Fonts;
 use tiny_skia::{
-    FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Mask, Paint, Path, PathBuilder, Pixmap, Point,
-    RadialGradient, Shader, SpreadMode, Stroke, Transform,
+    FillRule, FilterQuality, GradientStop, LineCap, LineJoin, LinearGradient, Mask, Paint, Path, PathBuilder, Pattern, Pixmap,
+    Point, RadialGradient, Shader, SpreadMode, Stroke, Transform,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -529,6 +529,26 @@ impl Canvas {
     }
 
     /// A rounded rectangle's outline, drawn inside it.
+    /// A picture in `r` with rounded corners: filling it and cut to it, or
+    /// (`fit`) whole and centred in it. `opacity` from 0 to 1, to fade it in.
+    pub fn picture(&mut self, r: Rect, radius: f32, image: &Pixmap, fit: bool, opacity: f32) {
+        let (iw, ih) = (image.width() as f32, image.height() as f32);
+        if iw < 1.0 || ih < 1.0 || r.w <= 0.0 || r.h <= 0.0 {
+            return;
+        }
+        let s = if fit { (r.w / iw).min(r.h / ih) } else { (r.w / iw).max(r.h / ih) };
+        let (w, h) = (iw * s, ih * s);
+        let (x, y) = (r.x + (r.w - w) / 2.0, r.y + (r.h - h) / 2.0);
+        let shape = if fit { Rect::new(x, y, w, h) } else { r };
+        let Some(path) = rounded(shape, radius.min(shape.w / 2.0).min(shape.h / 2.0)) else { return };
+        // One pixel of the picture to one of the canvas, as a video's frames are made: no filtering.
+        let exact = (s * self.scale - 1.0).abs() < 1e-3;
+        let quality = if exact { FilterQuality::Nearest } else { FilterQuality::Bicubic };
+        let shader = Pattern::new(image.as_ref(), SpreadMode::Pad, quality, opacity.clamp(0.0, 1.0), Transform::from_row(s, 0.0, 0.0, s, x, y));
+        let paint = Paint { shader, anti_alias: true, ..Default::default() };
+        self.pixmap.fill_path(&path, &paint, FillRule::Winding, self.transform(), None);
+    }
+
     pub fn outline(&mut self, r: Rect, radius: f32, c: Rgba, width: f32) {
         if let Some(path) = rounded(r.inset(width / 2.0, width / 2.0), (radius - width / 2.0).max(0.0)) {
             let stroke = Stroke { width, ..Default::default() };
