@@ -6,6 +6,7 @@
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::AnyObject;
 use objc2_av_foundation::{AVAssetReader, AVAssetReaderTrackOutput, AVMediaTypeVideo, AVURLAsset};
+use objc2_core_media::{CMTime, CMTimeRange, kCMTimePositiveInfinity};
 use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType};
 use objc2_core_video::{
     CVPixelBuffer, CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow, CVPixelBufferGetHeight, CVPixelBufferGetWidth,
@@ -34,14 +35,15 @@ pub struct Video {
 }
 
 impl Video {
-    /// Opens a video to read its frames at about `size` pixels: large enough
-    /// to fill it, or (`fit`) to fit in it, never larger than the video's own.
-    /// None if macOS cannot read it (MKV, WebM and the like).
-    pub fn open(path: &Path, size: (u32, u32), fit: bool) -> Option<Video> {
-        autoreleasepool(|_| Self::open_here(path, size, fit))
+    /// Opens a video to read its frames from `from` seconds into it, at about
+    /// `size` pixels: large enough to fill it, or (`fit`) to fit in it, never
+    /// larger than the video's own. None if macOS cannot read it (MKV, WebM
+    /// and the like).
+    pub fn open(path: &Path, size: (u32, u32), fit: bool, from: f64) -> Option<Video> {
+        autoreleasepool(|_| Self::open_here(path, size, fit, from))
     }
 
-    fn open_here(path: &Path, size: (u32, u32), fit: bool) -> Option<Video> {
+    fn open_here(path: &Path, size: (u32, u32), fit: bool, from: f64) -> Option<Video> {
         let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
         // SAFETY: no options are passed; the media type is AVFoundation's constant.
         let asset = unsafe { AVURLAsset::URLAssetWithURL_options(&url, None) };
@@ -73,6 +75,10 @@ impl Video {
             let reader = AVAssetReader::assetReaderWithAsset_error(&asset).ok()?;
             if !reader.canAddOutput(&output) {
                 return None;
+            }
+            // Read from there on; AVFoundation decodes from the key frame before it.
+            if from > 0.0 && from.is_finite() {
+                reader.setTimeRange(CMTimeRange { start: CMTime::with_seconds(from, 600), duration: kCMTimePositiveInfinity });
             }
             reader.addOutput(&output);
             reader.startReading().then_some(Video { reader, output, turns })

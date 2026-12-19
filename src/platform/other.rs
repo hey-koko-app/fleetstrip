@@ -74,7 +74,7 @@ pub fn decode_image(path: &Path, max_side: u32) -> Option<(Vec<u8>, u32, u32)> {
 pub struct Video;
 
 impl Video {
-    pub fn open(_path: &Path, _size: (u32, u32), _fit: bool) -> Option<Video> {
+    pub fn open(_path: &Path, _size: (u32, u32), _fit: bool, _from: f64) -> Option<Video> {
         None
     }
 

@@ -5,11 +5,11 @@
 //! hardware and scales them to the widget, played a few frames a second, at
 //! the widget's speed and without sound. Videos macOS cannot read (MKV, WebM
 //! and the like) are passed over. Each widget on show has a thread of its own;
-//! nothing is read for one not on show.
+//! nothing is read for one not on show. Shown again, it goes on where it was.
 
 use crate::layout::{Fit, Speed, Widget};
 use crate::render::Rect;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -91,6 +91,50 @@ impl Showing {
 
 pub type Book = HashMap<Want, Showing>;
 
+/// Where the pictures of a folder or a file were when last on show, so that
+/// they go on from there when shown again.
+#[derive(Clone, Debug, Default)]
+struct Mark {
+    /// The order of the round, when shuffled; when by name, the folder is read again.
+    order: Vec<PathBuf>,
+    /// The picture or video on show.
+    item: PathBuf,
+    /// How far into the video, in seconds.
+    at: f64,
+    /// The last picture shown, to show at once when back.
+    frame: Option<Arc<Pixmap>>,
+}
+
+/// The marks, by path as the widget names it, while FleetStrip runs.
+type Marks = Mutex<HashMap<String, Mark>>;
+
+/// A player's mark among the marks.
+struct Place<'a> {
+    marks: &'a Marks,
+    key: &'a str,
+}
+
+impl Place<'_> {
+    fn get(&self) -> Option<Mark> {
+        self.marks.lock().ok()?.get(self.key).cloned()
+    }
+
+    /// The player is at `item` of a round in `order` (empty when by name), `at` seconds into it.
+    fn item(&self, order: &[PathBuf], item: &Path, at: f64) {
+        if let Ok(mut marks) = self.marks.lock() {
+            let frame = marks.remove(self.key).and_then(|m| m.frame);
+            marks.insert(self.key.to_string(), Mark { order: order.to_vec(), item: item.to_path_buf(), at, frame });
+        }
+    }
+
+    /// The player is `at` seconds into its video.
+    fn at(&self, at: f64) {
+        if let Some(m) = self.marks.lock().ok().as_mut().and_then(|marks| marks.get_mut(self.key)) {
+            m.at = at;
+        }
+    }
+}
+
 /// One widget's thread and what it shares.
 struct Player {
     shared: Arc<Mutex<Showing>>,
@@ -107,6 +151,7 @@ impl Drop for Player {
 #[derive(Default)]
 pub struct Client {
     players: HashMap<Want, Player>,
+    marks: Arc<Marks>,
 }
 
 impl Client {
@@ -116,14 +161,27 @@ impl Client {
 
     /// Starts a player for each new want and stops those no longer wanted.
     pub fn set(&mut self, wants: Vec<Want>) {
-        self.players.retain(|w, _| wants.contains(w));
+        // Those no longer wanted stop, keeping their last picture for when they are back.
+        let gone: Vec<Want> = self.players.keys().filter(|w| !wants.contains(w)).cloned().collect();
+        for want in gone {
+            let Some(player) = self.players.remove(&want) else { continue };
+            let frame = player.shared.lock().ok().and_then(|s| s.frame.clone());
+            if let (Some(frame), Ok(mut marks)) = (frame, self.marks.lock()) {
+                if let Some(m) = marks.get_mut(&want.path) {
+                    m.frame = Some(frame);
+                }
+            }
+        }
         for want in wants {
             if self.players.contains_key(&want) {
                 continue;
             }
-            let player = Player { shared: Arc::default(), stop: Arc::default() };
-            let (w, shared, stop) = (want.clone(), player.shared.clone(), player.stop.clone());
-            let started = std::thread::Builder::new().name("media".into()).spawn(move || run(&w, &shared, &stop));
+            // Back where it was, its last picture shown until the next is read.
+            let frame = self.marks.lock().ok().and_then(|m| m.get(&want.path)?.frame.clone());
+            let player = Player { shared: Arc::new(Mutex::new(Showing { frame, ..Showing::default() })), stop: Arc::default() };
+            let (w, shared, stop, marks) = (want.clone(), player.shared.clone(), player.stop.clone(), self.marks.clone());
+            let started =
+                std::thread::Builder::new().name("media".into()).spawn(move || run(&w, &shared, &stop, &Place { marks: &marks, key: &w.path }));
             if let Err(e) = started {
                 eprintln!("FleetStrip: cannot start a media player: {e}");
                 continue;
@@ -158,6 +216,11 @@ fn is_video(p: &Path) -> bool {
     VIDEOS.contains(&extension(p).as_str())
 }
 
+/// What folders are listed by: the file's name, letter case aside.
+fn by_name(p: &Path) -> Option<String> {
+    p.file_name().map(|n| n.to_string_lossy().to_lowercase())
+}
+
 fn is_media(p: &Path) -> bool {
     let e = extension(p);
     PICTURES.contains(&e.as_str()) || VIDEOS.contains(&e.as_str())
@@ -174,7 +237,7 @@ fn list(path: &Path) -> Result<Vec<PathBuf>, Problem> {
         .map(|e| e.path())
         .filter(|p| p.is_file() && !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')) && is_media(p))
         .collect();
-    files.sort_by_key(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()));
+    files.sort_by_key(|p| by_name(p));
     Ok(files)
 }
 
@@ -229,15 +292,34 @@ impl Shuffle {
     }
 }
 
+/// Where to go on from `mark` among the `items` the folder has now: the
+/// round's order, the place in it and how far into that. A shuffled round goes
+/// on in its order, less the files gone; a file gone gives way to the next.
+/// None when there is nothing left of the round.
+fn resume(mark: &Mark, items: &[PathBuf], shuffled: bool) -> Option<(Vec<PathBuf>, usize, f64)> {
+    let at = |order: &[PathBuf], i: usize| (order.get(i) == Some(&mark.item)).then_some(mark.at).unwrap_or(0.0);
+    if !shuffled || mark.order.is_empty() {
+        let i = items.partition_point(|p| by_name(p) < by_name(&mark.item));
+        return (i < items.len()).then(|| (items.to_vec(), i, at(items, i)));
+    }
+    let there: HashSet<&PathBuf> = items.iter().collect();
+    let k = mark.order.iter().position(|p| *p == mark.item)?;
+    let order: Vec<PathBuf> = mark.order.iter().filter(|p| there.contains(p)).cloned().collect();
+    let i = mark.order[..k].iter().filter(|p| there.contains(p)).count();
+    (i < order.len()).then(|| (order.clone(), i, at(&order, i)))
+}
+
 /// One widget's thread: shows each picture for its seconds and plays each
-/// video to its end, then starts over, reading the folder again.
-fn run(want: &Want, shared: &Mutex<Showing>, stop: &AtomicBool) {
+/// video to its end, then starts over, reading the folder again. It starts
+/// where its mark says, and keeps the mark up to date.
+fn run(want: &Want, shared: &Mutex<Showing>, stop: &AtomicBool, place: &Place) {
     if want.path.is_empty() {
         trouble(shared, Problem::NotChosen);
         return;
     }
     let path = expand(&want.path);
     let mut shuffle = Shuffle::new();
+    let mut mark = place.get();
     // The picture on show, so that one picture alone is not read again and again.
     let mut current: Option<(PathBuf, Option<SystemTime>)> = None;
     // Pictures are read at twice the widget's size, for a sharp floating window on a Retina screen.
@@ -258,18 +340,28 @@ fn run(want: &Want, shared: &Mutex<Showing>, stop: &AtomicBool) {
                 continue;
             }
         };
-        if want.shuffle {
-            shuffle.apply(items);
-        }
+        let (items, first, mut at) = match mark.take().and_then(|m| resume(&m, items, want.shuffle)) {
+            Some(went_on) => went_on,
+            None => {
+                if want.shuffle {
+                    shuffle.apply(items);
+                }
+                (std::mem::take(items), 0, 0.0)
+            }
+        };
+        let order: &[PathBuf] = if want.shuffle { &items } else { &[] };
         let alone = items.len() == 1;
-        let (mut shown, mut unsupported) = (false, false);
-        for item in items.iter() {
+        let (mut shown, mut unsupported) = (first > 0, false);
+        for item in &items[first..] {
             if stop.load(Ordering::Relaxed) {
                 return;
             }
+            // How far into it: where the mark said, for the first; from the start for the rest.
+            let from = std::mem::take(&mut at);
+            place.item(order, item, from);
             if is_video(item) {
                 current = None;
-                match play(item, want, alone, shared, stop) {
+                match play(item, want, alone, from, place, shared, stop) {
                     Some(played) => shown |= played,
                     None => unsupported = true,
                 }
@@ -315,7 +407,7 @@ pub fn still(want: &Want) -> Showing {
         if !is_video(item) {
             return picture(item, 2 * want.size.0.max(want.size.1));
         }
-        let (_, (data, w, h)) = crate::platform::Video::open(item, want.size, want.fit.inside())?.next(0.0)?;
+        let (_, (data, w, h)) = crate::platform::Video::open(item, want.size, want.fit.inside(), 0.0)?.next(0.0)?;
         Pixmap::from_vec(data, IntSize::from_wh(w, h)?)
     });
     match first {
@@ -341,29 +433,31 @@ fn moving(shared: &Mutex<Showing>, on: bool) {
     }
 }
 
-/// Plays a video as macOS reads it, at the widget's speed, `FPS` frames a
-/// second at most; over and over if it is all there is. None if macOS cannot
-/// read it; else whether any frame was shown.
-fn play(file: &Path, want: &Want, again: bool, shared: &Mutex<Showing>, stop: &AtomicBool) -> Option<bool> {
-    let mut video = crate::platform::Video::open(file, want.size, want.fit.inside())?;
+/// Plays a video as macOS reads it, from `from` seconds into it, at the
+/// widget's speed, `FPS` frames a second at most; over and over if it is all
+/// there is. None if macOS cannot read it; else whether any frame was shown.
+fn play(file: &Path, want: &Want, again: bool, from: f64, place: &Place, shared: &Mutex<Showing>, stop: &AtomicBool) -> Option<bool> {
+    let open = |from: f64| crate::platform::Video::open(file, want.size, want.fit.inside(), from);
+    let mut video = open(from)?;
     let speed = want.speed.times();
     // The video's seconds from one frame shown to the next.
     let step = speed / FPS as f64;
     let mut frames = 0u64;
-    let (mut start, mut from) = (Instant::now(), 0.0);
+    // When the video was `origin` seconds in, and the time of the next frame wanted.
+    let (mut start, mut origin, mut next) = (Instant::now(), from, from);
     while !stop.load(Ordering::Relaxed) {
-        let Some((at, (data, w, h))) = video.next(from) else {
+        let Some((at, (data, w, h))) = video.next(next) else {
             // The end: again from the start, if it is all there is.
-            match (again && frames > 0).then(|| crate::platform::Video::open(file, want.size, want.fit.inside())).flatten() {
+            match (again && (frames > 0 || origin > 0.0)).then(|| open(0.0)).flatten() {
                 Some(v) => {
                     video = v;
-                    (start, from) = (Instant::now(), 0.0);
+                    (start, origin, next) = (Instant::now(), 0.0, 0.0);
                     continue;
                 }
                 None => break,
             }
         };
-        if !wait_until(start + Duration::from_secs_f64((at / speed).max(0.0)), stop) {
+        if !wait_until(start + Duration::from_secs_f64(((at - origin) / speed).max(0.0)), stop) {
             break;
         }
         let Some(frame) = IntSize::from_wh(w, h).and_then(|s| Pixmap::from_vec(data, s)) else { break };
@@ -371,9 +465,10 @@ fn play(file: &Path, want: &Want, again: bool, shared: &Mutex<Showing>, stop: &A
         if frames == 0 {
             moving(shared, true);
         }
+        place.at(at);
         frames += 1;
         // The next frame a step on; behind (a slow decoder), the one due now.
-        from = (at + step).max(start.elapsed().as_secs_f64() * speed) - 0.001;
+        next = (at + step).max(origin + start.elapsed().as_secs_f64() * speed) - 0.001;
     }
     moving(shared, false);
     Some(frames > 0)
@@ -467,6 +562,43 @@ mod tests {
         assert_eq!(s.fading(t + FADE), None);
         // The first picture has nothing to fade from.
         assert_eq!(Showing { since: Some(t), ..Showing::default() }.fading(t), None);
+    }
+
+    #[test]
+    fn a_player_goes_on_where_it_was() {
+        let paths = |names: &[&str]| names.iter().map(PathBuf::from).collect::<Vec<_>>();
+        let mark = |order: &[&str], item: &str, at: f64| Mark { order: paths(order), item: item.into(), at, frame: None };
+        let by_name = paths(&["/m/a.jpg", "/m/b.mov", "/m/c.jpg", "/m/d.mov"]);
+        // By name: at the video, as far into it as it was.
+        assert_eq!(resume(&mark(&[], "/m/b.mov", 12.5), &by_name, false), Some((by_name.clone(), 1, 12.5)));
+        // The video gone: the one after it by name, from its start.
+        let without_b = paths(&["/m/a.jpg", "/m/c.jpg", "/m/d.mov"]);
+        assert_eq!(resume(&mark(&[], "/m/b.mov", 12.5), &without_b, false), Some((without_b.clone(), 1, 0.0)));
+        // The last one gone: nothing left of the round.
+        assert_eq!(resume(&mark(&[], "/m/e.jpg", 0.0), &by_name, false), None);
+        // Shuffled: the round goes on in its order, less the files gone.
+        let round = ["/m/d.mov", "/m/a.jpg", "/m/b.mov", "/m/c.jpg"];
+        assert_eq!(resume(&mark(&round, "/m/b.mov", 3.0), &by_name, true), Some((paths(&round), 2, 3.0)));
+        assert_eq!(
+            resume(&mark(&round, "/m/b.mov", 3.0), &without_b, true),
+            Some((paths(&["/m/d.mov", "/m/a.jpg", "/m/c.jpg"]), 2, 0.0))
+        );
+        assert_eq!(resume(&mark(&round, "/m/c.jpg", 0.0), &paths(&["/m/a.jpg"]), true), None);
+        // Shuffled since: by name, from the same file.
+        assert_eq!(resume(&mark(&[], "/m/c.jpg", 0.0), &by_name, true), Some((by_name.clone(), 2, 0.0)));
+    }
+
+    #[test]
+    fn marks_follow_the_player() {
+        let marks = Marks::default();
+        let place = Place { marks: &marks, key: "~/Movies" };
+        assert!(place.get().is_none());
+        place.item(&[], Path::new("/m/a.mov"), 0.0);
+        place.at(42.0);
+        let m = place.get().unwrap();
+        assert_eq!((m.item, m.at), (PathBuf::from("/m/a.mov"), 42.0));
+        // Other paths have marks of their own.
+        assert!(Place { marks: &marks, key: "~/Pictures" }.get().is_none());
     }
 
     #[test]
