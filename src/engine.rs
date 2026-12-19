@@ -1,8 +1,8 @@
 //! Once a second, on the full second: read, draw, send. Runs on its own thread.
 //! Draws the panel's picture and, while it is shown, the floating window's.
 
-use crate::claude;
-use crate::config::{Appearance, FleetSource, Language, Orientation, Store, WindowKind, WindowSettings};
+use crate::claude::{self, Session};
+use crate::config::{Appearance, ClaudeSettings, FleetSource, Language, Orientation, Store, WindowKind, WindowSettings};
 use crate::feeds::{stocks, weather};
 use crate::fleet::{Fleet, sparkdash, ssh};
 use crate::floating;
@@ -48,6 +48,14 @@ pub struct Status {
     pub scene: Scene,
     /// The machines of the fleet, by the names they are shown with.
     pub units: Vec<String>,
+    pub claude: ClaudeSettings,
+}
+
+/// Claude Code sessions that just replied, and what to do about it besides the widget.
+pub struct Replies {
+    pub sessions: Vec<Session>,
+    pub notify: bool,
+    pub sound: bool,
 }
 
 /// A picture for the floating window: premultiplied RGBA, opaque, with the
@@ -76,6 +84,7 @@ enum Command {
     SaveLayout(Board, Scene, Option<Vec<Placed>>),
     /// A click on the floating window, at this point of its picture.
     Click((f64, f64)),
+    Claude(ClaudeSettings),
     Stop,
 }
 
@@ -85,13 +94,18 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// `on_status` hears what the menu shows; `on_frame` gets the floating window's pictures.
-    pub fn start(on_status: impl Fn(Status) + Send + 'static, on_frame: impl Fn(Frame) + Send + 'static) -> Self {
+    /// `on_status` hears what the menu shows; `on_frame` gets the floating
+    /// window's pictures; `on_reply` hears of Claude Code sessions that replied.
+    pub fn start(
+        on_status: impl Fn(Status) + Send + 'static,
+        on_frame: impl Fn(Frame) + Send + 'static,
+        on_reply: impl Fn(Replies) + Send + 'static,
+    ) -> Self {
         let (tx, rx) = mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("engine".into())
             .spawn(move || {
-                let mut w = Worker::new(Box::new(on_frame));
+                let mut w = Worker::new(Box::new(on_frame), Box::new(on_reply));
                 let mut last: Option<Status> = None;
                 let mut report = |w: &Worker| {
                     let s = w.status();
@@ -137,6 +151,11 @@ impl Engine {
                                 true
                             }
                             Ok(Command::Click(point)) => w.click(point),
+                            Ok(Command::Claude(c)) => {
+                                w.change(|s| s.claude = c);
+                                w.want_feeds();
+                                false
+                            }
                             Ok(Command::Stop) | Err(RecvTimeoutError::Disconnected) => return,
                             Err(RecvTimeoutError::Timeout) => break,
                         };
@@ -202,6 +221,10 @@ impl Engine {
         let _ = self.tx.send(Command::Click(point));
     }
 
+    pub fn set_claude(&self, settings: ClaudeSettings) {
+        let _ = self.tx.send(Command::Claude(settings));
+    }
+
     /// Keeps a layout in the settings; None goes back to the default.
     pub fn save_layout(&self, board: Board, scene: Scene, items: Option<Vec<Placed>>) {
         let _ = self.tx.send(Command::SaveLayout(board, scene, items));
@@ -251,6 +274,7 @@ struct Worker {
     claude: claude::Tracker,
     /// Whether anything shows or tells of Claude Code sessions, so they are read.
     claude_wanted: bool,
+    on_reply: Box<dyn Fn(Replies) + Send>,
     on_frame: Box<dyn Fn(Frame) + Send>,
     lang: Lang,
     system_dark: bool,
@@ -261,7 +285,7 @@ struct Worker {
 }
 
 impl Worker {
-    fn new(on_frame: Box<dyn Fn(Frame) + Send>) -> Self {
+    fn new(on_frame: Box<dyn Fn(Frame) + Send>, on_reply: Box<dyn Fn(Replies) + Send>) -> Self {
         let store = Store::open();
         let sparkdash = sparkdash::Client::start(store.current.sparkdash_address());
         let machines = ssh::Client::new();
@@ -294,6 +318,7 @@ impl Worker {
             fahrenheit: false,
             claude: claude::Tracker::new(),
             claude_wanted: false,
+            on_reply,
             on_frame,
             lang,
             system_dark: platform::system_dark(),
@@ -312,7 +337,8 @@ impl Worker {
     fn want_feeds(&mut self) {
         let editing = self.edit.iter().flat_map(|(v, _)| v.items.iter().map(|p| p.widget.clone()));
         let (mut cities, mut symbols) = (Vec::new(), Vec::new());
-        self.claude_wanted = false;
+        let c = self.store.current.claude;
+        self.claude_wanted = c.notify || c.sound;
         for w in self.store.current.layout.all_widgets().chain(editing) {
             match w {
                 Widget::Claude => self.claude_wanted = true,
@@ -396,6 +422,7 @@ impl Worker {
             window: s.window.clone(),
             scene: self.scene,
             units: self.machines_now.iter().flat_map(|f| f.units.iter().map(|u| u.name.clone())).collect(),
+            claude: s.claude,
         }
     }
 
@@ -440,7 +467,11 @@ impl Worker {
         self.weather_now = self.weather.book();
         self.quotes_now = self.stocks.book();
         if self.claude_wanted {
-            self.claude.poll();
+            let replied = self.claude.poll();
+            let c = self.store.current.claude;
+            if !replied.is_empty() && (c.notify || c.sound) {
+                (self.on_reply)(Replies { sessions: replied, notify: c.notify, sound: c.sound });
+            }
         }
         if self.calibrate_until.is_some_and(|t| Instant::now() >= t) {
             self.calibrate_until = None;

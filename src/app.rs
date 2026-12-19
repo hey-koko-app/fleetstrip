@@ -1,9 +1,9 @@
 //! The menu bar app: an icon with a menu, the floating window, and the engine
 //! behind them; and editing layouts in the floating window.
 
-use crate::config::{self, Appearance, FleetSource, Language, Orientation, WindowKind, WindowSettings};
+use crate::config::{self, Appearance, ClaudeSettings, FleetSource, Language, Orientation, WindowKind, WindowSettings};
 use crate::editor::{Editor, Target};
-use crate::engine::{Engine, Frame, PanelState, Status};
+use crate::engine::{Engine, Frame, PanelState, Replies, Status};
 use crate::feeds::stocks;
 use crate::floating::Pointer;
 use crate::i18n::{Lang, Strings};
@@ -23,6 +23,8 @@ enum UserEvent {
     Frame(Frame),
     /// The floating window was moved or clicked.
     Window(floating::Event),
+    /// Claude Code sessions replied, and a notification or sound is wanted.
+    Replied(Replies),
 }
 
 fn tray_icon(ok: bool) -> Option<Icon> {
@@ -47,6 +49,9 @@ struct Items {
     settings: MenuItem,
     login: CheckMenuItem,
     edit_layout: MenuItem,
+    claude: Submenu,
+    claude_notify: CheckMenuItem,
+    claude_sound: CheckMenuItem,
     about: MenuItem,
     quit: MenuItem,
 }
@@ -94,6 +99,9 @@ impl Items {
                 None,
             ),
             edit_layout: MenuItem::new(t.edit_layout, true, None),
+            claude: Submenu::new(t.claude_code, true),
+            claude_notify: CheckMenuItem::new(t.claude_notify, true, false, None),
+            claude_sound: CheckMenuItem::new(t.claude_sound, true, false, None),
             about: MenuItem::new(format!("FleetStrip {}", env!("CARGO_PKG_VERSION")), false, None),
             quit: MenuItem::new(t.quit, true, Some(Accelerator::new(Modifiers::META, Code::KeyQ))),
         }
@@ -115,6 +123,7 @@ impl Items {
         for (_, item) in &self.window_kinds {
             let _ = self.window.append(item);
         }
+        let _ = self.claude.append_items(&[&self.claude_notify, &self.claude_sound]);
         let _ = self.window.append(&PredefinedMenuItem::separator());
         for (_, item) in &self.window_sizes {
             let _ = self.window.append(item);
@@ -132,6 +141,7 @@ impl Items {
             let _ = menu.append(&self.edit_layout);
         }
         let _ = menu.append_items(&[
+            &self.claude,
             &self.appearance,
             &self.language,
             &PredefinedMenuItem::separator(),
@@ -147,6 +157,8 @@ impl Items {
     /// Puts every label in the language `t`.
     fn relabel(&self, t: &Strings, editing: bool) {
         self.edit_layout.set_text(if editing { t.done_editing } else { t.edit_layout });
+        self.claude_notify.set_text(t.claude_notify);
+        self.claude_sound.set_text(t.claude_sound);
         self.calibrate.set_text(t.show_calibration);
         self.orientation.set_text(t.orientation);
         for (o, item) in &self.orientations {
@@ -197,6 +209,8 @@ impl Items {
             item.set_checked(*o == s.orientation);
         }
         self.rotate.set_checked(s.rotate_180);
+        self.claude_notify.set_checked(s.claude.notify);
+        self.claude_sound.set_checked(s.claude.sound);
         self.check_window(s.window.show, (s.window.fraction() * 100.0).round() as u32);
         for (a, item) in &self.appearances {
             item.set_checked(*a == s.appearance);
@@ -358,12 +372,16 @@ pub fn run() -> ! {
     })));
     let proxy = event_loop.create_proxy();
     let frames = event_loop.create_proxy();
+    let replies = event_loop.create_proxy();
     let mut engine = Some(Engine::start(
         move |s| {
             let _ = proxy.send_event(UserEvent::Status(s));
         },
         move |f| {
             let _ = frames.send_event(UserEvent::Frame(f));
+        },
+        move |r| {
+            let _ = replies.send_event(UserEvent::Replied(r));
         },
     ));
     let proxy = event_loop.create_proxy();
@@ -372,7 +390,11 @@ pub fn run() -> ! {
     });
     let awake = platform::keep_awake();
 
-    let mut lang = config::Store::open().current.language.resolve();
+    let settings = config::Store::open().current;
+    let mut lang = settings.language.resolve();
+    if settings.claude.notify {
+        platform::ask_to_notify();
+    }
     let items = Items::new(lang.strings());
     let menu = items.menu();
     let mut tray: Option<TrayIcon> = None;
@@ -408,6 +430,17 @@ pub fn run() -> ! {
                 status = Some(s);
             }
             Event::UserEvent(UserEvent::Frame(f)) => window.show_picture(f.rgba, f.width, f.height, f.outline),
+            Event::UserEvent(UserEvent::Replied(r)) => {
+                let t = lang.strings();
+                if r.notify {
+                    for s in &r.sessions {
+                        platform::notify(&s.name, &(t.claude_replied)(s.folder()));
+                    }
+                }
+                if r.sound {
+                    platform::play_sound();
+                }
+            }
             Event::UserEvent(UserEvent::Window(e)) => {
                 let Some(eng) = &engine else { return };
                 match (e, editing.as_mut()) {
@@ -536,6 +569,14 @@ pub fn run() -> ! {
                         items.edit_layout.set_text(t.done_editing);
                         editing = Some(Editing { editor, fraction, layouts, menu: None });
                     }
+                    return;
+                }
+                if e.id == items.claude_notify.id() || e.id == items.claude_sound.id() {
+                    let c = ClaudeSettings { notify: items.claude_notify.is_checked(), sound: items.claude_sound.is_checked() };
+                    if c.notify && e.id == items.claude_notify.id() {
+                        platform::ask_to_notify();
+                    }
+                    eng.set_claude(c);
                     return;
                 }
                 if e.id == items.calibrate.id() {

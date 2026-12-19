@@ -51,6 +51,7 @@ pub struct Settings {
     pub window: WindowSettings,
     pub weather: WeatherSettings,
     pub stocks: StocksSettings,
+    pub claude: ClaudeSettings,
     /// Machines FleetStrip reads itself over SSH. When any are listed, sparkDash is not asked.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub machines: Vec<MachineSettings>,
@@ -111,6 +112,16 @@ impl Rising {
 #[serde(default)]
 pub struct StocksSettings {
     pub rising: Rising,
+}
+
+/// What happens besides the widget when a Claude Code session replies.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClaudeSettings {
+    /// A macOS notification.
+    pub notify: bool,
+    /// A sound.
+    pub sound: bool,
 }
 
 /// Where the other machines are read from.
@@ -471,6 +482,7 @@ mod tests {
             ],
             weather: WeatherSettings { unit: TemperatureUnit::Celsius },
             stocks: StocksSettings { rising: Rising::Red },
+            claude: ClaudeSettings { notify: true, sound: false },
             layout: {
                 use crate::layout::{Board, Placed, Scene, Widget};
                 let mut l = Layouts::default();
@@ -487,6 +499,7 @@ mod tests {
         assert!(text.contains("position = [1200, -40]"));
         assert!(text.contains("[[layout.square.alone]]"), "{text}");
         assert!(text.contains("rising = \"red\""));
+        assert!(text.contains("[claude]\nnotify = true\nsound = false"), "{text}");
         assert_eq!(toml::from_str::<Settings>(&text).unwrap(), s);
     }
 

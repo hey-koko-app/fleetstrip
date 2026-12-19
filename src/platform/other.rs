@@ -58,6 +58,13 @@ pub fn host_app(_pid: i32) -> Option<PathBuf> {
     None
 }
 
+/// No notifications or sounds yet.
+pub fn ask_to_notify() {}
+
+pub fn notify(_title: &str, _body: &str) {}
+
+pub fn play_sound() {}
+
 /// No dialogs yet: settings that need text are made in the settings file.
 pub fn ask_text(_title: &str, _message: &str, _initial: &str, _ok: &str, _cancel: &str) -> Option<String> {
     None

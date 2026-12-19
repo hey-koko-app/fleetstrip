@@ -197,6 +197,46 @@ pub fn host_app(pid: i32) -> Option<PathBuf> {
     None
 }
 
+/// Notifications need the app's bundle; run as a bare command there is none.
+fn can_notify() -> bool {
+    in_app_bundle()
+}
+
+/// Asks the user, once, to allow notifications.
+pub fn ask_to_notify() {
+    use block2::RcBlock;
+    use objc2::runtime::Bool;
+    use objc2_user_notifications::{UNAuthorizationOptions, UNUserNotificationCenter};
+    if !can_notify() {
+        return;
+    }
+    let center = UNUserNotificationCenter::currentNotificationCenter();
+    let done = RcBlock::new(|_granted: Bool, _error: *mut NSError| {});
+    center.requestAuthorizationWithOptions_completionHandler(UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound, &done);
+}
+
+/// Shows a notification, if the user allows them.
+pub fn notify(title: &str, body: &str) {
+    use objc2_user_notifications::{UNMutableNotificationContent, UNNotificationRequest, UNUserNotificationCenter};
+    if !can_notify() {
+        return;
+    }
+    let content = UNMutableNotificationContent::new();
+    content.setTitle(&NSString::from_str(title));
+    content.setBody(&NSString::from_str(body));
+    let id = format!("fleetstrip-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
+    let request = UNNotificationRequest::requestWithIdentifier_content_trigger(&NSString::from_str(&id), &content, None);
+    UNUserNotificationCenter::currentNotificationCenter().addNotificationRequest_withCompletionHandler(&request, None);
+}
+
+/// Plays the system's "Glass" sound.
+pub fn play_sound() {
+    use objc2_app_kit::NSSound;
+    if let Some(sound) = NSSound::soundNamed(&NSString::from_str("Glass")) {
+        sound.play();
+    }
+}
+
 /// Asks for a line of text in a small dialog. None if cancelled.
 pub fn ask_text(title: &str, message: &str, initial: &str, ok: &str, cancel: &str) -> Option<String> {
     use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSApplication, NSTextField};

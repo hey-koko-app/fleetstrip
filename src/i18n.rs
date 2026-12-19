@@ -137,6 +137,8 @@ pub struct Strings {
     /// How long ago, from seconds.
     pub ago: fn(i64) -> String,
     pub source: fn(&Source) -> String,
+    /// A notification's text, after the session's name as its title.
+    pub claude_replied: fn(&str) -> String,
 
     // Calibration picture
     pub calibration_up: &'static str,
@@ -195,6 +197,10 @@ pub struct Strings {
     pub symbols_message: &'static str,
     pub ok: &'static str,
     pub cancel: &'static str,
+
+    // Menu: Claude Code
+    pub claude_notify: &'static str,
+    pub claude_sound: &'static str,
 
     // Panel errors
     pub err_busy: &'static str,
@@ -342,6 +348,7 @@ pub static EN: Strings = Strings {
         Source::JetBrains => "JetBrains".into(),
         Source::Other(o) => o.clone(),
     },
+    claude_replied: |folder| format!("Claude replied · {folder}"),
 
     calibration_up: "↑ Top",
     calibration_hint: "Each edge should show 3 lines: red, yellow, green",
@@ -423,6 +430,9 @@ pub static EN: Strings = Strings {
     ok: "OK",
     cancel: "Cancel",
 
+    claude_notify: "Notify When Claude Replies",
+    claude_sound: "Play a Sound When Claude Replies",
+
     err_busy: "in use by another app (quit other panel software first)",
     err_no_endpoints: "unsupported USB interface",
     err_bad_reply: "unexpected reply",
@@ -464,6 +474,10 @@ pub static EN: Strings = Strings {
 #
 # [stocks]
 # rising    the colour of a price that went up: auto (red in Chinese, green otherwise), green or red
+#
+# [claude]  when a Claude Code session on this Mac replies (the Claude Code widget lights up either way)
+# notify    true for a macOS notification
+# sound     true for a sound
 #
 # [[layout.strip.fleet]]  one table per widget of a picture, written by the menu's Edit Layout….
 #   Pictures: strip (the panel lying, 20 x 4 cells), standing (on its end, 4 x 20),
@@ -594,6 +608,7 @@ pub static ZH_HANS: Strings = Strings {
         Source::JetBrains => "JetBrains".into(),
         Source::Other(o) => o.clone(),
     },
+    claude_replied: |folder| format!("Claude 回复了 · {folder}"),
 
     calibration_up: "↑ 上",
     calibration_hint: "四边应各看到 3 条线：红、黄、绿",
@@ -675,6 +690,9 @@ pub static ZH_HANS: Strings = Strings {
     ok: "好",
     cancel: "取消",
 
+    claude_notify: "回复时发送系统通知",
+    claude_sound: "回复时播放提示音",
+
     err_busy: "被其他程序占用（请先退出其他屏幕软件）",
     err_no_endpoints: "USB 接口不完整",
     err_bad_reply: "应答异常",
@@ -716,6 +734,10 @@ pub static ZH_HANS: Strings = Strings {
 #
 # [stocks]
 # rising    上涨的颜色：auto（中文时红色，否则绿色）、green 或 red
+#
+# [claude]  本机的 Claude Code 会话回复时（Claude Code 小组件总会亮起）
+# notify    设为 true 时发送系统通知
+# sound     设为 true 时播放提示音
 #
 # [[layout.strip.fleet]]  画面上的小组件，每个一段；用菜单里的“编辑布局…”时自动写入。
 #   画面：strip（横放的屏幕，20 x 4 格）、standing（竖放，4 x 20）、square（方块悬浮窗，4 x 4）。
