@@ -179,6 +179,7 @@ pictures shown above.
 | Fleet Summary | 4×1, 4×2, and one row 6 to 20 wide |
 | Machine: one machine, by name | 2×2, 3×3, 4×3 |
 | Other Machines: the rest, taking turns when they do not fit | any, from 2×2 |
+| LLM Serving: what the fleet's model servers do | 4×1, 2×2, 4×2, 4×3, 4×4 |
 | Weather | 2×2, 4×2, 4×4 |
 | Stocks | 2×1, 4×1, 2×2, 4×2, 4×3, 4×4 |
 | Claude Code: the sessions on this Mac, and which have replied | 4×1, 2×2, 4×2, 4×3, 4×4, 4×6, 8×2, 8×3, 8×4 |
@@ -211,6 +212,15 @@ symbols = ["AAPL", "NVDA", "^GSPC", "600519.SS"]
 at = [4, 0]
 size = [4, 4]
 ```
+
+**LLM Serving** sums up the LLM servers of the fleet (the `llm_ports` of each
+machine, or sparkDash's): the tokens they generate per second, with a chart of
+the last five minutes, and the tokens they read in; the running and queued
+requests, a queue lighting the card's border; and, on servers whose `/metrics`
+publish them, the mean time to the first token and the share of prompt tokens
+served from the cache over the last five minutes, and how full the KV cache is
+(vLLM, SGLang, llama.cpp) or how many tokens the running requests hold. The
+larger cards list each server with its model and machine.
 
 **Weather** comes from [Open-Meteo](https://open-meteo.com), which needs no
 key: the place is looked up by name, then its forecast is read every 15
