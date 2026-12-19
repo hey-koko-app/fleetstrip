@@ -243,6 +243,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             history: &history,
             llm_history: &llm_history,
             now: &now,
+            moment: now.unix * 1000,
             weather: &forecasts,
             quotes: &quotes,
             fahrenheit: settings.weather.unit.fahrenheit(),

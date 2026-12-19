@@ -1,17 +1,42 @@
 //! The Claude Code widget: the sessions on this Mac, which are working, and
 //! which have replied and wait for the user. A reply lights the card's border
-//! and its row, which blinks for its first ten seconds.
+//! and its row, which blinks for its first ten seconds. A wave in the colour
+//! of work runs through the words of a session at work.
 
 use super::{Data, NARROW, ONE_ROW, s};
 use crate::claude::{Session, State};
 use crate::i18n::Strings;
 use crate::render::{Align, Canvas, Rect, Weight};
+use crate::theme::Rgba;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 /// Height of a session's row in the list.
 const ROW: f32 = 50.0;
 /// How long a new reply blinks, in milliseconds.
 const BLINK: i64 = 10_000;
+/// The wave through a working session's words: how long it is, in layout
+/// units, and how long it takes to move on by that much, in milliseconds.
+const WAVE_LENGTH: f32 = 160.0;
+const WAVE_PERIOD: i64 = 3_200;
+
+/// How much of the colour of work a letter `x` units into a working session's
+/// words takes at `moment`, from 0 to 1: a wave of it running left to right.
+fn wave(x: f32, moment: i64) -> f32 {
+    let phase = x / WAVE_LENGTH - moment.rem_euclid(WAVE_PERIOD) as f32 / WAVE_PERIOD as f32;
+    0.5 + 0.5 * (TAU * phase).cos()
+}
+
+/// The words of a working session: `base` with the wave of the colour of work running through them.
+fn waving(base: Rgba, work: Rgba, moment: i64) -> impl Fn(f32) -> Rgba {
+    move |x| mix(base, work, wave(x, moment))
+}
+
+/// `from` taken `by` (0 to 1) of the way to `to`.
+fn mix(from: Rgba, to: Rgba, by: f32) -> Rgba {
+    let by = by.clamp(0.0, 1.0);
+    let at = |a: f32, b: f32| a + (b - a) * by;
+    Rgba { r: at(from.r, to.r), g: at(from.g, to.g), b: at(from.b, to.b), a: at(from.a, to.a) }
+}
 
 fn replied(sessions: &[Session]) -> usize {
     sessions.iter().filter(|s| s.state == State::Replied).count()
@@ -47,11 +72,12 @@ pub fn hit<'a>(sessions: &'a [Session], r: Rect, x: f32, y: f32) -> Option<&'a S
     rows(sessions, r).into_iter().find(|(_, row)| x >= row.x && x < row.max_x() && y >= row.y && y < row.max_y()).and_then(|(i, _)| sessions.get(i))
 }
 
-/// A working session's mark: a quarter of a ring that turns once every four seconds.
-fn spinner(c: &mut Canvas, cx: f32, cy: f32, radius: f32, unix: i64) {
+/// A working session's mark: a quarter of a ring that turns once every four
+/// seconds, smoothly while the picture is drawn often enough.
+fn spinner(c: &mut Canvas, cx: f32, cy: f32, radius: f32, moment: i64) {
     let th = c.theme();
     c.ring(cx, cy, radius, 2.5, None, th.cpu);
-    let start = -FRAC_PI_2 + TAU * (unix % 4) as f32 / 4.0;
+    let start = -FRAC_PI_2 + TAU * moment.rem_euclid(4_000) as f32 / 4_000.0;
     c.arc_line(cx, cy, radius, start, start + FRAC_PI_2, 2.5, th.cpu);
 }
 
@@ -77,8 +103,9 @@ pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, r: Rect) {
             x += 18.0 + c.text(&(t.claude_waiting)(waiting), x + 18.0, y, s(21.0).semibold().color(th.warning_text)) + 18.0;
         }
         if working > 0 {
-            spinner(c, x + 7.0, y - 7.0, 7.0, d.now.unix);
-            x += 20.0 + c.text(&(t.claude_working)(working), x + 20.0, y, s(21.0).semibold()) + 18.0;
+            spinner(c, x + 7.0, y - 7.0, 7.0, d.moment);
+            let ink = waving(th.ink, th.cpu, d.moment);
+            x += 20.0 + c.text_max_by(&(t.claude_working)(working), x + 20.0, y, s(21.0).semibold(), right - x - 20.0, &ink) + 18.0;
         }
         if waiting + working == 0 {
             let word = if sessions.is_empty() { t.claude_none } else { t.claude_all_idle };
@@ -108,8 +135,8 @@ pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, r: Rect) {
                 c.text_max(&n.name, l, r.y + 156.0, s(17.0).semibold(), right - l);
             }
             None => {
-                let line = if working > 0 { (t.claude_working)(working) } else { (t.claude_sessions)(sessions.len()) };
-                c.text_max(&line, l, r.y + 156.0, s(16.0).color(th.ink3), right - l);
+                let (line, work) = if working > 0 { ((t.claude_working)(working), th.cpu) } else { ((t.claude_sessions)(sessions.len()), th.ink3) };
+                c.text_max_by(&line, l, r.y + 156.0, s(16.0), right - l, &waving(th.ink3, work, d.moment));
             }
         }
         return;
@@ -140,11 +167,11 @@ pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, r: Rect) {
         return;
     }
     for (i, row) in rows(sessions, r) {
-        session_row(c, t, &sessions[i], row, now);
+        session_row(c, t, &sessions[i], row, now, d.moment);
     }
 }
 
-fn session_row(c: &mut Canvas, t: &Strings, session: &Session, row: Rect, now: i64) {
+fn session_row(c: &mut Canvas, t: &Strings, session: &Session, row: Rect, now: i64, moment: i64) {
     let th = c.theme();
     let (cx, cy) = (row.x + 18.0, row.mid_y());
     let (time, time_ink, tag, tag_ink) = match session.state {
@@ -158,13 +185,17 @@ fn session_row(c: &mut Canvas, t: &Strings, session: &Session, row: Rect, now: i
             c.pill(row.inset(0.0, 3.0), th.warning.alpha(if fresh { 0.30 } else { 0.13 }), Some(12.0));
             c.dot(cx, cy, 6.0, th.warning, true);
         }
-        State::Working => spinner(c, cx, cy, 7.0, now / 1000),
+        State::Working => spinner(c, cx, cy, 7.0, moment),
         State::Idle => c.dot(cx, cy, 4.5, th.ink3.alpha(0.7), false),
     }
     let (x, right) = (row.x + 36.0, row.max_x() - 12.0);
     let tw = c.text(&time, right, row.y + 22.0, s(15.0).semibold().color(time_ink).align(Align::Right));
-    let title_ink = if session.state == State::Idle { th.ink2 } else { th.ink };
-    c.text_max(&session.name, x, row.y + 22.0, s(18.0).semibold().color(title_ink), right - tw - 10.0 - x);
+    let (title, work) = match session.state {
+        State::Idle => (th.ink2, th.ink2),
+        State::Working => (th.ink, th.cpu),
+        State::Replied => (th.ink, th.ink),
+    };
+    c.text_max_by(&session.name, x, row.y + 22.0, s(18.0).semibold(), right - tw - 10.0 - x, &waving(title, work, moment));
     let gw = if tag.is_empty() { 0.0 } else { c.text(tag, right, row.y + 41.0, s(13.0).semibold().color(tag_ink).right()) + 10.0 };
     let place = format!("{} · {}", session.folder(), (t.source)(&session.source));
     c.text_max(&place, x, row.y + 41.0, s(13.0).color(th.ink3), right - gw - x);
@@ -208,6 +239,21 @@ mod tests {
         let second = rows(&all, r)[1].1;
         assert_eq!(hit(&all, r, second.mid_x(), second.mid_y()).map(|s| s.id.as_str()), Some("1"));
         assert!(hit(&all, r, 5.0, 5.0).is_none());
+    }
+
+    #[test]
+    fn a_wave_runs_through_working_words() {
+        // At its crest where it starts, half way to the next a quarter wave on.
+        assert!((wave(0.0, 0) - 1.0).abs() < 1e-6);
+        assert!((wave(WAVE_LENGTH / 4.0, 0) - 0.5).abs() < 1e-6);
+        assert!(wave(WAVE_LENGTH / 2.0, 0) < 1e-6);
+        // A moment on, the crest has moved right.
+        assert!((wave(WAVE_LENGTH / 4.0, WAVE_PERIOD / 4) - 1.0).abs() < 1e-6);
+        assert!((wave(0.0, WAVE_PERIOD) - 1.0).abs() < 1e-6);
+        let (ink, work) = (Rgba::hex(0x000000), Rgba::hex(0xFFFFFF));
+        assert_eq!(mix(ink, work, 0.0), ink);
+        assert_eq!(mix(ink, work, 1.0), work);
+        assert!((mix(ink, work, 0.5).r - 0.5).abs() < 1e-6);
     }
 
     #[test]

@@ -139,7 +139,7 @@ impl Engine {
                             break;
                         }
                         // While a picture moves, pictures between the seconds too.
-                        let wake = if w.animating() { deadline.min(w.next_frame.max(now)) } else { deadline };
+                        let wake = if w.frame_gap().is_some() { deadline.min(w.next_frame.max(now)) } else { deadline };
                         let redraw = match rx.recv_timeout(wake - now) {
                             Ok(Command::Calibrate(d)) => {
                                 w.calibrate_until = Some(Instant::now() + d);
@@ -278,6 +278,9 @@ impl Engine {
 
 /// The time between pictures while one moves.
 const FRAME: Duration = Duration::from_millis(1000 / media::FPS as u64);
+/// The time between pictures while only the wave through a working Claude Code
+/// session's words moves: five a second, which it is smooth enough at.
+const WAVE_FRAME: Duration = Duration::from_millis(200);
 /// How long the picture of a desktop left takes to fade out over the new one.
 const FADE: Duration = Duration::from_millis(400);
 /// How long the new desktop's name shows, the last part fading out.
@@ -705,18 +708,26 @@ impl Worker {
         self.present((sampled - started).as_secs_f64() * 1e3);
     }
 
-    /// Whether a picture moves: a video plays, a picture fades into the next,
-    /// or another desktop came on show.
-    fn animating(&self) -> bool {
+    /// The time between pictures while one moves, or None: a video plays, a
+    /// picture fades into the next or another desktop came on show, every
+    /// `FRAME`; only a wave runs through a working session's words in the
+    /// Claude Code widget, every `WAVE_FRAME`.
+    fn frame_gap(&self) -> Option<Duration> {
         let switching = self.switched.is_some_and(|t| t.elapsed() < TOAST + 2 * FRAME);
-        switching || self.media.animating(Instant::now())
+        if switching || self.media.animating(Instant::now()) {
+            return Some(FRAME);
+        }
+        let working = self.shown_widgets.contains(&Widget::Claude)
+            && self.claude.sessions().iter().any(|s| s.state == crate::claude::State::Working);
+        working.then_some(WAVE_FRAME)
     }
 
     /// A picture between the seconds, while one moves: nothing is read again but the moving pictures.
     fn frame(&mut self) {
         // On time, the next a frame later; behind (the panel was slow), a frame from now.
         let now = Instant::now();
-        self.next_frame = if self.next_frame + FRAME > now { self.next_frame + FRAME } else { now + FRAME };
+        let gap = self.frame_gap().unwrap_or(FRAME);
+        self.next_frame = if self.next_frame + gap > now { self.next_frame + gap } else { now + gap };
         self.media_now = self.media.book();
         self.present(0.0);
         if self.switched.is_some_and(|t| t.elapsed() > TOAST + 2 * FRAME) {
@@ -789,6 +800,7 @@ impl Worker {
             history: &self.history,
             llm_history: &self.llm_history,
             now: &now,
+            moment: crate::claude::now_ms(),
             weather: &self.weather_now,
             quotes: &self.quotes_now,
             fahrenheit: self.fahrenheit,

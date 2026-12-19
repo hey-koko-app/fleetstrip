@@ -41,6 +41,8 @@ pub struct Data<'a> {
     /// Tokens the fleet's LLM servers generated per second, over five minutes.
     pub llm_history: &'a History,
     pub now: &'a LocalTime,
+    /// The moment drawn, in Unix milliseconds, for what moves within a second.
+    pub moment: i64,
     pub weather: &'a feeds::weather::Book,
     pub quotes: &'a feeds::stocks::Book,
     pub fahrenheit: bool,

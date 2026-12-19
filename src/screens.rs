@@ -255,6 +255,7 @@ mod tests {
             history: &history,
             llm_history: &crate::metrics::History::default(),
             now: &now,
+            moment: 0,
             weather: &weather,
             quotes: &quotes,
             fahrenheit: false,
