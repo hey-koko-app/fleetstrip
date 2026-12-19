@@ -3,16 +3,27 @@
 use super::{Data, NARROW, TWO_ROWS, s};
 use crate::feeds::weather::{Forecast, Report, Sky};
 use crate::i18n::Strings;
-use crate::render::{Canvas, Rect, Weight};
+use crate::render::{Align, Canvas, Rect, Weight};
 use crate::theme::{Rgba, Theme};
 use std::f32::consts::TAU;
 
-/// A temperature kept in °C, in the unit shown, as a whole number with a degree sign.
-fn degrees(d: &Data, celsius: f64) -> String {
+/// A temperature kept in °C, in the unit shown, as a whole number.
+fn whole(d: &Data, celsius: f64) -> String {
     let v = if d.fahrenheit { celsius * 9.0 / 5.0 + 32.0 } else { celsius };
     let n = v.round();
-    // No "-0°".
-    format!("{}°", if n == 0.0 { 0.0 } else { n })
+    // No "-0".
+    format!("{}", if n == 0.0 { 0.0 } else { n })
+}
+
+/// A temperature as `whole` gives it, with a degree sign.
+fn degrees(d: &Data, celsius: f64) -> String {
+    format!("{}°", whole(d, celsius))
+}
+
+/// The temperature now, large, with its unit behind it.
+fn now(c: &mut Canvas, d: &Data, celsius: f64, x: f32, y: f32, size: f32) {
+    let unit = if d.fahrenheit { "°F" } else { "°C" };
+    c.value(&whole(d, celsius), unit, x, y, size, size * 0.5, c.theme().ink, Align::Left);
 }
 
 pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, city: &str, r: Rect) {
@@ -42,7 +53,7 @@ fn forecast(c: &mut Canvas, t: &Strings, d: &Data, f: &Forecast, r: Rect) {
     if r.w < NARROW {
         icon(c, th, f.sky, f.day, right - 18.0, r.y + 30.0, 38.0);
         c.text_max(&f.place, l, r.y + 34.0, s(20.0).semibold(), r.w - 84.0);
-        c.text(&degrees(d, f.temp), l - 2.0, r.y + 96.0, s(52.0).semibold());
+        now(c, d, f.temp, l - 2.0, r.y + 96.0, 52.0);
         c.text_max((t.sky)(f.sky), l, r.y + 128.0, s(18.0).color(th.ink2), r.w - 40.0);
         c.text_max(&high_low, l, r.y + 156.0, s(16.0).color(th.ink2), r.w - 36.0);
         return;
@@ -50,7 +61,7 @@ fn forecast(c: &mut Canvas, t: &Strings, d: &Data, f: &Forecast, r: Rect) {
 
     // Now: the place and the temperature on the left, the sky on the right.
     c.text_max(&f.place, l, r.y + 32.0, s(20.0).semibold(), r.w * 0.55);
-    c.text(&degrees(d, f.temp), l - 2.0, r.y + 80.0, s(46.0).semibold());
+    now(c, d, f.temp, l - 2.0, r.y + 80.0, 46.0);
     icon(c, th, f.sky, f.day, right - 20.0, r.y + 30.0, 36.0);
     c.text_max((t.sky)(f.sky), right, r.y + 66.0, s(18.0).color(th.ink2).right(), r.w * 0.45);
     c.text_max(&high_low, right, r.y + 90.0, s(16.0).color(th.ink3).right(), r.w * 0.45);
