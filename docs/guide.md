@@ -183,6 +183,7 @@ chosen desktop's picture for the panel (or the square, if the window shows the
 square), and the panel follows each change:
 
 - Drag a widget to move it; drag the dot at its bottom-right corner to resize it.
+- Click the × in the top-right corner of the widget under the mouse to remove it.
 - Right-click a free cell to add a widget there, or a widget for its size, its
   options (which machine, the city, the symbols, the pictures) or to remove it.
 - The same menu switches to another desktop or picture, manages the desktops,

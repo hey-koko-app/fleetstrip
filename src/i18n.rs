@@ -553,7 +553,7 @@ pub static EN: Strings = Strings {
 
     edit_layout: "Edit Layout…",
     done_editing: "Done Editing",
-    edit_hint: "Drag to move · drag the corner dot to resize",
+    edit_hint: "Drag to move · drag the corner dot to resize · click × to remove",
     add_widget: "Add Widget",
     widget_name: |k| match k {
         Kind::Clock => "Clock",
@@ -905,7 +905,7 @@ pub static ZH_HANS: Strings = Strings {
 
     edit_layout: "编辑布局…",
     done_editing: "完成编辑",
-    edit_hint: "拖动可移动 · 拖右下角圆点可调大小",
+    edit_hint: "拖动可移动 · 拖右下角圆点可调大小 · 点 × 可移除",
     add_widget: "添加小组件",
     widget_name: |k| match k {
         Kind::Clock => "时钟",
