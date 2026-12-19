@@ -4,7 +4,7 @@
 use crate::config::{self, Appearance, ClaudeSettings, FleetSource, Language, Orientation, WindowKind, WindowSettings};
 use crate::desktop::{self, Desktop};
 use crate::editor::{Editor, Target};
-use crate::engine::{Engine, Frame, PanelState, Replies, Status};
+use crate::engine::{Engine, Frame, Move, PanelState, Replies, Status};
 use crate::feeds::stocks;
 use crate::floating::Pointer;
 use crate::i18n::{Lang, Strings};
@@ -43,6 +43,12 @@ struct Items {
     window: Submenu,
     window_kinds: Vec<(WindowKind, CheckMenuItem)>,
     window_sizes: Vec<(u32, CheckMenuItem)>,
+    desktop: Submenu,
+    /// One item per desktop, made for these names and this line on a fallback shown.
+    desktop_items: Vec<CheckMenuItem>,
+    desktop_made: (Vec<String>, String),
+    previous_desktop: MenuItem,
+    next_desktop: MenuItem,
     appearance: Submenu,
     appearances: Vec<(Appearance, CheckMenuItem)>,
     language: Submenu,
@@ -84,6 +90,11 @@ impl Items {
                 .iter()
                 .map(|&n| (n, CheckMenuItem::new(format!("{n}%"), true, false, None)))
                 .collect(),
+            desktop: Submenu::new(t.desktop, true),
+            desktop_items: Vec::new(),
+            desktop_made: (Vec::new(), String::new()),
+            previous_desktop: MenuItem::new(t.previous_desktop, true, None),
+            next_desktop: MenuItem::new(t.next_desktop, true, None),
             appearance: Submenu::new(t.appearance, true),
             appearances: vec![
                 (Appearance::Auto, CheckMenuItem::new(t.match_system, true, false, None)),
@@ -139,6 +150,9 @@ impl Items {
         ]);
         if floating::SUPPORTED {
             let _ = menu.append(&self.window);
+        }
+        let _ = menu.append(&self.desktop);
+        if floating::SUPPORTED {
             let _ = menu.append(&self.edit_layout);
         }
         let _ = menu.append_items(&[
@@ -169,6 +183,9 @@ impl Items {
             });
         }
         self.rotate.set_text(t.rotate);
+        self.desktop.set_text(t.desktop);
+        self.previous_desktop.set_text(t.previous_desktop);
+        self.next_desktop.set_text(t.next_desktop);
         self.window.set_text(t.floating_window);
         for (k, item) in &self.window_kinds {
             item.set_text(match k {
@@ -192,8 +209,9 @@ impl Items {
         self.quit.set_text(t.quit);
     }
 
-    fn show(&self, s: &Status) {
+    fn show(&mut self, s: &Status) {
         let t = s.lang.strings();
+        self.show_desktops(s, t);
         self.panel_line.set_text(match &s.panel {
             PanelState::Connected => t.panel_connected.to_string(),
             PanelState::Searching => t.panel_searching.to_string(),
@@ -219,6 +237,40 @@ impl Items {
         for (l, item) in &self.languages {
             item.set_checked(*l == s.language);
         }
+    }
+
+    /// The desktops, the one chosen checked, and a line when its fallback is shown instead.
+    fn show_desktops(&mut self, s: &Status, t: &Strings) {
+        let note = match s.desktops.get(s.showing) {
+            Some(name) if s.showing != s.desktop => (t.desktop_falling_back)(name),
+            _ => String::new(),
+        };
+        let wanted = (s.desktops.clone(), note);
+        if self.desktop_made != wanted {
+            while self.desktop.remove_at(0).is_some() {}
+            self.desktop_items = s.desktops.iter().map(|n| CheckMenuItem::new(n, true, false, None)).collect();
+            for item in &self.desktop_items {
+                let _ = self.desktop.append(item);
+            }
+            let _ = self.desktop.append_items(&[&PredefinedMenuItem::separator(), &self.previous_desktop, &self.next_desktop]);
+            if !wanted.1.is_empty() {
+                let _ = self.desktop.append_items(&[&PredefinedMenuItem::separator(), &MenuItem::new(&wanted.1, false, None)]);
+            }
+            self.desktop_made = wanted;
+        }
+        self.check_desktop(s.desktop);
+        self.previous_desktop.set_enabled(s.desktops.len() > 1);
+        self.next_desktop.set_enabled(s.desktops.len() > 1);
+    }
+
+    fn check_desktop(&self, index: usize) {
+        for (i, item) in self.desktop_items.iter().enumerate() {
+            item.set_checked(i == index);
+        }
+    }
+
+    fn desktop_for(&self, id: &MenuId) -> Option<usize> {
+        self.desktop_items.iter().position(|i| i.id() == id)
     }
 
     fn orientation_for(&self, id: &MenuId) -> Option<Orientation> {
@@ -481,7 +533,7 @@ pub fn run() -> ! {
     if settings.claude.notify {
         platform::ask_to_notify();
     }
-    let items = Items::new(lang.strings());
+    let mut items = Items::new(lang.strings());
     let menu = items.menu();
     let mut tray: Option<TrayIcon> = None;
     let mut shown_ok: Option<bool> = None;
@@ -721,6 +773,30 @@ pub fn run() -> ! {
                         platform::ask_to_notify();
                     }
                     eng.set_claude(c);
+                    return;
+                }
+                if let Some(i) = items.desktop_for(&e.id) {
+                    // A check item checks itself when chosen, even when it was already.
+                    items.check_desktop(i);
+                    match editing.as_mut() {
+                        Some(ed) => {
+                            edit_desktop(ed, eng, i);
+                            eng.edit(Some((ed.editor.view(), ed.fraction)));
+                        }
+                        None => eng.switch(Move::To(i)),
+                    }
+                    return;
+                }
+                if e.id == items.previous_desktop.id() || e.id == items.next_desktop.id() {
+                    let by = if e.id == items.next_desktop.id() { 1 } else { -1 };
+                    match editing.as_mut() {
+                        Some(ed) => {
+                            let n = ed.desktops.len() as i64;
+                            edit_desktop(ed, eng, (ed.editor.desktop as i64 + by as i64).rem_euclid(n) as usize);
+                            eng.edit(Some((ed.editor.view(), ed.fraction)));
+                        }
+                        None => eng.switch(Move::By(by)),
+                    }
                     return;
                 }
                 if e.id == items.calibrate.id() {
