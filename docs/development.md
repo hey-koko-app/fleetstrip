@@ -39,14 +39,17 @@ Options:
 
 The pictures in the README come from the `demo` and `demo-widgets` modes,
 drawn inside the panel's case. The picture in the media widget is drawn by the
-snapshot itself, so no photograph is needed:
+snapshot itself, so no photograph is needed. They are kept as lossless WebP,
+about half the size of PNG, made with `cwebp` (`brew install webp`):
 
 ```sh
+out=$(mktemp -d)
 for look in dark light; do
-  cargo run --release -- snapshot docs/images/fleet-$look.png demo --lang en --appearance $look
-  cargo run --release -- snapshot docs/images/widgets-$look.png demo-widgets --lang en --appearance $look
+  cargo run --release -- snapshot $out/fleet-$look.png demo --lang en --appearance $look
+  cargo run --release -- snapshot $out/widgets-$look.png demo-widgets --lang en --appearance $look
   for name in fleet widgets; do
-    cargo run --release --example device-frame -- docs/images/$name-$look.png docs/images/$name-$look.png
+    cargo run --release --example device-frame -- $out/$name-$look.png $out/$name-$look.png
+    cwebp -quiet -lossless -z 9 $out/$name-$look.png -o docs/images/$name-$look.webp
   done
 done
 ```

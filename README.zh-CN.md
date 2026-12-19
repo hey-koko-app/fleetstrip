@@ -5,8 +5,8 @@
 其他机器，比如一组 NVIDIA DGX Spark。
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/fleet-light.png">
-  <img src="docs/images/fleet-dark.png" alt="FleetStrip 在 1920 × 400 屏上：Mac mini 加四台 DGX Spark 和一台 RTX 5090 PC" width="100%">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/fleet-light.webp">
+  <img src="docs/images/fleet-dark.webp" alt="FleetStrip 在 1920 × 400 屏上：Mac mini 加四台 DGX Spark 和一台 RTX 5090 PC" width="100%">
 </picture>
 
 <sub>1920 × 400 的 Trofeo Vision 屏上，这台 Mac 和五台机器并排显示。图中为示例数据。</sub>
@@ -25,8 +25,8 @@
 ## 小组件
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/widgets-light.png">
-  <img src="docs/images/widgets-dark.png" alt="长条屏上的小组件：Claude Code 会话、Claude 用量和 Token 数、LLM 推理、天气、股票和一张图片" width="100%">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/widgets-light.webp">
+  <img src="docs/images/widgets-dark.webp" alt="长条屏上的小组件：Claude Code 会话、Claude 用量和 Token 数、LLM 推理、天气、股票和一张图片" width="100%">
 </picture>
 
 <sub>自己排列的一组小组件（英文界面）。图中为示例数据。</sub>

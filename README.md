@@ -6,8 +6,8 @@ and shows this Mac next to the other machines you run, such as a cluster of
 NVIDIA DGX Sparks.
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/fleet-light.png">
-  <img src="docs/images/fleet-dark.png" alt="FleetStrip on a 1920 × 400 panel: a Mac mini next to four DGX Sparks and an RTX 5090 PC" width="100%">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/fleet-light.webp">
+  <img src="docs/images/fleet-dark.webp" alt="FleetStrip on a 1920 × 400 panel: a Mac mini next to four DGX Sparks and an RTX 5090 PC" width="100%">
 </picture>
 
 <sub>This Mac next to five machines on a 1920 × 400 Trofeo Vision panel. Sample data.</sub>
@@ -32,8 +32,8 @@ NVIDIA DGX Sparks.
 ## Widgets
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/widgets-light.png">
-  <img src="docs/images/widgets-dark.png" alt="Widgets on the panel: Claude Code sessions, Claude usage and tokens, LLM serving, weather, stocks and a picture" width="100%">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/widgets-light.webp">
+  <img src="docs/images/widgets-dark.webp" alt="Widgets on the panel: Claude Code sessions, Claude usage and tokens, LLM serving, weather, stocks and a picture" width="100%">
 </picture>
 
 <sub>Some of the widgets, in a layout of your own. Sample data.</sub>
