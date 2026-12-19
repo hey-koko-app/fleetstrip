@@ -102,7 +102,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             local = demo_local();
             let units = demo_fleet();
             for (n, u) in units.iter().enumerate() {
-                history.insert(u.id.clone(), wave(n as f64 * 1.3, 9.0, u.gpu.unwrap_or(0.0)));
+                history.insert(u.id.clone(), work(10 + n as u64, u.gpu.unwrap_or(0.0), None));
             }
             fleet = Some(Fleet { units });
             now = LocalTime { unix: 0, hour: 14, minute: 32, month: 12, day: 17, weekday: 4 };
@@ -153,22 +153,21 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 _ => all,
             };
             for (n, u) in units.iter().enumerate() {
-                history.insert(u.id.clone(), wave(n as f64, 30.0, u.gpu.unwrap_or(0.0)));
+                history.insert(u.id.clone(), work(20 + n as u64, u.gpu.unwrap_or(0.0), None));
             }
             fleet = Some(Fleet { units });
         }
         _ => return Err(usage.into()),
     }
 
-    // The fleet's generation over five minutes: made up around what it generates now, but for real readings.
+    // The fleet's generation over five minutes: made up, ending at what it generates now, but for real readings.
     let generating: f64 = fleet.as_ref().map_or(0.0, |f| f.llm().map(|l| l.generating).sum());
     let mut llm_history = crate::metrics::History::new(300);
-    let invented = !matches!(mode, "live" | "local");
-    for i in 0..300 {
-        let x = i as f64;
-        let swing = 0.72 + 0.22 * (x / 23.0).sin() + 0.06 * (x * 0.7).sin();
-        if invented || i == 299 {
-            llm_history.add(if i == 299 { generating } else { generating * swing });
+    if matches!(mode, "live" | "local") {
+        llm_history.add(generating);
+    } else {
+        for v in demo_generation(generating) {
+            llm_history.add(v);
         }
     }
     let board = if mode.ends_with("square") {
@@ -369,22 +368,100 @@ fn pictured_size(k: Kind) -> [u8; 2] {
     }
 }
 
-fn wave(seed: f64, size: f64, last: f64) -> History {
-    let mut h = History::default();
-    for i in 0..119 {
-        let i = i as f64;
-        h.add((last + size * (i / 9.0 + seed).sin() + 8.0 * (i * 1.7 + seed).sin()).clamp(0.0, 100.0));
+/// Dice for made-up readings: the same rolls every time, so that pictures
+/// drawn again come out the same.
+struct Dice(u64);
+
+impl Dice {
+    fn new(seed: u64) -> Self {
+        Dice(seed.wrapping_add(1).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
+    }
+
+    /// From 0 to 1.
+    fn roll(&mut self) -> f64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    /// From -1 to 1, more often near 0.
+    fn wobble(&mut self) -> f64 {
+        self.roll() + self.roll() - 1.0
+    }
+}
+
+/// Two minutes of a CPU's load, a reading a second, ending at `last`: a floor
+/// of background work, a little uneven, and bursts when something runs, each
+/// fading over a few seconds.
+fn load(seed: u64, last: f64, floor: f64) -> History {
+    let mut dice = Dice::new(seed);
+    let (mut h, mut level, mut burst) = (History::default(), floor, 0.0);
+    for _ in 0..119 {
+        level += 0.3 * (floor - level) + 0.25 * floor * dice.wobble();
+        if dice.roll() < 0.06 {
+            burst += 8.0 + 40.0 * dice.roll() * dice.roll();
+        }
+        burst *= 0.7;
+        h.add((level + burst).clamp(0.0, 100.0));
     }
     h.add(last);
     h
 }
 
-/// `wave` scaled from percent to another unit, such as bytes per second.
-fn wave_of(seed: f64, size: f64, last: f64, scale: f64) -> History {
-    let mut h = History::default();
-    for v in wave(seed, size, last).values() {
-        h.add(v * scale);
+/// Two minutes of a GPU at steady work, ending at `last`: near it, a little
+/// uneven, now and then dipping for a second or two between batches; or, from
+/// `began` (the reading it began at and how busy before), idle until then.
+fn work(seed: u64, last: f64, began: Option<(usize, f64)>) -> History {
+    let mut dice = Dice::new(seed);
+    let (mut h, mut dip) = (History::default(), 0);
+    for i in 0..119 {
+        let v = match began {
+            Some((at, idle)) if i < at => idle * (1.0 + 0.6 * dice.wobble()),
+            Some((at, _)) if i < at + 3 => last * (i + 1 - at) as f64 / 4.0,
+            _ => {
+                if dip == 0 && dice.roll() < 0.035 {
+                    dip = 1 + (dice.roll() * 2.5) as usize;
+                }
+                if dip > 0 {
+                    dip -= 1;
+                    last * (0.45 + 0.3 * dice.roll())
+                } else {
+                    last * (1.0 + 0.05 * dice.wobble())
+                }
+            }
+        };
+        h.add(v.clamp(0.0, 100.0));
     }
+    h.add(last);
+    h
+}
+
+/// Two minutes of a network link, in bytes a second, ending at `last`
+/// megabytes a second: next to nothing, a short burst now and then, and a
+/// long transfer running since reading `since`, uneven as TCP is.
+fn transfer(seed: u64, last: f64, since: usize) -> History {
+    let mut dice = Dice::new(seed);
+    let (mut h, mut burst, mut size) = (History::default(), 0, 0.0);
+    for i in 0..119 {
+        let mb = if i >= since {
+            let ramp = ((i + 1 - since) as f64 / 3.0).min(1.0);
+            last * ramp * (1.0 + 0.12 * dice.wobble())
+        } else {
+            if burst == 0 && dice.roll() < 0.05 {
+                burst = 1 + (dice.roll() * 3.0) as usize;
+                size = last * (0.15 + 0.5 * dice.roll());
+            }
+            if burst > 0 {
+                burst -= 1;
+                size * (1.0 + 0.2 * dice.wobble())
+            } else {
+                0.05 + 0.4 * dice.roll()
+            }
+        };
+        h.add(mb.max(0.0) * 1e6);
+    }
+    h.add(last * 1e6);
     h
 }
 
@@ -420,10 +497,10 @@ fn demo_local() -> LocalSnapshot {
         ssd_temp: 39.0,
         power: 32.0,
         fan: 1350.0,
-        cpu_history: wave(1.0, 10.0, 23.0),
-        gpu_history: wave(2.0, 14.0, 41.0),
-        down_history: wave_of(3.0, 20.0, 84.0, 1_000_000.0),
-        up_history: wave_of(4.0, 6.0, 12.6, 1_000_000.0),
+        cpu_history: load(1, 23.0, 15.0),
+        gpu_history: work(2, 41.0, Some((46, 6.0))),
+        down_history: transfer(3, 84.3, 64),
+        up_history: transfer(4, 12.6, 92),
     }
 }
 
@@ -491,8 +568,8 @@ fn invent(m: &mut crate::metrics::LocalSnapshot) {
     m.chip_temp = 93.0;
     m.power = 142.0;
     m.fan = 4900.0;
-    m.cpu_history = wave(1.0, 25.0, 70.0);
-    m.gpu_history = wave(2.0, 20.0, 60.0);
+    m.cpu_history = load(1, 100.0, 62.0);
+    m.gpu_history = work(2, 100.0, None);
 }
 
 fn demo_units() -> Vec<Unit> {
@@ -653,6 +730,65 @@ fn fetch_feeds(items: &[Placed], lang: crate::i18n::Lang) -> (weather::Book, sto
     (w.book(), q.book())
 }
 
+/// Five minutes of a model server's generation, a reading a second, made up
+/// the way one works: requests come and go, each writing a little slower the
+/// more run beside it and the longer it gets, the others stalling while a new
+/// prompt is read, the count a little uneven from one second to the next.
+/// Scaled to end at `now`, with four requests running.
+fn demo_generation(now: f64) -> Vec<f64> {
+    // When each request comes, in seconds; how many tokens it writes; how much
+    // of that second the others stall while its prompt is read.
+    const REQUESTS: [(usize, f64, f64); 16] = [
+        (0, 1400.0, 0.0),
+        (0, 3800.0, 0.0),
+        (8, 900.0, 0.35),
+        (31, 2600.0, 0.5),
+        (47, 600.0, 0.2),
+        (70, 5200.0, 0.6),
+        (96, 1200.0, 0.3),
+        (118, 800.0, 0.25),
+        (166, 4300.0, 0.55),
+        (172, 3100.0, 0.4),
+        (190, 700.0, 0.2),
+        (214, 6000.0, 0.5),
+        (236, 1500.0, 0.3),
+        (251, 5000.0, 0.45),
+        (268, 4200.0, 0.35),
+        (281, 3000.0, 0.3),
+    ];
+    let mut dice = Dice::new(5);
+    // Each request running: the tokens it has left to write, and has written.
+    let mut running: Vec<(f64, f64)> = Vec::new();
+    let mut readings = Vec::with_capacity(300);
+    for t in 0..300 {
+        let mut stall: f64 = 0.0;
+        for &(at, tokens, reading) in &REQUESTS {
+            if at == t {
+                running.push((tokens, 0.0));
+                stall += reading;
+            }
+        }
+        let each = 58.0 * (1.0 - 0.06 * running.len().saturating_sub(1) as f64);
+        let mut total = 0.0;
+        for (left, written) in &mut running {
+            let speed = each * (1.0 - stall.min(0.9)) * (1.0 - 0.12 * (*written / 5000.0).min(1.0));
+            let done = speed.min(*left);
+            (*left, *written, total) = (*left - done, *written + done, total + done);
+        }
+        running.retain(|(left, _)| *left > 0.5);
+        readings.push(total * (1.0 + 0.06 * dice.wobble()));
+    }
+    let before = readings[290..299].iter().sum::<f64>() / 9.0;
+    let scale = if before > 0.0 { now / before } else { 0.0 };
+    for v in &mut readings {
+        *v *= scale;
+    }
+    if let Some(last) = readings.last_mut() {
+        *last = now;
+    }
+    readings
+}
+
 /// Chicago on a cold, partly cloudy afternoon. Sample data only.
 fn demo_forecast(chinese: bool) -> Forecast {
     let hours = [(14, -1.0, Sky::PartlyCloudy), (15, -0.6, Sky::PartlyCloudy), (16, -1.4, Sky::Overcast), (17, -2.2, Sky::Overcast), (18, -2.9, Sky::Snow), (19, -3.3, Sky::Snow)];
@@ -770,6 +906,17 @@ mod tests {
         assert!(widget_jobs("teapot.png", Some("teapot"), None).is_err());
         // All of them need somewhere to go each.
         assert!(widget_jobs("w.png", Some("all"), None).is_err());
+    }
+
+    #[test]
+    fn the_sample_generation_ends_where_the_server_is() {
+        let g = demo_generation(186.4);
+        assert_eq!(g.len(), 300);
+        assert_eq!(g[299], 186.4);
+        // Never below nothing, and not far above the end: requests come and go.
+        assert!(g.iter().all(|v| *v >= 0.0 && *v < 186.4 * 1.2), "{g:?}");
+        assert!(g.iter().any(|v| *v < 186.4 * 0.4), "{g:?}");
+        assert!(demo_generation(0.0).iter().all(|v| *v == 0.0));
     }
 
     #[test]
