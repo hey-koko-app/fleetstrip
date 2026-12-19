@@ -120,6 +120,11 @@ pub fn notify(_title: &str, _body: &str) {}
 
 pub fn play_sound() {}
 
+/// No dialogs yet: nothing is done that needs asking first.
+pub fn confirm(_title: &str, _message: &str, _ok: &str, _cancel: &str) -> bool {
+    false
+}
+
 /// No dialogs yet: settings that need text are made in the settings file.
 pub fn ask_text(_title: &str, _message: &str, _initial: &str, _ok: &str, _cancel: &str) -> Option<String> {
     None

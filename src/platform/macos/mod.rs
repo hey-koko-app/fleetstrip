@@ -318,6 +318,21 @@ pub fn play_sound() {
     }
 }
 
+/// Asks whether to go ahead, in a small dialog with `ok` as the button that does.
+pub fn confirm(title: &str, message: &str, ok: &str, cancel: &str) -> bool {
+    use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSApplication};
+    let Some(mtm) = objc2::MainThreadMarker::new() else { return false };
+    #[allow(deprecated)]
+    NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+    let alert = NSAlert::new(mtm);
+    alert.setAlertStyle(NSAlertStyle::Warning);
+    alert.setMessageText(&NSString::from_str(title));
+    alert.setInformativeText(&NSString::from_str(message));
+    alert.addButtonWithTitle(&NSString::from_str(ok));
+    alert.addButtonWithTitle(&NSString::from_str(cancel));
+    alert.runModal() == NSAlertFirstButtonReturn
+}
+
 /// Asks for a line of text in a small dialog. None if cancelled.
 pub fn ask_text(title: &str, message: &str, initial: &str, ok: &str, cancel: &str) -> Option<String> {
     use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSApplication, NSTextField};
