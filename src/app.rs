@@ -625,6 +625,8 @@ pub fn run() -> ! {
                         }
                     }
                     (floating::Event::Pointer(..), None) => {}
+                    (floating::Event::Swipe(by), None) => eng.switch(Move::By(by)),
+                    (floating::Event::Swipe(_), Some(_)) => {}
                 }
             }
             Event::UserEvent(UserEvent::Menu(e)) => {

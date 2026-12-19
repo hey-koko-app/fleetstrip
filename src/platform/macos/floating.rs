@@ -1,7 +1,8 @@
 //! The floating window on macOS: a borderless panel above other windows and on
 //! every Space, which does not take the focus from the app in front. It shows
 //! the engine's pictures as the contents of its layer, and moves itself when
-//! dragged, snapping to the edges of the screen.
+//! dragged, snapping to the edges of the screen. A sideways swipe on it, or a
+//! turn of the mouse's wheel, goes to another desktop.
 
 use crate::config::{WindowKind, WindowSettings};
 use crate::floating::{self, Event, Frame, Pointer};
@@ -10,7 +11,7 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSBackingStoreType, NSColor, NSColorSpace, NSEvent, NSEventModifierFlags, NSFloatingWindowLevel, NSPanel, NSResponder, NSScreen,
+    NSBackingStoreType, NSColor, NSColorSpace, NSEvent, NSEventModifierFlags, NSEventPhase, NSFloatingWindowLevel, NSPanel, NSResponder, NSScreen,
     NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 use objc2_core_foundation::{CFRetained, CFType};
@@ -24,6 +25,13 @@ use std::cell::Cell;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+/// How far two fingers go sideways on a trackpad, in points, to switch desktops.
+const SWIPE: f64 = 60.0;
+/// The least time between two switches by a mouse's wheel, which sends many
+/// small turns for one movement of the finger.
+const WHEEL_PAUSE: Duration = Duration::from_millis(350);
 
 type OnEvent = Rc<dyn Fn(Event)>;
 
@@ -37,6 +45,11 @@ struct Drag {
 
 struct Ivars {
     drag: Cell<Option<Drag>>,
+    /// The trackpad gesture going on: how far the fingers went sideways, and
+    /// whether it already switched (once per gesture).
+    swipe: Cell<(f64, bool)>,
+    /// When the mouse's wheel last switched.
+    wheel: Cell<Option<Instant>>,
     /// A layout is being edited: the mouse works on it instead of moving the window.
     editing: Cell<bool>,
     on_event: OnEvent,
@@ -125,6 +138,16 @@ define_class!(
             }
         }
 
+        #[unsafe(method(scrollWheel:))]
+        fn scroll_wheel(&self, event: &NSEvent) {
+            if self.ivars().editing.get() {
+                return;
+            }
+            if let Some(by) = self.swiped(event) {
+                (self.ivars().on_event)(Event::Swipe(by));
+            }
+        }
+
         #[unsafe(method(rightMouseDown:))]
         fn right_mouse_down(&self, event: &NSEvent) {
             (self.ivars().on_event)(Event::Menu(self.point(event)));
@@ -142,7 +165,14 @@ define_class!(
 
 impl FloatView {
     fn new(mtm: MainThreadMarker, on_event: OnEvent) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(Ivars { drag: Cell::new(None), editing: Cell::new(false), on_event });
+        let ivars = Ivars {
+            drag: Cell::new(None),
+            swipe: Cell::new((0.0, false)),
+            wheel: Cell::new(None),
+            editing: Cell::new(false),
+            on_event,
+        };
+        let this = Self::alloc(mtm).set_ivars(ivars);
         let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(100.0, 100.0));
         // SAFETY: NSView's designated initializer, on a freshly allocated view.
         let view: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: rect] };
@@ -163,6 +193,48 @@ impl FloatView {
 }
 
 impl FloatView {
+    /// Whether a scroll event switches desktops: 1 to the next, -1 to the one
+    /// before. Fingers to the left on a trackpad, or the wheel turned down or
+    /// right, go to the next, whichever way the system scrolls pages.
+    fn swiped(&self, event: &NSEvent) -> Option<i32> {
+        let (dx, dy) = (event.scrollingDeltaX(), event.scrollingDeltaY());
+        // Natural scrolling: the deltas follow the fingers and the wheel; otherwise they are turned round.
+        let way = if event.isDirectionInvertedFromDevice() { 1.0 } else { -1.0 };
+        if !event.hasPreciseScrollingDeltas() {
+            let now = Instant::now();
+            let d = if dx.abs() > dy.abs() { dx } else { dy };
+            if d == 0.0 || self.ivars().wheel.get().is_some_and(|t| now - t < WHEEL_PAUSE) {
+                return None;
+            }
+            self.ivars().wheel.set(Some(now));
+            return Some(if d * way > 0.0 { 1 } else { -1 });
+        }
+        // A trackpad: once per gesture, ignoring the glide after the fingers leave.
+        if event.momentumPhase() != NSEventPhase::None {
+            return None;
+        }
+        let phase = event.phase();
+        if phase.contains(NSEventPhase::Began) {
+            self.ivars().swipe.set((0.0, false));
+        }
+        if phase.intersects(NSEventPhase::Ended | NSEventPhase::Cancelled) {
+            self.ivars().swipe.set((0.0, false));
+            return None;
+        }
+        let (gone, done) = self.ivars().swipe.get();
+        if done || dx.abs() <= dy.abs() {
+            return None;
+        }
+        let gone = gone + dx * way;
+        if gone.abs() < SWIPE {
+            self.ivars().swipe.set((gone, false));
+            return None;
+        }
+        self.ivars().swipe.set((0.0, true));
+        // The fingers went left (the deltas turned to the fingers' way are negative): the next.
+        Some(if gone < 0.0 { 1 } else { -1 })
+    }
+
     /// Where an event happened, as a fraction of the picture from its top left.
     fn point(&self, event: &NSEvent) -> (f64, f64) {
         let p = self.convertPoint_fromView(event.locationInWindow(), None);

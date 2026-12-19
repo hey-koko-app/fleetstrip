@@ -25,6 +25,8 @@ pub enum Event {
     /// While a layout is edited: the mouse moved over the window, went down,
     /// was dragged or came up here, or left the window.
     Pointer(Pointer, (f64, f64)),
+    /// A swipe or a turn of the wheel, not while editing: to the next desktop (1) or the one before (-1).
+    Swipe(i32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
