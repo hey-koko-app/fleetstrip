@@ -33,8 +33,8 @@ machines or sparkDash are connected, and offers:
   windows without taking the focus and works without a panel. Drag it
   anywhere; near an edge of the screen it snaps to it. Swipe sideways on it to
   go to another desktop. Right-click it (or Control-click) for this menu.
-- **Desktop**: the desktops, to choose one, and the previous and next ones;
-  see [Desktops](#desktops).
+- **Desktop**: the desktops, to choose one, the previous and next ones, and
+  **New Desktop…**; see [Desktops](#desktops).
 - **Edit Layout…**: arrange the widgets and the desktops; see
   [Widgets and layouts](#widgets-and-layouts).
 - **Claude Code**: a macOS notification, or a sound, when a Claude Code session
@@ -143,8 +143,10 @@ one for a folder of photos.
   way to This Mac, as FleetStrip always did, and comes back by itself when the
   machines do. The Desktop submenu says when this happens. Choose it for any
   desktop while editing, under **Desktop ▸ When No Machine Answers, Show**.
-- **Add, copy, rename, remove and reorder** desktops while editing a layout,
-  in the right-click menu's **Desktop** submenu. A new desktop starts empty.
+- **Add** one with **Desktop ▸ New Desktop…** in the menu: it starts empty and
+  opens in the editor, to add widgets to it.
+- **Copy, rename, remove and reorder** desktops while editing a layout, in the
+  right-click menu's **Desktop** submenu, which can add one too.
 
 ## Widgets and layouts
 

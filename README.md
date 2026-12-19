@@ -93,7 +93,7 @@ Copy `FleetStrip.app` to `/Applications` to keep it.
    ```
 
 3. To arrange the widgets, choose **Edit Layout…**, then drag them, or
-   right-click to add one. The same right-click menu adds desktops.
+   right-click to add one. For another desktop, choose **Desktop ▸ New Desktop…**.
 
 The [guide](docs/guide.md) covers every setting and widget.
 
