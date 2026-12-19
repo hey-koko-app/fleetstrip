@@ -168,6 +168,29 @@ pub fn open_for_editing(path: &Path) {
     let _ = std::process::Command::new("/usr/bin/open").arg("-t").arg(path).spawn();
 }
 
+/// Asks for a folder of pictures and videos, or one file; `start` is where the dialog opens.
+pub fn choose_media(message: &str, choose: &str, start: Option<&Path>) -> Option<PathBuf> {
+    use objc2_app_kit::{NSApplication, NSModalResponseOK, NSOpenPanel};
+    use objc2_foundation::NSURL;
+    let mtm = objc2::MainThreadMarker::new()?;
+    // A menu bar app is not in front; the dialog would open behind the active app.
+    #[allow(deprecated)]
+    NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+    let panel = NSOpenPanel::openPanel(mtm);
+    panel.setCanChooseFiles(true);
+    panel.setCanChooseDirectories(true);
+    panel.setAllowsMultipleSelection(false);
+    panel.setMessage(Some(&NSString::from_str(message)));
+    panel.setPrompt(Some(&NSString::from_str(choose)));
+    if let Some(dir) = start.and_then(|p| if p.is_dir() { Some(p) } else { p.parent() }) {
+        panel.setDirectoryURL(Some(&NSURL::fileURLWithPath(&NSString::from_str(&dir.to_string_lossy()))));
+    }
+    if panel.runModal() != NSModalResponseOK {
+        return None;
+    }
+    Some(PathBuf::from(panel.URL()?.path()?.to_string()))
+}
+
 /// A picture file, read by ImageIO (JPEG, PNG, HEIC, GIF, TIFF, WebP and the
 /// rest macOS knows), turned upright as its EXIF says and scaled so its longer
 /// side is at most `max_side` pixels: premultiplied RGBA, its width and height.

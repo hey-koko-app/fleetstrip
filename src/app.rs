@@ -259,10 +259,52 @@ enum Action {
     Machine(usize, String),
     City(usize),
     Symbols(usize),
+    MediaChoose(usize),
+    MediaSeconds(usize, u32),
+    MediaFit(usize, bool),
+    MediaShuffle(usize, bool),
     Board(Board),
     Scene(Scene),
     Reset,
     Done,
+}
+
+/// How long a picture can be shown for, from the menu, in seconds.
+const MEDIA_SECONDS: [u32; 6] = [5, 10, 30, 60, 300, 1800];
+
+/// Asks which pictures or videos the media widget at `i` shows. Returns whether it changed.
+fn choose_media(t: &Strings, ed: &mut Editing, i: usize) -> bool {
+    let current = match ed.editor.items.get(i).map(|p| &p.widget) {
+        Some(Widget::Media { path, .. }) => path.clone(),
+        _ => return false,
+    };
+    let start = (!current.is_empty()).then(|| std::path::PathBuf::from(&current));
+    let Some(chosen) = platform::choose_media(t.media_choose_message, t.media_choose_button, start.as_deref()) else { return false };
+    set_media_path(ed, i, chosen)
+}
+
+fn set_media_path(ed: &mut Editing, i: usize, chosen: std::path::PathBuf) -> bool {
+    // Under the home folder, written as ~/…, so the settings file reads well and moves with the user.
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let path = match home.as_deref().and_then(|h| chosen.strip_prefix(h).ok()) {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => chosen.display().to_string(),
+    };
+    match ed.editor.items.get(i).map(|p| p.widget.clone()) {
+        Some(Widget::Media { seconds, fit, shuffle, .. }) => ed.editor.set_widget(i, Widget::Media { path, seconds, fit, shuffle }),
+        _ => false,
+    }
+}
+
+/// Changes the options of the media widget at `i`: seconds, fit, shuffle.
+fn change_media(ed: &mut Editing, i: usize, f: impl FnOnce(&mut u32, &mut bool, &mut bool)) -> bool {
+    match ed.editor.items.get(i).map(|p| p.widget.clone()) {
+        Some(Widget::Media { path, mut seconds, mut fit, mut shuffle }) => {
+            f(&mut seconds, &mut fit, &mut shuffle);
+            ed.editor.set_widget(i, Widget::Media { path, seconds, fit, shuffle })
+        }
+        _ => false,
+    }
 }
 
 /// A layout being edited in the floating window.
@@ -315,6 +357,16 @@ fn edit_menu(t: &Strings, e: &Editor, target: Target, units: &[String]) -> (Menu
                 }
                 Widget::Stocks { .. } => {
                     let _ = menu.append(&item(t.set_symbols, true, Action::Symbols(i)));
+                }
+                Widget::Media { seconds, fit, shuffle, .. } => {
+                    let _ = menu.append(&item(t.media_choose, true, Action::MediaChoose(i)));
+                    let each = Submenu::new(t.media_each, true);
+                    for s in MEDIA_SECONDS {
+                        let _ = each.append(&check(&(t.media_seconds)(s), true, s == *seconds, Action::MediaSeconds(i, s)));
+                    }
+                    let _ = menu.append(&each);
+                    let _ = menu.append(&check(t.media_fit, true, *fit, Action::MediaFit(i, !*fit)));
+                    let _ = menu.append(&check(t.media_shuffle, true, *shuffle, Action::MediaShuffle(i, !*shuffle)));
                 }
                 _ => {}
             }
@@ -500,7 +552,18 @@ pub fn run() -> ! {
                     let t = lang.strings();
                     let Some(ed) = editing.as_mut() else { return };
                     let changed = match action {
-                        Action::Add(kind, cell) => ed.editor.add(kind, cell),
+                        Action::Add(kind, cell) => {
+                            let added = ed.editor.add(kind, cell);
+                            // A new media widget asks at once what to show.
+                            if added && kind == Kind::Media {
+                                choose_media(t, ed, ed.editor.items.len() - 1);
+                            }
+                            added
+                        }
+                        Action::MediaChoose(i) => choose_media(t, ed, i),
+                        Action::MediaSeconds(i, s) => change_media(ed, i, |seconds, _, _| *seconds = s),
+                        Action::MediaFit(i, on) => change_media(ed, i, |_, fit, _| *fit = on),
+                        Action::MediaShuffle(i, on) => change_media(ed, i, |_, _, shuffle| *shuffle = on),
                         Action::Size(i, size) => ed.editor.resize(i, size),
                         Action::Remove(i) => ed.editor.remove(i),
                         Action::Machine(i, name) => ed.editor.set_widget(i, Widget::Machine { name }),

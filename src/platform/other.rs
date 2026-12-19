@@ -53,6 +53,11 @@ pub fn set_login_item(_on: bool) -> Result<LoginItem, String> {
     Err("not supported on this system yet".into())
 }
 
+/// Not yet: a dialog to choose pictures and videos is for macOS only; the settings file takes a path.
+pub fn choose_media(_message: &str, _choose: &str, _start: Option<&Path>) -> Option<PathBuf> {
+    None
+}
+
 /// A PNG file as premultiplied RGBA, scaled down so its longer side is at most
 /// `max_side` pixels. Other formats are read on macOS only, for now.
 pub fn decode_image(path: &Path, max_side: u32) -> Option<(Vec<u8>, u32, u32)> {
