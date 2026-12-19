@@ -136,6 +136,8 @@ pub struct Tracker {
     /// By session id: whether it was working at the last reading, and whether it has an unread reply.
     known: HashMap<String, (bool, bool)>,
     sessions: Vec<Session>,
+    /// A `claude` FleetStrip runs itself, which is not one of the user's sessions.
+    own: Option<i32>,
 }
 
 impl Default for Tracker {
@@ -150,7 +152,12 @@ impl Tracker {
     }
 
     fn at(dir: Option<PathBuf>) -> Self {
-        Self { dir, files: HashMap::new(), known: HashMap::new(), sessions: Vec::new() }
+        Self { dir, files: HashMap::new(), known: HashMap::new(), sessions: Vec::new(), own: None }
+    }
+
+    /// Leaves out the session of this process: one FleetStrip runs itself.
+    pub fn leave_out(&mut self, pid: Option<i32>) {
+        self.own = pid;
     }
 
     /// The sessions now: replies first, newest first; then those working; then the rest.
@@ -183,7 +190,7 @@ impl Tracker {
         let entries: Vec<&Entry> = files
             .values()
             .filter_map(|(_, e)| e.as_ref())
-            .filter(|e| e.kind.as_deref().is_none_or(|k| k == "interactive") && alive(e.pid))
+            .filter(|e| e.kind.as_deref().is_none_or(|k| k == "interactive") && Some(e.pid) != self.own && alive(e.pid))
             .collect();
         let replied = self.update(entries);
         self.files = files;
