@@ -9,8 +9,8 @@
 //! "local" and "live" use real readings (live also reads the fleet) and the
 //! layouts of the settings file, with real weather and quotes if they show
 //! any. "demo", "demo-local" and "demo-widgets" are made of fixed sample data
-//! only, in the default layouts or (demo-widgets) one with every kind of
-//! widget, for the README; the others mix this Mac's readings with invented
+//! only, in the default layouts or (demo-widgets) one with the widgets of
+//! other kinds, for the README; the others mix this Mac's readings with invented
 //! machines. "square" and "demo-square" draw the floating window's square
 //! picture. `--scale` draws at that many pixels per unit, as the floating
 //! window does. `--vertical` draws the panel's picture standing, 400 x 1920, as
@@ -197,7 +197,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
         .into_iter()
         .filter_map(|(p, r)| crate::media::Want::of(&p.widget, r))
         .map(|w| {
-            let still = crate::media::still(&w);
+            let made_up = (mode.starts_with("demo") && w.path.is_empty()).then(|| demo_picture(w.size)).flatten();
+            let still = match made_up {
+                Some(p) => crate::media::Showing { frame: Some(std::sync::Arc::new(p)), ..Default::default() },
+                None => crate::media::still(&w),
+            };
             (w, still)
         })
         .collect();
@@ -432,33 +436,83 @@ fn showcase(board: Board) -> Vec<Placed> {
     let p = Placed::new;
     let weather = Weather { city: String::new() };
     let stocks = Stocks { symbols: Vec::new() };
-    let spark = Machine { name: "DGX-Spark0".into() };
+    let media = Media { path: String::new(), seconds: crate::layout::MEDIA_SECONDS, fit: false, shuffle: false };
     match board {
         Board::Strip => vec![
-            p(weather, [0, 0], [4, 4]),
-            p(stocks, [4, 0], [4, 4]),
-            p(Clock, [8, 0], [4, 2]),
-            p(Claude, [8, 2], [4, 2]),
-            p(Cpu, [12, 0], [2, 2]),
-            p(Gpu, [14, 0], [2, 2]),
-            p(Memory, [12, 2], [2, 2]),
-            p(Sensors, [14, 2], [2, 2]),
-            p(spark, [16, 0], [4, 3]),
-            p(Fleet, [16, 3], [4, 1]),
+            p(Claude, [0, 0], [4, 4]),
+            p(ClaudeUsage, [4, 0], [4, 2]),
+            p(ClaudeTokens, [4, 2], [4, 2]),
+            p(Llm, [8, 0], [4, 4]),
+            p(weather, [12, 0], [4, 2]),
+            p(stocks, [12, 2], [4, 2]),
+            p(media, [16, 0], [4, 4]),
         ],
         Board::Standing => vec![
             p(Clock, [0, 0], [4, 2]),
-            p(weather, [0, 2], [4, 4]),
-            p(stocks, [0, 6], [4, 3]),
-            p(Cpu, [0, 9], [2, 2]),
-            p(Gpu, [2, 9], [2, 2]),
-            p(Memory, [0, 11], [2, 2]),
-            p(Claude, [2, 11], [2, 2]),
-            p(Fleet, [0, 13], [4, 1]),
-            p(Machines, [0, 14], [4, 6]),
+            p(Claude, [0, 2], [4, 4]),
+            p(ClaudeUsage, [0, 6], [4, 2]),
+            p(ClaudeTokens, [0, 8], [4, 2]),
+            p(Llm, [0, 10], [4, 3]),
+            p(weather, [0, 13], [4, 2]),
+            p(stocks, [0, 15], [4, 2]),
+            p(media, [0, 17], [4, 3]),
         ],
         Board::Square => vec![p(Claude, [0, 0], [4, 2]), p(weather, [0, 2], [2, 2]), p(stocks, [2, 2], [2, 2])],
     }
+}
+
+/// A made-up picture for media widgets with nothing chosen: hills at dusk,
+/// drawn here so the sample pictures need no photograph.
+fn demo_picture((w, h): (u32, u32)) -> Option<tiny_skia::Pixmap> {
+    use tiny_skia::{Color, FillRule, GradientStop, LinearGradient, Paint, PathBuilder, Pixmap, Point, RadialGradient, Rect, SpreadMode, Transform};
+    let mut pixmap = Pixmap::new(w, h)?;
+    let (wf, hf) = (w as f32, h as f32);
+    let rgb = |c: u32| Color::from_rgba8((c >> 16) as u8, (c >> 8) as u8, c as u8, 255);
+    let shaded = |shader| Paint { shader, anti_alias: true, ..Paint::default() };
+    // The sky, deep blue above to warm at the horizon.
+    let sky = LinearGradient::new(
+        Point::from_xy(0.0, 0.0),
+        Point::from_xy(0.0, hf * 0.72),
+        vec![
+            GradientStop::new(0.0, rgb(0x1B2447)),
+            GradientStop::new(0.45, rgb(0x5B3F7A)),
+            GradientStop::new(0.8, rgb(0xE07A5F)),
+            GradientStop::new(1.0, rgb(0xFFC285)),
+        ],
+        SpreadMode::Pad,
+        Transform::identity(),
+    )?;
+    pixmap.fill_rect(Rect::from_xywh(0.0, 0.0, wf, hf)?, &shaded(sky), Transform::identity(), None);
+    // The sun, low, with its glow.
+    let (sx, sy, sr) = (wf * 0.64, hf * 0.6, wf.min(hf) * 0.075);
+    let glow = RadialGradient::new(
+        Point::from_xy(sx, sy),
+        0.0,
+        Point::from_xy(sx, sy),
+        sr * 4.0,
+        vec![GradientStop::new(0.0, Color::from_rgba8(255, 214, 160, 150)), GradientStop::new(1.0, Color::from_rgba8(255, 214, 160, 0))],
+        SpreadMode::Pad,
+        Transform::identity(),
+    )?;
+    pixmap.fill_rect(Rect::from_xywh(0.0, 0.0, wf, hf)?, &shaded(glow), Transform::identity(), None);
+    let sun = PathBuilder::from_circle(sx, sy, sr)?;
+    pixmap.fill_path(&sun, &shaded(tiny_skia::Shader::SolidColor(rgb(0xFFE6BF))), FillRule::Winding, Transform::identity(), None);
+    // Three ridges, far to near, each lower and darker.
+    let ridges: [(f32, f32, f32, u32); 3] = [(0.62, 0.07, 1.0, 0x8A5C86), (0.72, 0.08, 2.3, 0x4E3866), (0.84, 0.06, 4.1, 0x231D3A)];
+    for (base, height, phase, color) in ridges {
+        let mut pb = PathBuilder::new();
+        pb.move_to(0.0, hf);
+        let steps = 48;
+        for i in 0..=steps {
+            let x = i as f32 / steps as f32;
+            let rise = (x * 5.1 + phase).sin() * 0.55 + (x * 11.7 + phase * 1.7).sin() * 0.3 + (x * 23.0 + phase).sin() * 0.15;
+            pb.line_to(x * wf, hf * (base - height * rise));
+        }
+        pb.line_to(wf, hf);
+        pb.close();
+        pixmap.fill_path(&pb.finish()?, &shaded(tiny_skia::Shader::SolidColor(rgb(color))), FillRule::Winding, Transform::identity(), None);
+    }
+    Some(pixmap)
 }
 
 /// Real weather and quotes for the widgets of `items`, waiting up to 15 seconds for them.
