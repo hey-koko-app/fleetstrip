@@ -53,6 +53,11 @@ pub fn set_login_item(_on: bool) -> Result<LoginItem, String> {
     Err("not supported on this system yet".into())
 }
 
+/// The program a process runs, where the system tells: on Linux.
+pub fn program_path(pid: i32) -> Option<PathBuf> {
+    std::fs::read_link(format!("/proc/{pid}/exe")).ok()
+}
+
 /// Not yet: bringing a session's app forward is for macOS only.
 pub fn host_app(_pid: i32) -> Option<PathBuf> {
     None

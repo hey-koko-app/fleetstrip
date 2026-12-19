@@ -167,6 +167,22 @@ pub fn open_for_editing(path: &Path) {
     let _ = std::process::Command::new("/usr/bin/open").arg("-t").arg(path).spawn();
 }
 
+/// The program a process runs.
+pub fn program_path(pid: i32) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStringExt;
+    if pid <= 0 {
+        return None;
+    }
+    let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // SAFETY: the buffer is as large as the call is told.
+    let n = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr() as *mut c_void, buf.len() as u32) };
+    if n <= 0 {
+        return None;
+    }
+    buf.truncate(n as usize);
+    Some(PathBuf::from(std::ffi::OsString::from_vec(buf)))
+}
+
 /// The app a process runs in: the bundle of the first process, from it up
 /// through its parents, that lives inside one. A helper app inside another
 /// app's bundle counts as that app.
@@ -176,11 +192,7 @@ pub fn host_app(pid: i32) -> Option<PathBuf> {
         if pid <= 1 {
             return None;
         }
-        let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
-        // SAFETY: the buffer is as large as the call is told.
-        let n = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr() as *mut c_void, buf.len() as u32) };
-        if n > 0 {
-            let path = String::from_utf8_lossy(&buf[..n as usize]).into_owned();
+        if let Some(path) = program_path(pid).map(|p| p.to_string_lossy().into_owned()) {
             if let Some(i) = path.find(".app/") {
                 return Some(PathBuf::from(&path[..i + 4]));
             }
