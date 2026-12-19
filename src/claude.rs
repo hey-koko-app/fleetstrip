@@ -314,9 +314,9 @@ mod tests {
         let mut t = Tracker::at(None);
         let mut e = entry("x", "idle", 1);
         e.name = None;
-        e.cwd = "/Users/me/SeqArray/".into();
+        e.cwd = "/Users/me/api-server/".into();
         t.update(vec![&e]);
-        assert_eq!((t.sessions()[0].name.as_str(), t.sessions()[0].folder()), ("SeqArray", "SeqArray"));
+        assert_eq!((t.sessions()[0].name.as_str(), t.sessions()[0].folder()), ("api-server", "api-server"));
     }
 
     #[test]

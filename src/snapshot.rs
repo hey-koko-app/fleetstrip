@@ -557,9 +557,9 @@ fn demo_usage(now: i64) -> crate::claude_usage::Reading {
 fn demo_sessions(now: i64, chinese: bool) -> Vec<crate::claude::Session> {
     use crate::claude::{Session, Source, State};
     let names: [&str; 5] = if chinese {
-        ["SeqArray 待办事项清单", "小组件系统设计", "修复 CI 矩阵", "Hey Koko 接入 computer use", "CoreArrayGDS 发布"]
+        ["加快测试速度", "小组件系统设计", "修复 CI 矩阵", "Hey Koko 接入 computer use", "整理更新日志"]
     } else {
-        ["SeqArray to-do list", "Design a widget system", "Fix the CI matrix", "Computer use in Hey Koko", "Release CoreArrayGDS"]
+        ["Speed up the tests", "Design a widget system", "Fix the CI matrix", "Computer use in Hey Koko", "Tidy the changelog"]
     };
     let s = |i: usize, folder: &str, source: Source, state: State, ago: i64| Session {
         id: i.to_string(),
@@ -571,10 +571,10 @@ fn demo_sessions(now: i64, chinese: bool) -> Vec<crate::claude::Session> {
         since: now - ago * 1000,
     };
     vec![
-        s(0, "SeqArray", Source::VsCode, State::Replied, 40),
+        s(0, "api-server", Source::VsCode, State::Replied, 40),
         s(2, "ci", Source::Terminal, State::Replied, 320),
         s(1, "fleetstrip", Source::VsCode, State::Working, 200),
         s(3, "hey-koko", Source::VsCode, State::Working, 65),
-        s(4, "jugds.jl", Source::VsCode, State::Idle, 7200),
+        s(4, "website", Source::VsCode, State::Idle, 7200),
     ]
 }
