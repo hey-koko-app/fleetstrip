@@ -127,6 +127,35 @@ pub enum Widget {
     ClaudeUsage,
     /// How many tokens Claude Code used on this Mac, today and this week.
     ClaudeTokens,
+    /// Pictures and videos from a folder, taking turns, or one file.
+    Media {
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        path: String,
+        /// How long each picture is shown, in seconds. A video plays to its end.
+        #[serde(default = "media_seconds", skip_serializing_if = "is_media_seconds")]
+        seconds: u32,
+        /// Whole, with space beside or above it, rather than filling the card and cut to it.
+        #[serde(default, skip_serializing_if = "is_false")]
+        fit: bool,
+        /// In a random order rather than by name.
+        #[serde(default, skip_serializing_if = "is_false")]
+        shuffle: bool,
+    },
+}
+
+/// How long a picture is shown unless the layout says otherwise.
+pub const MEDIA_SECONDS: u32 = 10;
+
+fn media_seconds() -> u32 {
+    MEDIA_SECONDS
+}
+
+fn is_media_seconds(s: &u32) -> bool {
+    *s == MEDIA_SECONDS
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// The kinds of widget, without their options: what can be added.
@@ -149,6 +178,7 @@ pub enum Kind {
     Claude,
     ClaudeUsage,
     ClaudeTokens,
+    Media,
 }
 
 /// The sizes a widget is drawn for, in cells.
@@ -183,7 +213,7 @@ impl Kind {
     pub const LOCAL: [Kind; 8] =
         [Kind::Clock, Kind::Cpu, Kind::Gpu, Kind::Memory, Kind::Sensors, Kind::Network, Kind::Disk, Kind::ThisMac];
     pub const FLEET: [Kind; 4] = [Kind::Fleet, Kind::Machine, Kind::Machines, Kind::Llm];
-    pub const OTHER: [Kind; 5] = [Kind::Claude, Kind::ClaudeUsage, Kind::ClaudeTokens, Kind::Weather, Kind::Stocks];
+    pub const OTHER: [Kind; 6] = [Kind::Claude, Kind::ClaudeUsage, Kind::ClaudeTokens, Kind::Weather, Kind::Stocks, Kind::Media];
 
     pub fn sizes(self) -> Sizes {
         use Sizes::List;
@@ -208,6 +238,10 @@ impl Kind {
             Kind::Claude => List(&[[4, 1], [2, 2], [4, 2], [4, 3], [4, 4], [4, 6], [8, 2], [8, 3], [8, 4]]),
             Kind::ClaudeUsage => List(&[[2, 1], [4, 1], [2, 2], [4, 2], [4, 3], [4, 4]]),
             Kind::ClaudeTokens => List(&[[2, 1], [4, 1], [2, 2], [4, 2], [4, 3], [4, 4]]),
+            Kind::Media => Sizes::AtLeast {
+                min: [2, 2],
+                presets: &[[2, 2], [3, 2], [4, 2], [4, 3], [4, 4], [6, 4], [8, 4], [10, 4], [20, 4], [4, 6], [4, 8]],
+            },
         }
     }
 
@@ -231,6 +265,7 @@ impl Kind {
             Kind::Claude => Widget::Claude,
             Kind::ClaudeUsage => Widget::ClaudeUsage,
             Kind::ClaudeTokens => Widget::ClaudeTokens,
+            Kind::Media => Widget::Media { path: String::new(), seconds: MEDIA_SECONDS, fit: false, shuffle: false },
         }
     }
 }
@@ -255,6 +290,7 @@ impl Widget {
             Widget::Claude => Kind::Claude,
             Widget::ClaudeUsage => Kind::ClaudeUsage,
             Widget::ClaudeTokens => Kind::ClaudeTokens,
+            Widget::Media { .. } => Kind::Media,
         }
     }
 }
@@ -548,6 +584,22 @@ mod tests {
         assert!(!text.contains("city"), "{text}");
         assert!(!text.contains("standing"), "{text}");
         assert_eq!(toml::from_str::<Layouts>(&text).unwrap(), layouts);
+    }
+
+    #[test]
+    fn media_options_are_written_only_when_not_the_default() {
+        let text = "[[strip.alone]]\nwidget = \"media\"\npath = \"~/Pictures/Panel\"\nat = [0, 0]\nsize = [8, 4]\n";
+        let layouts: Layouts = toml::from_str(text).unwrap();
+        let media = Widget::Media { path: "~/Pictures/Panel".into(), seconds: MEDIA_SECONDS, fit: false, shuffle: false };
+        assert_eq!(layouts.get(Board::Strip, Scene::Alone), vec![Placed::new(media, [0, 0], [8, 4])]);
+        let written = toml::to_string(&layouts).unwrap();
+        assert!(!written.contains("seconds") && !written.contains("fit") && !written.contains("shuffle"), "{written}");
+        let mut other = Layouts::default();
+        let fit = Widget::Media { path: String::new(), seconds: 30, fit: true, shuffle: true };
+        other.set(Board::Square, Scene::Fleet, Some(vec![Placed::new(fit, [0, 0], [4, 4])]));
+        let written = toml::to_string(&other).unwrap();
+        assert!(written.contains("seconds = 30") && written.contains("fit = true") && written.contains("shuffle = true"), "{written}");
+        assert_eq!(toml::from_str::<Layouts>(&written).unwrap(), other);
     }
 
     #[test]

@@ -4,6 +4,7 @@
 use crate::claude::{self, Session};
 use crate::claude_tokens;
 use crate::claude_usage;
+use crate::media;
 use crate::config::{Appearance, ClaudeSettings, FleetSource, Language, Orientation, Store, WindowKind, WindowSettings};
 use crate::feeds::{stocks, weather};
 use crate::fleet::{Fleet, sparkdash, ssh};
@@ -300,6 +301,8 @@ struct Worker {
     usage_wanted: bool,
     tokens: claude_tokens::Counter,
     tokens_now: Option<std::sync::Arc<claude_tokens::Stats>>,
+    media: media::Client,
+    media_now: media::Book,
     on_reply: Box<dyn Fn(Replies) + Send>,
     on_frame: Box<dyn Fn(Frame) + Send>,
     lang: Lang,
@@ -350,6 +353,8 @@ impl Worker {
             usage_wanted: false,
             tokens: claude_tokens::Counter::new(),
             tokens_now: None,
+            media: media::Client::new(),
+            media_now: media::Book::new(),
             on_reply,
             on_frame,
             lang,
@@ -397,6 +402,14 @@ impl Worker {
         self.weather.set(cities, self.lang);
         self.stocks.set(symbols);
         self.tokens.set(tokens_wanted);
+        // Pictures and videos are read at the size their widget is drawn.
+        let mut media = Vec::new();
+        let layouts = self.shown.iter().map(|&(b, s)| (b, self.store.current.layout.get(b, s)));
+        let editing = self.edit.iter().map(|(v, _)| (v.board, v.items.clone()));
+        for (board, items) in layouts.chain(editing) {
+            media.extend(layout::arrange(board, &items).into_iter().filter_map(|(p, r)| media::Want::of(&p.widget, r)));
+        }
+        self.media.set(media);
     }
 
     /// The picture the panel shows, as it is mounted.
@@ -536,6 +549,7 @@ impl Worker {
         }
 
         let sampled = Instant::now();
+        self.media_now = self.media.book();
         let shared = self.draw_window();
         let window_drawn = Instant::now();
         self.connect_if_needed();
@@ -604,6 +618,7 @@ impl Worker {
             claude: self.claude.sessions(),
             usage: self.usage.reading(),
             tokens: self.tokens_now.as_deref(),
+            media: &self.media_now,
         };
         match edit {
             Some(v) => {

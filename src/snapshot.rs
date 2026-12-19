@@ -192,6 +192,15 @@ pub fn run(args: &[String]) -> Result<(), String> {
         watcher.reading().clone()
     };
     let tokens = if mode.starts_with("demo") { demo_tokens() } else { crate::claude_tokens::count_now() };
+    // The first picture or frame of each media widget, read now.
+    let media: crate::media::Book = crate::layout::arrange(board, &items)
+        .into_iter()
+        .filter_map(|(p, r)| crate::media::Want::of(&p.widget, r))
+        .map(|w| {
+            let still = crate::media::still(&w);
+            (w, still)
+        })
+        .collect();
     let data = Data {
         local: &local,
         fleet: fleet.as_ref(),
@@ -205,6 +214,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         claude: &sessions,
         usage: &usage,
         tokens: Some(&tokens),
+        media: &media,
     };
     // Editing: the first widget selected, the mouse over the first free cell (else the second widget).
     let view = edit.then(|| {

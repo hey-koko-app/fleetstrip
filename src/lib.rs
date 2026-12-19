@@ -14,6 +14,7 @@ pub mod floating;
 pub mod i18n;
 pub mod icon;
 pub mod layout;
+pub mod media;
 pub mod metrics;
 pub mod output;
 pub mod panel;

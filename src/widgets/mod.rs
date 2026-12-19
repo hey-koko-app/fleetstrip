@@ -7,6 +7,7 @@ mod claude_tokens;
 mod claude_usage;
 mod fleet;
 mod llm;
+mod media;
 mod local;
 mod stocks;
 mod weather;
@@ -51,6 +52,8 @@ pub struct Data<'a> {
     pub usage: &'a crate::claude_usage::Reading,
     /// The tokens Claude Code used on this Mac, once counted.
     pub tokens: Option<&'a crate::claude_tokens::Stats>,
+    /// What each media widget on show shows now.
+    pub media: &'a crate::media::Book,
 }
 
 /// Adds to `key` what, besides the layout, decides how a widget's cards look:
@@ -87,6 +90,7 @@ pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, w: &Widget, pinned: &[&str], 
         Widget::Claude => claude::draw(c, t, d, r),
         Widget::ClaudeUsage => claude_usage::draw(c, t, d, r),
         Widget::ClaudeTokens => claude_tokens::draw(c, t, d, r),
+        Widget::Media { .. } => media::draw(c, t, d, w, r),
     }
 }
 

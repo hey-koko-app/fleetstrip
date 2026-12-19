@@ -171,6 +171,16 @@ pub struct Strings {
     /// Over what the chart is drawn.
     pub llm_minutes: fn(u32) -> String,
 
+    // Panel: pictures and videos
+    pub media_not_chosen: &'static str,
+    pub media_choose_hint: &'static str,
+    pub media_loading: &'static str,
+    pub media_not_found: &'static str,
+    pub media_nothing: &'static str,
+    pub media_unsupported: &'static str,
+    pub media_unsupported_hint: &'static str,
+    pub media_unreadable: &'static str,
+
     // Panel: Claude tokens
     pub claude_tokens: &'static str,
     pub tokens_today: &'static str,
@@ -447,6 +457,15 @@ pub static EN: Strings = Strings {
     llm_context: |n| format!("Context {n}"),
     llm_minutes: |n| format!("Last {n} min"),
 
+    media_not_chosen: "No pictures or videos chosen",
+    media_choose_hint: "Right-click in Edit Layout",
+    media_loading: "Loading…",
+    media_not_found: "The folder or file is gone",
+    media_nothing: "No pictures or videos here",
+    media_unsupported: "macOS cannot play these videos",
+    media_unsupported_hint: "MP4 and MOV play",
+    media_unreadable: "Cannot read these files",
+
     claude_tokens: "Claude Tokens",
     tokens_today: "Today",
     tokens_week: "7 days",
@@ -515,6 +534,7 @@ pub static EN: Strings = Strings {
         Kind::Claude => "Claude Code",
         Kind::ClaudeUsage => "Claude Usage",
         Kind::ClaudeTokens => "Claude Tokens",
+        Kind::Media => "Pictures & Videos",
     },
     widgets_this_mac: "This Mac",
     widgets_fleet: "Fleet",
@@ -597,12 +617,16 @@ pub static EN: Strings = Strings {
 #   square (the square window, 4 x 4). Layouts: fleet (machines in the fleet), alone (this Mac alone).
 #   Delete a layout's tables to get its default back.
 # widget    clock, cpu, gpu, memory, sensors, network, disk, this-mac, fleet, machine, machines, llm,
-#           weather, stocks, claude, claude-usage or claude-tokens
+#           weather, stocks, claude, claude-usage, claude-tokens or media
 # at        its top-left cell, [column, row] from [0, 0]
 # size      [columns, rows]
 # name      machine: the name of the machine to show
 # city      weather: a city, or \"latitude, longitude\"; left out, the city of this Mac's time zone
 # symbols   stocks: as Yahoo Finance writes them, for example [\"AAPL\", \"^GSPC\", \"600519.SS\"]
+# path      media: a folder of pictures and videos, which take turns, or one file
+# seconds   media: how long each picture shows, 10 if left out; a video plays to its end
+# fit       media: true to show each whole, false (or left out) to fill the card
+# shuffle   media: true for a random order, false (or left out) for the order of the names
 
 ",
 };
@@ -745,6 +769,15 @@ pub static ZH_HANS: Strings = Strings {
     llm_context: |n| format!("上下文 {n}"),
     llm_minutes: |n| format!("近 {n} 分钟"),
 
+    media_not_chosen: "还没有选图片或视频",
+    media_choose_hint: "编辑布局时右键选择",
+    media_loading: "正在载入…",
+    media_not_found: "找不到所选的文件夹或文件",
+    media_nothing: "这里没有图片或视频",
+    media_unsupported: "macOS 播放不了这些视频",
+    media_unsupported_hint: "MP4 和 MOV 可以播放",
+    media_unreadable: "读不出这些文件",
+
     claude_tokens: "Claude Token",
     tokens_today: "今天",
     tokens_week: "近 7 天",
@@ -813,6 +846,7 @@ pub static ZH_HANS: Strings = Strings {
         Kind::Claude => "Claude Code",
         Kind::ClaudeUsage => "Claude 用量",
         Kind::ClaudeTokens => "Claude Token 数",
+        Kind::Media => "图片和视频",
     },
     widgets_this_mac: "本机",
     widgets_fleet: "机群",
@@ -894,12 +928,16 @@ pub static ZH_HANS: Strings = Strings {
 #   画面：strip（横放的屏幕，20 x 4 格）、standing（竖放，4 x 20）、square（方块悬浮窗，4 x 4）。
 #   布局：fleet（有机群时）、alone（仅本机时）。删掉某个布局的各段即恢复默认。
 # widget    clock、cpu、gpu、memory、sensors、network、disk、this-mac、fleet、machine、machines、llm、
-#           weather、stocks、claude、claude-usage 或 claude-tokens
+#           weather、stocks、claude、claude-usage、claude-tokens 或 media
 # at        左上角所在的格子，[列, 行]，从 [0, 0] 算起
 # size      [列数, 行数]
 # name      machine：要显示的机器名
 # city      weather：城市，或\"纬度, 经度\"；不写则用本机时区所在的城市
 # symbols   stocks：按 Yahoo 财经的写法，例如 [\"AAPL\", \"^GSPC\", \"600519.SS\"]
+# path      media：放图片和视频的文件夹（轮流显示），或者一个文件
+# seconds   media：每张图片显示几秒，不写则为 10；视频播完为止
+# fit       media：true 为完整显示，false（或不写）为铺满卡片
+# shuffle   media：true 为随机顺序，false（或不写）为按文件名顺序
 
 ",
 };
