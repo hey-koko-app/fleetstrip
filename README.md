@@ -196,6 +196,14 @@ square), and the panel follows each change:
 - The same menu switches to the other pictures and layouts, puts a layout back
   to its default, and ends editing.
 
+What a widget needs (weather, quotes, Claude's usage and tokens, the Claude
+Code sessions) is read only while it is on show: in the panel's layout while
+a panel is connected, in the floating window's while the window is open, or in
+the layout being edited. A widget only in a layout not on show reads nothing;
+when its layout comes on show, its figures take a few seconds to arrive. This
+Mac's own readings and the machines of the fleet are read all the time: they
+are cheap, and the fleet decides which layout is on show.
+
 Layouts are kept in the settings file, one table per widget, and can also be
 written by hand:
 
@@ -236,8 +244,8 @@ some exchanges' quotes are delayed. `[stocks] rising` is the colour of a rise:
 `auto` (red in Chinese, as markets in China show it, green otherwise), `green`
 or `red`.
 
-Both are read over https with the system's `curl`, and only while a layout
-shows such a widget.
+Both are read over https with the system's `curl`, and only while such a
+widget is on show.
 
 **Claude Code** lists the Claude Code sessions running on this Mac, in a
 terminal, in VS Code or elsewhere, as Claude Code itself records them in
