@@ -1,0 +1,318 @@
+//! Claude Code sessions running on this Mac, as Claude Code itself lists them
+//! in ~/.claude/sessions: one small JSON file per session with its name, its
+//! folder, where it runs and whether it is working. Only those files are read,
+//! never a conversation. Their format is Claude Code's own and not documented,
+//! so a file that is not understood is left out rather than guessed at.
+//!
+//! A session that goes from working to idle has replied: it is marked as
+//! waiting for the user until they write to it again or dismiss it.
+
+use serde::Deserialize;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Where a session runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    VsCode,
+    Terminal,
+    Desktop,
+    JetBrains,
+    /// Something else, by the name Claude Code gives it.
+    Other(String),
+}
+
+impl Source {
+    fn from_entrypoint(e: &str) -> Source {
+        match e {
+            "cli" => Source::Terminal,
+            e if e.contains("vscode") => Source::VsCode,
+            e if e.contains("desktop") => Source::Desktop,
+            e if e.contains("jetbrains") => Source::JetBrains,
+            e => Source::Other(e.to_string()),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum State {
+    /// Replied, and not looked at since.
+    Replied,
+    Working,
+    Idle,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Session {
+    pub id: String,
+    pub pid: i32,
+    pub name: String,
+    pub cwd: String,
+    pub source: Source,
+    pub state: State,
+    /// When the session started working or went idle, in Unix milliseconds.
+    pub since: i64,
+}
+
+impl Session {
+    /// The last part of its folder.
+    pub fn folder(&self) -> &str {
+        self.cwd.trim_end_matches('/').rsplit('/').next().unwrap_or(&self.cwd)
+    }
+}
+
+/// One of Claude Code's session files, as far as it is used here.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Entry {
+    pid: i32,
+    session_id: String,
+    #[serde(default)]
+    cwd: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    entrypoint: Option<String>,
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default)]
+    status_updated_at: Option<i64>,
+    #[serde(default)]
+    started_at: Option<i64>,
+}
+
+impl Entry {
+    fn busy(&self) -> bool {
+        self.status.as_deref() == Some("busy")
+    }
+}
+
+pub fn now_ms() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+fn alive(pid: i32) -> bool {
+    if pid <= 0 {
+        return false;
+    }
+    // SAFETY: signal 0 only asks whether the process exists.
+    unsafe { libc::kill(pid, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
+}
+
+/// Where Claude Code keeps its session files: in CLAUDE_CONFIG_DIR if that is
+/// set, else in ~/.claude.
+fn sessions_dir() -> Option<PathBuf> {
+    let base = match std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()) {
+        Some(d) => PathBuf::from(d),
+        None => PathBuf::from(std::env::var_os("HOME").filter(|h| !h.is_empty())?).join(".claude"),
+    };
+    Some(base.join("sessions"))
+}
+
+/// Follows the sessions from one reading of their files to the next.
+pub struct Tracker {
+    dir: Option<PathBuf>,
+    /// Each file's modification time and what it said, so unchanged files are not read again.
+    files: HashMap<PathBuf, (Option<SystemTime>, Option<Entry>)>,
+    /// By session id: whether it was working at the last reading, and whether it has an unread reply.
+    known: HashMap<String, (bool, bool)>,
+    sessions: Vec<Session>,
+}
+
+impl Default for Tracker {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Tracker {
+    pub fn new() -> Self {
+        Self::at(sessions_dir())
+    }
+
+    fn at(dir: Option<PathBuf>) -> Self {
+        Self { dir, files: HashMap::new(), known: HashMap::new(), sessions: Vec::new() }
+    }
+
+    /// The sessions now: replies first, newest first; then those working; then the rest.
+    pub fn sessions(&self) -> &[Session] {
+        &self.sessions
+    }
+
+    /// Reads the session files again. Returns the sessions that replied since the last reading.
+    pub fn poll(&mut self) -> Vec<Session> {
+        let Some(dir) = &self.dir else { return Vec::new() };
+        let mut seen = Vec::new();
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for e in entries.flatten() {
+                let path = e.path();
+                // Only the session descriptions; the other files there are not ours to read.
+                if path.extension().and_then(|x| x.to_str()) != Some("json") {
+                    continue;
+                }
+                let modified = e.metadata().and_then(|m| m.modified()).ok();
+                let fresh = !matches!(self.files.get(&path), Some((m, _)) if *m == modified && modified.is_some());
+                if fresh {
+                    let entry = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Entry>(&b).ok());
+                    self.files.insert(path.clone(), (modified, entry));
+                }
+                seen.push(path);
+            }
+        }
+        self.files.retain(|p, _| seen.contains(p));
+        let files = std::mem::take(&mut self.files);
+        let entries: Vec<&Entry> = files
+            .values()
+            .filter_map(|(_, e)| e.as_ref())
+            .filter(|e| e.kind.as_deref().is_none_or(|k| k == "interactive") && alive(e.pid))
+            .collect();
+        let replied = self.update(entries);
+        self.files = files;
+        replied
+    }
+
+    fn update(&mut self, entries: Vec<&Entry>) -> Vec<Session> {
+        let mut replied = Vec::new();
+        let mut known = HashMap::new();
+        let mut sessions = Vec::new();
+        for e in entries {
+            let busy = e.busy();
+            let unread = match self.known.get(&e.session_id) {
+                // A reply: it was working and now is not.
+                Some(&(was_busy, unread)) => !busy && (unread || was_busy),
+                // Not seen working: whatever it said before is not new.
+                None => false,
+            };
+            known.insert(e.session_id.clone(), (busy, unread));
+            let name = e.name.clone().filter(|n| !n.trim().is_empty());
+            let folder = e.cwd.trim_end_matches('/').rsplit('/').next().unwrap_or("").to_string();
+            let session = Session {
+                id: e.session_id.clone(),
+                pid: e.pid,
+                name: name.unwrap_or(folder),
+                cwd: e.cwd.clone(),
+                source: Source::from_entrypoint(e.entrypoint.as_deref().unwrap_or("")),
+                state: if busy {
+                    State::Working
+                } else if unread {
+                    State::Replied
+                } else {
+                    State::Idle
+                },
+                since: e.status_updated_at.or(e.started_at).unwrap_or(0),
+            };
+            let was_unread = self.known.get(&e.session_id).is_some_and(|k| k.1);
+            if unread && !was_unread {
+                replied.push(session.clone());
+            }
+            sessions.push(session);
+        }
+        sessions.sort_by(|a, b| {
+            a.state.cmp(&b.state).then_with(|| match a.state {
+                // Those working longest first; replies and the rest, newest first.
+                State::Working => a.since.cmp(&b.since),
+                _ => b.since.cmp(&a.since),
+            })
+        });
+        self.known = known;
+        self.sessions = sessions;
+        replied
+    }
+
+    /// The user has seen this session's reply.
+    pub fn dismiss(&mut self, id: &str) {
+        if let Some(k) = self.known.get_mut(id) {
+            k.1 = false;
+        }
+        for s in &mut self.sessions {
+            if s.id == id && s.state == State::Replied {
+                s.state = State::Idle;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(id: &str, status: &str, at: i64) -> Entry {
+        Entry {
+            pid: std::process::id() as i32,
+            session_id: id.into(),
+            cwd: format!("/Users/me/{id}"),
+            name: Some(format!("Session {id}")),
+            entrypoint: Some("claude-vscode".into()),
+            kind: Some("interactive".into()),
+            status: Some(status.into()),
+            status_updated_at: Some(at),
+            started_at: Some(0),
+        }
+    }
+
+    #[test]
+    fn a_session_that_stops_working_has_replied() {
+        let mut t = Tracker::at(None);
+        // Idle when first seen: nothing new.
+        assert!(t.update(vec![&entry("a", "idle", 1), &entry("b", "busy", 2)]).is_empty());
+        assert_eq!(t.sessions()[0].state, State::Working);
+        // b finishes: one reply, shown first.
+        let replied = t.update(vec![&entry("a", "idle", 1), &entry("b", "idle", 5)]);
+        assert_eq!(replied.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["b"]);
+        assert_eq!((t.sessions()[0].id.as_str(), t.sessions()[0].state), ("b", State::Replied));
+        // Still unread at the next reading, but not a new reply.
+        assert!(t.update(vec![&entry("a", "idle", 1), &entry("b", "idle", 5)]).is_empty());
+        assert_eq!(t.sessions()[0].state, State::Replied);
+        // Writing to it again clears it.
+        t.update(vec![&entry("a", "idle", 1), &entry("b", "busy", 9)]);
+        assert_eq!(t.sessions()[0].state, State::Working);
+    }
+
+    #[test]
+    fn a_dismissed_reply_is_read() {
+        let mut t = Tracker::at(None);
+        t.update(vec![&entry("a", "busy", 1)]);
+        t.update(vec![&entry("a", "idle", 2)]);
+        t.dismiss("a");
+        assert_eq!(t.sessions()[0].state, State::Idle);
+        assert!(t.update(vec![&entry("a", "idle", 2)]).is_empty());
+        assert_eq!(t.sessions()[0].state, State::Idle);
+    }
+
+    #[test]
+    fn sources_and_folders() {
+        assert_eq!(Source::from_entrypoint("cli"), Source::Terminal);
+        assert_eq!(Source::from_entrypoint("claude-vscode"), Source::VsCode);
+        assert_eq!(Source::from_entrypoint("claude-desktop"), Source::Desktop);
+        assert_eq!(Source::from_entrypoint("sdk-py"), Source::Other("sdk-py".into()));
+        let mut t = Tracker::at(None);
+        let mut e = entry("x", "idle", 1);
+        e.name = None;
+        e.cwd = "/Users/me/SeqArray/".into();
+        t.update(vec![&e]);
+        assert_eq!((t.sessions()[0].name.as_str(), t.sessions()[0].folder()), ("SeqArray", "SeqArray"));
+    }
+
+    #[test]
+    fn session_files_are_read_from_their_folder() {
+        let dir = std::env::temp_dir().join(format!("fleetstrip-claude-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let pid = std::process::id();
+        let file = |status: &str| {
+            format!(r#"{{"pid":{pid},"sessionId":"s1","cwd":"/tmp/p","kind":"interactive","entrypoint":"cli","name":"n","status":"{status}","statusUpdatedAt":1}}"#)
+        };
+        std::fs::write(dir.join(format!("{pid}.json")), file("busy")).unwrap();
+        std::fs::write(dir.join(format!("{pid}.abc.key")), "not ours").unwrap();
+        // A session whose process is gone is left out.
+        std::fs::write(dir.join("1.json"), r#"{"pid":999999,"sessionId":"gone","status":"busy"}"#).unwrap();
+        let mut t = Tracker::at(Some(dir.clone()));
+        t.poll();
+        assert_eq!(t.sessions().len(), 1);
+        assert_eq!((t.sessions()[0].source.clone(), t.sessions()[0].state), (Source::Terminal, State::Working));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
