@@ -191,6 +191,7 @@ pub fn parse(o: &Value) -> Unit {
             prefilling: num(Some(l), "prefillTps").unwrap_or(0.0),
             running: num(Some(l), "requestsRunning").unwrap_or(0.0) as u32,
             waiting: num(Some(l), "requestsWaiting").unwrap_or(0.0) as u32,
+            ..Llm::default()
         });
     }
     u

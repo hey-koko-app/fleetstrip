@@ -308,7 +308,17 @@ fn demo_fleet() -> Vec<Unit> {
         ..Default::default()
     };
     let mut head = spark(0, "head", 92.0, 71.0, 108.0, 18.0, 98_304.0);
-    head.llm = vec![Llm { model: "DeepSeek-V4.1-Flash".into(), generating: 186.4, prefilling: 9_420.0, running: 4, waiting: 1 }];
+    head.llm = vec![Llm {
+        model: "DeepSeek-V4.1-Flash".into(),
+        generating: 186.4,
+        prefilling: 9_420.0,
+        running: 4,
+        waiting: 1,
+        ttft: Some(0.82),
+        cache_hit: Some(0.94),
+        context: Some(412_000.0),
+        ..Llm::default()
+    }];
     let mut hot = spark(2, "worker", 95.0, 86.0, 114.0, 15.0, 101_400.0);
     hot.alert = Alert::Warning;
     let pc = Unit {
@@ -369,6 +379,9 @@ fn demo_units() -> Vec<Unit> {
         prefilling: 12_840.0,
         running: 3,
         waiting: 2,
+        ttft: Some(1.4),
+        kv_cache: Some(0.63),
+        ..Llm::default()
     }];
     let mut b = spark(1, "worker", 96.0, 91.0, 112.0, 8.0, 115_214.0);
     b.alert = Alert::Critical;

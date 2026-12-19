@@ -12,6 +12,7 @@ pub enum Alert {
     Critical,
 }
 
+/// One LLM server. Rates are in tokens per second.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Llm {
     pub model: String,
@@ -19,6 +20,14 @@ pub struct Llm {
     pub prefilling: f64,
     pub running: u32,
     pub waiting: u32,
+    /// The mean time to the first token over the last few minutes' requests, in seconds.
+    pub ttft: Option<f64>,
+    /// The share of prompt tokens served from the cache over the last few minutes, 0 to 1.
+    pub cache_hit: Option<f64>,
+    /// How full the KV cache is, 0 to 1, where the server says.
+    pub kv_cache: Option<f64>,
+    /// Tokens in the context of the requests running, where the server says.
+    pub context: Option<f64>,
 }
 
 /// One machine. Readings are None when the source does not report them.

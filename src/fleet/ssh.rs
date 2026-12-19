@@ -34,6 +34,8 @@ const MODELS_EVERY: u32 = 15;
 const STALE: Duration = Duration::from_secs(12);
 /// LLM rates are taken over about this long, to smooth single requests.
 const RATE_WINDOW: Duration = Duration::from_secs(6);
+/// The time to the first token and the cache's hits are taken over the requests of about this long.
+const LATENCY_WINDOW: Duration = Duration::from_secs(5 * 60);
 /// Waits between failed connections, growing to the last.
 const RETRY: [u64; 5] = [2, 5, 10, 20, 30];
 /// Alert thresholds, as sparkDash's health rules use them.
@@ -50,8 +52,11 @@ const MAX_LINES: usize = 2000;
 
 const GPU_QUERY: &str = "--query-gpu=utilization.gpu,temperature.gpu,power.draw,memory.used,memory.total --format=csv,noheader,nounits";
 /// Counter and gauge names kept from /metrics, across vLLM, SGLang, llama.cpp and
-/// others: `prefix:name`.
-const METRICS_PATTERN: &str = "^[A-Za-z_]+:[A-Za-z_]*(tokens_total|tokens_predicted_total|requests_[a-z]+|_reqs)[{ ]";
+/// others: `prefix:name`. Tokens and requests; the time to the first token;
+/// prompt tokens served from the cache; how full the KV cache or the context is.
+const METRICS_PATTERN: &str = "^[A-Za-z_]+:[A-Za-z_]*(tokens_total|tokens_predicted_total|tokens_cached_total|requests_[a-z]+|_reqs|\
+                               time_to_first_token_seconds_(sum|count)|prefix_cache_(hits|queries)_total|cache_usage_(perc|ratio)|\
+                               token_usage|context_tokens)[{ ]";
 
 /// Reads the listed machines, each on its own thread.
 #[derive(Default)]
@@ -484,6 +489,8 @@ struct Endpoint {
     model: Option<String>,
     /// (time, generated tokens, prompt tokens), oldest first.
     samples: VecDeque<(Instant, f64, f64)>,
+    /// Over a longer window: (time, the counters `latency` reads).
+    slow: VecDeque<(Instant, [f64; 4])>,
 }
 
 #[derive(Default)]
@@ -546,18 +553,24 @@ impl Probe {
                 // Not answering: forget the rate's start, keep the model name.
                 if let Some(e) = self.llm.get_mut(&port) {
                     e.samples.clear();
+                    e.slow.clear();
                 }
                 continue;
             };
             let c = parse_metrics(body);
             let e = self.llm.entry(port).or_default();
             let (generating, prefilling) = e.rates(now, c.generated, c.prompt);
+            let (ttft, cache_hit) = e.latency(now, &c);
             u.llm.push(Llm {
                 model: e.model.clone().unwrap_or_else(|| format!(":{port}")),
                 generating,
                 prefilling,
                 running: c.running.unwrap_or(0.0) as u32,
                 waiting: c.waiting.unwrap_or(0.0) as u32,
+                ttft,
+                cache_hit,
+                kv_cache: c.kv_cache.map(|k| k.clamp(0.0, 1.0)),
+                context: c.context,
             });
         }
         u
@@ -599,6 +612,28 @@ impl Endpoint {
             return (0.0, 0.0);
         }
         (((g - g0) / dt).max(0.0), ((p - p0) / dt).max(0.0))
+    }
+
+    /// The mean time to the first token, in seconds, and the share of prompt
+    /// tokens served from the cache, over the requests of the last few minutes.
+    fn latency(&mut self, now: Instant, c: &Counters) -> (Option<f64>, Option<f64>) {
+        if c.ttft_sum.is_none() && c.cached.is_none() {
+            return (None, None);
+        }
+        let cache_of = c.cache_queries.or(c.prompt);
+        let v = [c.ttft_sum.unwrap_or(0.0), c.ttft_count.unwrap_or(0.0), c.cached.unwrap_or(0.0), cache_of.unwrap_or(0.0)];
+        if self.slow.back().is_some_and(|(_, last)| v.iter().zip(last).any(|(a, b)| a < b)) {
+            self.slow.clear();
+        }
+        self.slow.push_back((now, v));
+        while self.slow.len() > 2 && now.duration_since(self.slow[1].0) >= LATENCY_WINDOW {
+            self.slow.pop_front();
+        }
+        let (_, first) = self.slow[0];
+        let d: Vec<f64> = v.iter().zip(first).map(|(a, b)| a - b).collect();
+        let ttft = (c.ttft_count.is_some() && d[1] > 0.0).then(|| d[0] / d[1]);
+        let hit = (c.cached.is_some() && cache_of.is_some() && d[3] > 0.0).then(|| (d[2] / d[3]).clamp(0.0, 1.0));
+        (ttft, hit)
     }
 }
 
@@ -677,6 +712,15 @@ struct Counters {
     prompt: Option<f64>,
     running: Option<f64>,
     waiting: Option<f64>,
+    /// Prompt tokens served from the cache, and (where the server counts them apart) the tokens looked up in it.
+    cached: Option<f64>,
+    cache_queries: Option<f64>,
+    ttft_sum: Option<f64>,
+    ttft_count: Option<f64>,
+    /// How full the KV cache is, from 0 to 1: the fullest engine's.
+    kv_cache: Option<f64>,
+    /// Tokens in the context of the requests running.
+    context: Option<f64>,
 }
 
 /// Sums the series that matter, whatever the server's prefix (`vllm:`, `sglang:`, `llamacpp:`…).
@@ -696,11 +740,20 @@ fn parse_metrics(lines: &[&str]) -> Counters {
             continue;
         };
         let short = name.split_once(':').map_or(name, |(_, n)| n);
+        if matches!(short, "kv_cache_usage_perc" | "gpu_cache_usage_perc" | "kv_cache_usage_ratio" | "token_usage") {
+            c.kv_cache = Some(c.kv_cache.unwrap_or(0.0).max(value));
+            continue;
+        }
         let slot = match short {
             "generation_tokens_total" | "tokens_predicted_total" => &mut c.generated,
             "prompt_tokens_total" => &mut c.prompt,
             "num_requests_running" | "requests_running" | "num_running_reqs" | "requests_processing" => &mut c.running,
             "num_requests_waiting" | "requests_waiting" | "num_queue_reqs" | "requests_deferred" => &mut c.waiting,
+            "prompt_tokens_cached_total" | "prefix_cache_hits_total" => &mut c.cached,
+            "prefix_cache_queries_total" => &mut c.cache_queries,
+            "time_to_first_token_seconds_sum" => &mut c.ttft_sum,
+            "time_to_first_token_seconds_count" => &mut c.ttft_count,
+            "context_tokens" => &mut c.context,
             _ => continue,
         };
         *slot = Some(slot.unwrap_or(0.0) + value);
@@ -820,11 +873,91 @@ mod tests {
             "vllm:generation_tokens_total{engine=\"1\"} 50.0",
             "vllm:prompt_tokens_total{engine=\"0\"} 7.0",
         ]);
-        assert_eq!(vllm, Counters { generated: Some(150.0), prompt: Some(7.0), running: Some(3.0), waiting: Some(0.0) });
+        let expected = Counters { generated: Some(150.0), prompt: Some(7.0), running: Some(3.0), waiting: Some(0.0), ..Counters::default() };
+        assert_eq!(vllm, expected);
         let llama = parse_metrics(&["llamacpp:tokens_predicted_total 9", "llamacpp:requests_processing 1", "llamacpp:requests_deferred 2"]);
-        assert_eq!(llama, Counters { generated: Some(9.0), prompt: None, running: Some(1.0), waiting: Some(2.0) });
+        assert_eq!(llama, Counters { generated: Some(9.0), prompt: None, running: Some(1.0), waiting: Some(2.0), ..Counters::default() });
         let sglang = parse_metrics(&["sglang:num_running_reqs{model_name=\"m\"} 4", "sglang:num_queue_reqs{model_name=\"m\"} 5"]);
         assert_eq!((sglang.running, sglang.waiting), (Some(4.0), Some(5.0)));
+    }
+
+    #[test]
+    fn latency_cache_and_kv_of_several_servers() {
+        let tensorfold = parse_metrics(&[
+            "tensorfold:prompt_tokens_cached_total 62818671",
+            "tensorfold:time_to_first_token_seconds_sum 1643.5",
+            "tensorfold:time_to_first_token_seconds_count 1711",
+            "tensorfold:context_tokens 4096",
+            "tensorfold:max_context_tokens 1048576",
+        ]);
+        assert_eq!((tensorfold.cached, tensorfold.ttft_count, tensorfold.context), (Some(62818671.0), Some(1711.0), Some(4096.0)));
+        let vllm = parse_metrics(&[
+            "vllm:kv_cache_usage_perc{engine=\"0\"} 0.25",
+            "vllm:kv_cache_usage_perc{engine=\"1\"} 0.5",
+            "vllm:prefix_cache_hits_total{engine=\"0\"} 30",
+            "vllm:prefix_cache_queries_total{engine=\"0\"} 40",
+        ]);
+        // The fullest engine's cache, not the sum.
+        assert_eq!((vllm.kv_cache, vllm.cached, vllm.cache_queries), (Some(0.5), Some(30.0), Some(40.0)));
+        assert_eq!(parse_metrics(&["llamacpp:kv_cache_usage_ratio 0.3"]).kv_cache, Some(0.3));
+        assert_eq!(parse_metrics(&["sglang:token_usage{model_name=\"m\"} 0.7"]).kv_cache, Some(0.7));
+    }
+
+    /// The remote filter keeps all of them, and not a histogram's buckets: as `grep -E` reads it on the machines.
+    #[cfg(unix)]
+    #[test]
+    fn the_remote_filter_keeps_them() {
+        let lines = [
+            "tensorfold:prompt_tokens_cached_total 1",
+            "vllm:time_to_first_token_seconds_sum{a=\"b\"} 1",
+            "vllm:time_to_first_token_seconds_count 1",
+            "tensorfold:context_tokens 0",
+            "vllm:kv_cache_usage_perc 0.1",
+            "vllm:gpu_cache_usage_perc 0.1",
+            "llamacpp:kv_cache_usage_ratio 0",
+            "sglang:token_usage 0",
+            "vllm:prefix_cache_queries_total 3",
+            "vllm:prefix_cache_hits_total 3",
+            "vllm:generation_tokens_total 3",
+            "vllm:time_to_first_token_seconds_bucket{le=\"0.1\"} 4",
+            "tensorfold:session_table_tokens 2327494",
+        ];
+        let out = std::process::Command::new("grep")
+            .args(["-E", METRICS_PATTERN])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .and_then(|mut child| {
+                use std::io::Write;
+                child.stdin.take().unwrap().write_all(lines.join("\n").as_bytes())?;
+                child.wait_with_output()
+            })
+            .unwrap();
+        let kept = String::from_utf8(out.stdout).unwrap();
+        let kept: Vec<&str> = kept.lines().collect();
+        assert_eq!(kept, lines[..11]);
+    }
+
+    #[test]
+    fn latency_is_taken_over_the_last_requests() {
+        let mut e = Endpoint::default();
+        let t = Instant::now();
+        let at = |sum: f64, count: f64, cached: f64, prompt: f64| Counters {
+            prompt: Some(prompt),
+            cached: Some(cached),
+            ttft_sum: Some(sum),
+            ttft_count: Some(count),
+            ..Counters::default()
+        };
+        assert_eq!(e.latency(t, &at(100.0, 100.0, 0.0, 0.0)), (None, None));
+        let (ttft, hit) = e.latency(t + Duration::from_secs(2), &at(103.0, 102.0, 900.0, 1000.0));
+        assert_eq!((ttft, hit), (Some(1.5), Some(0.9)));
+        // No request since: nothing to say, rather than an old figure.
+        let later = t + LATENCY_WINDOW + Duration::from_secs(10);
+        e.latency(later, &at(103.0, 102.0, 900.0, 1000.0));
+        assert_eq!(e.latency(later + Duration::from_secs(2), &at(103.0, 102.0, 900.0, 1000.0)), (None, None));
+        // A server without these counters.
+        assert_eq!(Endpoint::default().latency(t, &Counters { prompt: Some(5.0), ..Counters::default() }), (None, None));
     }
 
     #[test]
