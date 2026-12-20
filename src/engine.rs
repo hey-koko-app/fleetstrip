@@ -607,8 +607,8 @@ impl Worker {
                 Widget::Codex => self.codex_wanted = true,
                 Widget::CodexUsage => (self.codex_usage_wanted, self.codex_wanted) = (true, true),
                 Widget::CodexTokens => codex_tokens_wanted = true,
-                // Sunrise and sunset come with the weather's forecast.
-                Widget::Weather { city } | Widget::Sun { city } => cities.push(city.trim().to_string()),
+                // Sunrise and sunset come with the weather's forecast, and the sky's place.
+                Widget::Weather { city } | Widget::Sun { city } | Widget::Sky { city } => cities.push(city.trim().to_string()),
                 Widget::AirQuality { city } => airs.push(city.trim().to_string()),
                 Widget::Stocks { symbols: s } if s.is_empty() => symbols.extend(DEFAULT_SYMBOLS.iter().map(|s| s.to_string())),
                 Widget::Stocks { symbols: s } => symbols.extend(s),

@@ -697,6 +697,29 @@ impl Canvas {
         }
     }
 
+    /// Many discs of one colour, (x, y, radius) each, filled at once.
+    pub fn dots(&mut self, dots: &[(f32, f32, f32)], c: Rgba) {
+        let mut pb = PathBuilder::new();
+        for &(x, y, r) in dots {
+            pb.push_circle(x, y, r);
+        }
+        if let Some(path) = pb.finish() {
+            self.pixmap.fill_path(&path, &paint(c), FillRule::Winding, self.transform(), None);
+        }
+    }
+
+    /// Many straight lines of one colour, (x0, y0, x1, y1) each, drawn at once with round ends.
+    pub fn lines(&mut self, lines: &[(f32, f32, f32, f32)], width: f32, c: Rgba) {
+        let mut pb = PathBuilder::new();
+        for &(x0, y0, x1, y1) in lines {
+            pb.move_to(x0, y0);
+            pb.line_to(x1, y1);
+        }
+        if let Some(path) = pb.finish() {
+            self.stroke(&path, c, width, LineCap::Round);
+        }
+    }
+
     /// A filled shape through `points`.
     pub fn polygon(&mut self, points: &[(f32, f32)], c: Rgba) {
         let Some((&(x0, y0), rest)) = points.split_first() else { return };

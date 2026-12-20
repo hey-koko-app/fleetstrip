@@ -11,6 +11,7 @@ mod llm;
 mod lunar;
 mod media;
 mod local;
+mod sky;
 mod stocks;
 mod sun;
 mod time;
@@ -93,6 +94,7 @@ pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, w: &Widget, pinned: &[&str], 
         Widget::WorldClock { cities } => time::world_clock(c, t, d, cities, r),
         Widget::Countdown { title, date } => time::countdown(c, t, d, title, date, r),
         Widget::Lunar => lunar::draw(c, t, d, r),
+        Widget::Sky { city } => sky::draw(c, t, d, city, r),
         Widget::Cpu => local::cpu(c, t, m, r),
         Widget::Gpu => local::gpu(c, t, m, r),
         Widget::Memory => local::memory(c, t, m, r),

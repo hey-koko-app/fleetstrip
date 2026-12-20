@@ -8,6 +8,7 @@ use crate::claude::Source;
 use crate::feeds::weather::Sky;
 use crate::layout::{Board, Fit, Kind, Preset, Speed};
 use crate::lunar::{Festival, LunarDate};
+use crate::sky::{Phase, Planet};
 use crate::metrics::CoreKind;
 use crate::timefmt::LocalTime;
 
@@ -125,6 +126,29 @@ pub struct Strings {
     /// When something comes, in days from today: "Today", "Tomorrow", "in 3 days".
     pub days_away: fn(i64) -> String,
     pub lunar_beyond: &'static str,
+
+    // The night sky
+    /// Of a name given in English and in Chinese, the one to show: a star's, a constellation's.
+    pub named: fn(&'static str, &'static str) -> &'static str,
+    pub planet: fn(Planet) -> &'static str,
+    pub moon_phase: fn(Phase) -> &'static str,
+    /// The eight points of the compass, from north through east.
+    pub compass: [&'static str; 8],
+    /// How much of the moon is lit, in percent: "82% lit".
+    pub moon_lit: fn(f64) -> String,
+    pub full_moon: &'static str,
+    pub new_moon: &'static str,
+    /// When the sky is next fully dark, and when it is light again: "Dark at 18:05".
+    pub dark_at: fn(&str) -> String,
+    pub dark_until: fn(&str) -> String,
+    /// For a night at midsummer, far north or south, that never gets fully dark,
+    /// and for a day in the polar night that never gets light.
+    pub never_dark: &'static str,
+    pub never_light: &'static str,
+    pub no_planets: &'static str,
+    pub finding_place: &'static str,
+    pub place_unavailable: &'static str,
+    pub set_sky_city: &'static str,
     pub uptime: fn(f64) -> String,
 
     // Panel: the fleet
@@ -571,6 +595,36 @@ pub static EN: Strings = Strings {
         n => format!("in {n} days"),
     },
     lunar_beyond: "Beyond the lunar tables",
+    named: |en, _| en,
+    planet: |p| match p {
+        Planet::Mercury => "Mercury",
+        Planet::Venus => "Venus",
+        Planet::Mars => "Mars",
+        Planet::Jupiter => "Jupiter",
+        Planet::Saturn => "Saturn",
+    },
+    moon_phase: |p| match p {
+        Phase::New => "New Moon",
+        Phase::WaxingCrescent => "Waxing Crescent",
+        Phase::FirstQuarter => "First Quarter",
+        Phase::WaxingGibbous => "Waxing Gibbous",
+        Phase::Full => "Full Moon",
+        Phase::WaningGibbous => "Waning Gibbous",
+        Phase::LastQuarter => "Last Quarter",
+        Phase::WaningCrescent => "Waning Crescent",
+    },
+    compass: ["N", "NE", "E", "SE", "S", "SW", "W", "NW"],
+    moon_lit: |p| format!("{p:.0}% lit"),
+    full_moon: "Full moon",
+    new_moon: "New moon",
+    dark_at: |t| format!("Dark at {t}"),
+    dark_until: |t| format!("Dark until {t}"),
+    never_dark: "Not fully dark tonight",
+    never_light: "No daylight today",
+    no_planets: "No planets up",
+    finding_place: "Finding the place…",
+    place_unavailable: "Can't find the place now",
+    set_sky_city: "Set a city for the sky",
     uptime: |s| match split(s) {
         (0, 0, m) => format!("Up {m} min"),
         (0, h, m) => format!("Up {}, {m} min", plural(h, "hour", "hours")),
@@ -807,6 +861,7 @@ pub static EN: Strings = Strings {
         Kind::CodexTokens => "Codex Tokens",
         Kind::Countdown => "Countdown",
         Kind::Lunar => "Chinese Calendar",
+        Kind::Sky => "Night Sky",
         Kind::Media => "Pictures & Videos",
     },
     widgets_this_mac: "This Mac",
@@ -953,11 +1008,11 @@ pub static EN: Strings = Strings {
 #   square (the square window, 4 x 4). Delete a picture's tables to get its preset's layout back.
 # widget    clock, analog-clock, world-clock, cpu, gpu, memory, sensors, network, disk, this-mac,
 #           fleet, machine, machines, llm, weather, sun, air-quality, stocks, countdown, lunar,
-#           claude, claude-usage, claude-tokens, codex, codex-usage, codex-tokens or media
+#           sky, claude, claude-usage, claude-tokens, codex, codex-usage, codex-tokens or media
 # at        its top-left cell, [column, row] from [0, 0]
 # size      [columns, rows]
 # name      machine: the name of the machine to show
-# city      weather, sun, air-quality: a city, or \"latitude, longitude\"; left out, the city of this Mac's time zone
+# city      weather, sun, air-quality, sky: a city, or \"latitude, longitude\"; left out, the city of this Mac's time zone
 #           analog-clock: a city, or a time zone such as \"Asia/Tokyo\"; left out, this Mac's time
 # cities    world-clock: cities or time zones, up to four, \"\" for this Mac's
 # title     countdown: its name; left out, New Year, or Countdown for another date
@@ -1078,6 +1133,36 @@ pub static ZH_HANS: Strings = Strings {
         n => format!("{n} 天后"),
     },
     lunar_beyond: "超出农历表的范围",
+    named: |_, zh| zh,
+    planet: |p| match p {
+        Planet::Mercury => "水星",
+        Planet::Venus => "金星",
+        Planet::Mars => "火星",
+        Planet::Jupiter => "木星",
+        Planet::Saturn => "土星",
+    },
+    moon_phase: |p| match p {
+        Phase::New => "新月",
+        Phase::WaxingCrescent => "蛾眉月",
+        Phase::FirstQuarter => "上弦月",
+        Phase::WaxingGibbous => "盈凸月",
+        Phase::Full => "满月",
+        Phase::WaningGibbous => "亏凸月",
+        Phase::LastQuarter => "下弦月",
+        Phase::WaningCrescent => "残月",
+    },
+    compass: ["北", "东北", "东", "东南", "南", "西南", "西", "西北"],
+    moon_lit: |p| format!("照亮 {p:.0}%"),
+    full_moon: "满月",
+    new_moon: "新月",
+    dark_at: |t| format!("{t} 天全黑"),
+    dark_until: |t| format!("全黑到 {t}"),
+    never_dark: "今夜天不会全黑",
+    never_light: "今天天不会亮",
+    no_planets: "没有行星在地平线上",
+    finding_place: "正在查找地点…",
+    place_unavailable: "暂时找不到这个地点",
+    set_sky_city: "请为星空设置城市",
     uptime: |s| match split(s) {
         (0, 0, m) => format!("已运行 {m} 分钟"),
         (0, h, m) => format!("已运行 {h} 小时 {m} 分"),
@@ -1307,6 +1392,7 @@ pub static ZH_HANS: Strings = Strings {
         Kind::CodexTokens => "Codex Token 数",
         Kind::Countdown => "倒计时",
         Kind::Lunar => "农历",
+        Kind::Sky => "星空",
         Kind::Media => "图片和视频",
     },
     widgets_this_mac: "本机",
@@ -1450,11 +1536,11 @@ pub static ZH_HANS: Strings = Strings {
 #   删掉某个画面的各段，即恢复成 preset 的布局。
 # widget    clock、analog-clock、world-clock、cpu、gpu、memory、sensors、network、disk、this-mac、
 #           fleet、machine、machines、llm、weather、sun、air-quality、stocks、countdown、lunar、
-#           claude、claude-usage、claude-tokens、codex、codex-usage、codex-tokens 或 media
+#           sky、claude、claude-usage、claude-tokens、codex、codex-usage、codex-tokens 或 media
 # at        左上角所在的格子，[列, 行]，从 [0, 0] 算起
 # size      [列数, 行数]
 # name      machine：要显示的机器名
-# city      weather、sun、air-quality：城市，或\"纬度, 经度\"；不写则用本机时区所在的城市
+# city      weather、sun、air-quality、sky：城市，或\"纬度, 经度\"；不写则用本机时区所在的城市
 #           analog-clock：城市，或时区名如 \"Asia/Tokyo\"；不写则显示本机时间
 # cities    world-clock：城市或时区名，最多四个，\"\" 为本机
 # title     countdown：名称；不写则为“新年”，其他日期为“倒计时”

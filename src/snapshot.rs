@@ -250,12 +250,15 @@ pub fn run(args: &[String]) -> Result<(), String> {
             })
             .collect();
         let zones = if demo { demo_zones(zh) } else { real_zones(&items, lang) };
+        // The night sky alone is pictured at night, the same day.
+        let night = LocalTime { hour: 21, minute: 30, second: 0, ..now };
+        let sky_alone = mode == "widget" && items.iter().all(|p| p.widget.kind() == Kind::Sky);
         let data = Data {
             local: &local,
             fleet: fleet.as_ref(),
             history: &history,
             llm_history: &llm_history,
-            now: &now,
+            now: if sky_alone { &night } else { &now },
             moment: now.unix * 1000,
             weather: &forecasts,
             air: &airs,
@@ -380,7 +383,7 @@ fn kind_name(k: Kind) -> String {
 /// but for those not drawn so.
 fn pictured_size(k: Kind) -> [u8; 2] {
     match k {
-        Kind::ThisMac => [4, 4],
+        Kind::ThisMac | Kind::Sky => [4, 4],
         Kind::Machine => [4, 3],
         Kind::Disk | Kind::AnalogClock => [2, 2],
         _ => [4, 2],
@@ -755,7 +758,7 @@ fn fetch_feeds(items: &[Placed], lang: crate::i18n::Lang) -> (weather::Book, sto
     let (mut cities, mut symbols, mut airs) = (Vec::new(), Vec::new(), Vec::new());
     for p in items {
         match &p.widget {
-            Widget::Weather { city } | Widget::Sun { city } => cities.push(city.trim().to_string()),
+            Widget::Weather { city } | Widget::Sun { city } | Widget::Sky { city } => cities.push(city.trim().to_string()),
             Widget::AirQuality { city } => airs.push(city.trim().to_string()),
             Widget::Stocks { symbols: s } if s.is_empty() => symbols.extend(DEFAULT_SYMBOLS.iter().map(|s| s.to_string())),
             Widget::Stocks { symbols: s } => symbols.extend(s.iter().cloned()),

@@ -164,6 +164,12 @@ pub enum Widget {
     },
     /// Today in the Chinese calendar: the lunar date, the coming solar term and festivals.
     Lunar,
+    /// The sky over `city` now: its stars and constellations, the moon and the
+    /// planets; left empty, where this Mac's time zone is.
+    Sky {
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        city: String,
+    },
     /// Pictures and videos from a folder, taking turns, or one file.
     Media {
         #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -347,6 +353,7 @@ pub enum Kind {
     CodexTokens,
     Countdown,
     Lunar,
+    Sky,
     Media,
 }
 
@@ -398,7 +405,7 @@ impl Kind {
         Kind::ThisMac,
     ];
     pub const FLEET: [Kind; 4] = [Kind::Fleet, Kind::Machine, Kind::Machines, Kind::Llm];
-    pub const OTHER: [Kind; 13] = [
+    pub const OTHER: [Kind; 14] = [
         Kind::Claude,
         Kind::ClaudeUsage,
         Kind::ClaudeTokens,
@@ -411,6 +418,7 @@ impl Kind {
         Kind::Stocks,
         Kind::Countdown,
         Kind::Lunar,
+        Kind::Sky,
         Kind::Media,
     ];
 
@@ -442,6 +450,7 @@ impl Kind {
             Kind::ClaudeTokens | Kind::CodexTokens => List(&[[2, 1], [4, 1], [2, 2], [4, 2], [4, 3], [4, 4]]),
             Kind::Countdown => List(&[[2, 1], [4, 1], [2, 2], [4, 2]]),
             Kind::Lunar => List(&[[2, 1], [4, 1], [2, 2], [4, 2], [4, 4]]),
+            Kind::Sky => List(&[[2, 2], [4, 2], [4, 4], [8, 4]]),
             Kind::Media => Sizes::AtLeast {
                 min: [2, 2],
                 presets: &[[2, 2], [3, 2], [4, 2], [4, 3], [4, 4], [6, 4], [8, 4], [10, 4], [20, 4], [4, 6], [4, 8]],
@@ -478,6 +487,7 @@ impl Kind {
             Kind::CodexTokens => Widget::CodexTokens,
             Kind::Countdown => Widget::Countdown { title: String::new(), date: String::new() },
             Kind::Lunar => Widget::Lunar,
+            Kind::Sky => Widget::Sky { city: String::new() },
             Kind::Media => Widget::media(String::new()),
         }
     }
@@ -528,6 +538,7 @@ impl Widget {
             Widget::CodexTokens => Kind::CodexTokens,
             Widget::Countdown { .. } => Kind::Countdown,
             Widget::Lunar => Kind::Lunar,
+            Widget::Sky { .. } => Kind::Sky,
             Widget::Media { .. } => Kind::Media,
         }
     }
