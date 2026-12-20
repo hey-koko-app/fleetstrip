@@ -83,6 +83,7 @@ to the gallery in both READMEs, in the group its menu puts it in.
 | `src/editor.rs` | What dragging and the editing menu do to a layout |
 | `src/feeds/` | Weather and air quality (Open-Meteo) and quotes (Yahoo Finance) |
 | `src/lunar/` | The Chinese calendar: lunar dates, solar terms and festivals, from tables `scripts/lunar-tables.py` makes |
+| `src/sky/` | The sky over a place: where the stars, the sun, the moon and the planets stand, and the moon's phases; the stars from tables `scripts/sky-tables.py` makes |
 | `src/zones.rs` | Cities' time zones for the clocks, found by name and, failing that, with Open-Meteo's geocoding |
 | `src/claude.rs` | The Claude Code sessions on this Mac, and which have replied |
 | `src/claude_usage.rs` | How much of the Claude plan's limits is used, as Claude Code's `/usage` hears it |

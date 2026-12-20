@@ -14,6 +14,7 @@ how to install it, see the [README](../README.md).
   [LLM Serving](#llm-serving), [Pictures & Videos](#pictures--videos),
   [Weather](#weather), [Sunrise & Sunset](#sunrise--sunset), [Air Quality](#air-quality),
   [Stocks](#stocks), [Countdown](#countdown), [Chinese Calendar](#chinese-calendar),
+  [Night Sky](#night-sky),
   [Claude Code](#claude-code),
   [Claude Usage](#claude-usage), [Claude Tokens](#claude-tokens),
   [Codex](#codex), [Codex Usage](#codex-usage), [Codex Tokens](#codex-tokens)
@@ -49,6 +50,16 @@ machines are connected, with the panel's model and serial number, and offers:
   replies. Both are off until you choose them.
 - **Codex**: the same when a Codex thread replies.
 - **Appearance**: match the system, light or dark.
+- **Font**: the fonts every widget writes in, one for Chinese and one for
+  letters and digits. For Chinese: Yuanti SC (rounded, the default), PingFang SC,
+  Hiragino Sans GB, Lantinghei SC, Songti SC, Kaiti SC, Hannotate SC or HanziPen
+  SC; for letters and digits: SF Pro Rounded (the default), New York, Avenir
+  Next, Helvetica Neue or SF Mono. **Other…** takes any font installed on this
+  Mac, by its family name as Font Book shows it. A font this Mac does not have
+  is greyed out; Yuanti SC, Lantinghei SC, Kaiti SC, Hannotate SC and HanziPen
+  SC are among the fonts macOS downloads by itself, and Font Book downloads
+  them at once. Until a font is there, the default stands in for it, and PingFang SC for
+  any character the Chinese font lacks.
 - **Language**: match the system, English or 简体中文.
 - **Edit Settings…**: opens the settings file. Changes apply within a few seconds.
 - **Start at Login**.
@@ -200,6 +211,7 @@ widgets never overlap. Each desktop has its own layout of each picture.
 | Stocks | 2×1, 4×1, 2×2, 4×2, 4×3, 4×4 |
 | Countdown | 2×1, 4×1, 2×2, 4×2 |
 | Chinese Calendar | 2×1, 4×1, 2×2, 4×2, 4×4 |
+| Night Sky | 2×2, 4×2, 4×4, 8×4 |
 | Claude Code | 4×1, 2×2, 4×2, 4×3, 4×4, 4×6, 8×2, 8×3, 8×4 |
 | Claude Usage | 2×1, 4×1, 2×2, 4×2, 4×3, 4×4 |
 | Claude Tokens | 2×1, 4×1, 2×2, 4×2, 4×3, 4×4 |
@@ -448,9 +460,29 @@ Year's Eve, the Spring and Lantern Festivals, Qingming, the Dragon Boat
 Festival, Qixi, the Mid-Autumn Festival, Double Ninth, Laba), with how many
 days until each. Worked out on this Mac, from the Hong Kong Observatory's
 tables of lunar months and solar terms, for the lunar years 1901 to 2099;
-`scripts/lunar-tables.py` makes the tables again. Chinese text on this card
-is written in the rounded Yuanti SC, one of the fonts macOS downloads by
-itself; until it has, PingFang SC stands in.
+`scripts/lunar-tables.py` makes the tables again.
+
+### Night Sky
+
+<img src="images/widgets/sky.webp" alt="Night Sky" width="400">
+
+The sky over a city right now, as a round chart of all of it above the
+horizon: the zenith in the middle, north at the top and east on the left, as
+when you lie on your back and look up. It shows the stars down to magnitude
+5.5, the constellations' figures and the names of the larger ones, the Milky
+Way, the moon in its phase, the bright planets and, by day, the sun, in a sky
+as light or dark as it is there: the stars come out as the twilight deepens.
+The wider cards add the moon's phase and how much of it is lit, the next full
+and new moons, when the sky is fully dark (the sun 18° down), and which planets
+are up and where.
+
+All of it is worked out on this Mac; only the city is looked up, with the
+weather's forecast for it, from Open-Meteo. The sun and the moon follow the
+Astronomical Almanac's formulas and the planets JPL's orbital elements, to a
+small part of a degree. The stars and the constellations' figures come from
+[d3-celestial](https://github.com/ofrohn/d3-celestial) by Olaf Frohn, under the
+BSD license (see the [third-party notices](third-party-notices.md));
+`scripts/sky-tables.py` makes the tables again.
 
 ### Claude Code
 

@@ -168,10 +168,13 @@
 </tr>
 <tr>
 <td width="33%" valign="top">
+<img src="docs/images/widgets/sky.webp" alt="星空" width="75%">
+<br>星空
+</td>
+<td width="33%" valign="top">
 <img src="docs/images/widgets/media.webp" alt="图片和视频" width="75%">
 <br>图片和视频
 </td>
-<td width="33%"></td>
 <td width="33%"></td>
 </tr>
 </table>
@@ -187,6 +190,7 @@
 | **股票** | 任意代码的行情，来自 Yahoo 财经 |
 | **倒计时** | 距离新年、节日或你定的日期还有几天，最后一天精确到秒 |
 | **农历** | 今天的农历日期、下一个节气和接下来的传统节日 |
+| **星空** | 任意城市此刻头顶的天空：星星和星座、银河、当前月相的月亮和行星 |
 | **Claude Code** | 本机的 Claude Code 会话，有会话回复时亮起，可选系统通知或提示音 |
 | **Claude 用量** | Claude 套餐的 5 小时和每周上限用了多少，什么时候重置 |
 | **Claude Token 数** | Claude Code 今天和这一周用了多少 token，按 API 价格算值多少钱 |

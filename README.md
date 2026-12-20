@@ -176,10 +176,13 @@ Every widget on its own:
 </tr>
 <tr>
 <td width="33%" valign="top">
+<img src="docs/images/widgets/sky.webp" alt="Night Sky" width="75%">
+<br>Night Sky
+</td>
+<td width="33%" valign="top">
 <img src="docs/images/widgets/media.webp" alt="Pictures &amp; Videos" width="75%">
 <br>Pictures &amp; Videos
 </td>
-<td width="33%"></td>
 <td width="33%"></td>
 </tr>
 </table>
@@ -195,6 +198,7 @@ Every widget on its own:
 | **Stocks** | Quotes for any symbols, from Yahoo Finance |
 | **Countdown** | The days until New Year's Day, a festival or a date of your own, to the second on the last day |
 | **Chinese Calendar** | The lunar date, the coming solar term and the traditional festivals |
+| **Night Sky** | The sky over any city right now: the stars and constellations, the Milky Way, the moon in its phase and the planets |
 | **Claude Code** | The Claude Code sessions on this Mac, lighting up when one replies, with a notification or sound if you like |
 | **Claude Usage** | How much of your Claude plan's 5-hour and weekly limits is used, and when they reset |
 | **Claude Tokens** | The tokens Claude Code used today and this week, and what they would cost at API prices |
