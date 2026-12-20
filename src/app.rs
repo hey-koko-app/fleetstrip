@@ -41,14 +41,15 @@ struct Items {
     orientation: Submenu,
     orientations: Vec<(Orientation, CheckMenuItem)>,
     rotate: CheckMenuItem,
-    /// The panel's brightness: on macOS a line saying it over a slider (put in
-    /// by `add_slider`), elsewhere a submenu of steps.
-    brightness_line: MenuItem,
+    /// The panel's brightness: on macOS a slider (put in by `add_slider`),
+    /// elsewhere a submenu of steps.
     brightness_menu: Submenu,
     brightness_steps: Vec<(u32, CheckMenuItem)>,
     brightness_now: u32,
     #[cfg(target_os = "macos")]
     slider: Option<platform::MenuSlider>,
+    /// What the menu shows now, so that only what changes is touched.
+    shown: Option<Status>,
     window: Submenu,
     window_kinds: Vec<(WindowKind, CheckMenuItem)>,
     window_sizes: Vec<(u32, CheckMenuItem)>,
@@ -93,12 +94,12 @@ impl Items {
                 (Orientation::Vertical, CheckMenuItem::new(t.vertical, true, false, None)),
             ],
             rotate: CheckMenuItem::new(t.rotate, true, false, None),
-            brightness_line: MenuItem::new((t.brightness)(100), false, None),
-            brightness_menu: Submenu::new((t.brightness)(100), true),
-            brightness_steps: BRIGHTNESS_STEPS.iter().map(|&n| (n, CheckMenuItem::new(format!("{n}%"), true, n == 100, None))).collect(),
-            brightness_now: 100,
+            brightness_menu: Submenu::new(t.brightness_title, true),
+            brightness_steps: BRIGHTNESS_STEPS.iter().map(|&n| (n, CheckMenuItem::new(format!("{n}%"), true, false, None))).collect(),
+            brightness_now: 0,
             #[cfg(target_os = "macos")]
             slider: None,
+            shown: None,
             window: Submenu::new(t.floating_window, true),
             window_kinds: vec![
                 (WindowKind::Off, CheckMenuItem::new(t.window_off, true, false, None)),
@@ -173,9 +174,7 @@ impl Items {
             &self.orientation,
             &self.rotate,
         ]);
-        if cfg!(target_os = "macos") {
-            let _ = menu.append(&self.brightness_line);
-        } else {
+        if !cfg!(target_os = "macos") {
             for (_, item) in &self.brightness_steps {
                 let _ = self.brightness_menu.append(item);
             }
@@ -224,8 +223,11 @@ impl Items {
             });
         }
         self.rotate.set_text(t.rotate);
-        self.brightness_line.set_text((t.brightness)(self.brightness_now));
         self.brightness_menu.set_text((t.brightness)(self.brightness_now));
+        #[cfg(target_os = "macos")]
+        if let Some(slider) = &self.slider {
+            slider.set_title(t.brightness_title);
+        }
         self.desktop.set_text(t.desktop);
         self.previous_desktop.set_text(t.previous_desktop);
         self.next_desktop.set_text(t.next_desktop);
@@ -253,36 +255,63 @@ impl Items {
         self.quit.set_text(t.quit);
     }
 
+    /// Brings the menu up to date with `s`, touching only the items that change:
+    /// an open menu lays itself out again for each item changed, which would
+    /// drop a drag on the brightness slider.
     fn show(&mut self, s: &Status) {
         let t = s.lang.strings();
-        self.show_desktops(s, t);
-        self.panel_line.set_text(match &s.panel {
-            PanelState::Connected => connected_line(t, s.panel_identity.as_ref()),
-            PanelState::Searching => t.panel_searching.to_string(),
-            PanelState::Problem(e) => (t.panel_problem)(&e.localized(t)),
-        });
-        self.fleet_line.set_text(match (s.source, s.fleet) {
-            (FleetSource::Off, _) => t.fleet_off.to_string(),
-            (FleetSource::SparkDash, Some((online, total))) => (t.fleet_online)(online, total),
-            (FleetSource::SparkDash, None) => t.fleet_not_running.to_string(),
-            (FleetSource::Machines, Some((online, total))) => (t.machines_online)(online, total),
-            (FleetSource::Machines, None) => t.machines_connecting.to_string(),
-        });
-        for (o, item) in &self.orientations {
-            item.set_checked(*o == s.orientation);
+        let before = self.shown.replace(s.clone());
+        let changed = |same: fn(&Status, &Status) -> bool| before.as_ref().is_none_or(|b| !same(b, s));
+        if changed(|a, b| a.desktops == b.desktops && a.desktop == b.desktop && a.showing == b.showing && a.lang == b.lang) {
+            self.show_desktops(s, t);
         }
-        self.rotate.set_checked(s.rotate_180);
-        self.show_brightness(t, s.brightness);
-        self.claude_notify.set_checked(s.claude.notify);
-        self.claude_sound.set_checked(s.claude.sound);
-        self.codex_notify.set_checked(s.codex.notify);
-        self.codex_sound.set_checked(s.codex.sound);
-        self.check_window(s.window.show, (s.window.fraction() * 100.0).round() as u32);
-        for (a, item) in &self.appearances {
-            item.set_checked(*a == s.appearance);
+        if changed(|a, b| a.panel == b.panel && a.panel_identity == b.panel_identity && a.lang == b.lang) {
+            self.panel_line.set_text(match &s.panel {
+                PanelState::Connected => connected_line(t, s.panel_identity.as_ref()),
+                PanelState::Searching => t.panel_searching.to_string(),
+                PanelState::Problem(e) => (t.panel_problem)(&e.localized(t)),
+            });
         }
-        for (l, item) in &self.languages {
-            item.set_checked(*l == s.language);
+        if changed(|a, b| a.source == b.source && a.fleet == b.fleet && a.lang == b.lang) {
+            self.fleet_line.set_text(match (s.source, s.fleet) {
+                (FleetSource::Off, _) => t.fleet_off.to_string(),
+                (FleetSource::SparkDash, Some((online, total))) => (t.fleet_online)(online, total),
+                (FleetSource::SparkDash, None) => t.fleet_not_running.to_string(),
+                (FleetSource::Machines, Some((online, total))) => (t.machines_online)(online, total),
+                (FleetSource::Machines, None) => t.machines_connecting.to_string(),
+            });
+        }
+        if changed(|a, b| a.orientation == b.orientation) {
+            for (o, item) in &self.orientations {
+                item.set_checked(*o == s.orientation);
+            }
+        }
+        if changed(|a, b| a.rotate_180 == b.rotate_180) {
+            self.rotate.set_checked(s.rotate_180);
+        }
+        if changed(|a, b| a.brightness == b.brightness && a.lang == b.lang) {
+            self.show_brightness(t, s.brightness);
+        }
+        if changed(|a, b| a.claude == b.claude) {
+            self.claude_notify.set_checked(s.claude.notify);
+            self.claude_sound.set_checked(s.claude.sound);
+        }
+        if changed(|a, b| a.codex == b.codex) {
+            self.codex_notify.set_checked(s.codex.notify);
+            self.codex_sound.set_checked(s.codex.sound);
+        }
+        if changed(|a, b| a.window == b.window) {
+            self.check_window(s.window.show, (s.window.fraction() * 100.0).round() as u32);
+        }
+        if changed(|a, b| a.appearance == b.appearance) {
+            for (a, item) in &self.appearances {
+                item.set_checked(*a == s.appearance);
+            }
+        }
+        if changed(|a, b| a.language == b.language) {
+            for (l, item) in &self.languages {
+                item.set_checked(*l == s.language);
+            }
         }
     }
 
@@ -317,29 +346,26 @@ impl Items {
     }
 
     fn show_brightness(&mut self, t: &Strings, percent: u32) {
-        if self.brightness_now != percent {
-            self.brightness_now = percent;
-            self.brightness_line.set_text((t.brightness)(percent));
-            self.brightness_menu.set_text((t.brightness)(percent));
-        }
-        for (n, item) in &self.brightness_steps {
-            item.set_checked(*n == percent);
-        }
+        self.brightness_now = percent;
         #[cfg(target_os = "macos")]
         if let Some(slider) = &self.slider {
             slider.set(percent);
+            return;
+        }
+        self.brightness_menu.set_text((t.brightness)(percent));
+        for (n, item) in &self.brightness_steps {
+            item.set_checked(*n == percent);
         }
     }
 
-    /// Puts the brightness slider under its line, telling `control` each value it is dragged to.
+    /// Puts the brightness slider under Rotate Picture 180°, telling `control` each value it is dragged to.
     #[cfg(target_os = "macos")]
     fn add_slider(&mut self, menu: &Menu, t: &Strings, percent: u32, control: impl Fn(u32) + 'static) {
         use tray_icon::menu::ContextMenu;
         self.brightness_now = percent;
-        let line = (t.brightness)(percent);
-        self.brightness_line.set_text(&line);
         let range = (config::BRIGHTNESS_MIN, 100);
-        self.slider = platform::MenuSlider::insert(menu.ns_menu(), &line, percent, range, 5, control);
+        let show: fn(u32) -> String = |p| format!("{p}%");
+        self.slider = platform::MenuSlider::insert(menu.ns_menu(), t.rotate, t.brightness_title, percent, range, 5, show, control);
     }
 
     fn brightness_for(&self, id: &MenuId) -> Option<u32> {

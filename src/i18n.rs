@@ -234,7 +234,9 @@ pub struct Strings {
     pub horizontal: &'static str,
     pub vertical: &'static str,
     pub rotate: &'static str,
-    /// The panel's brightness in percent, over the slider or as its submenu.
+    /// Before the brightness slider.
+    pub brightness_title: &'static str,
+    /// The panel's brightness in percent, as the submenu where there is no slider.
     pub brightness: fn(u32) -> String,
     pub floating_window: &'static str,
     pub window_off: &'static str,
@@ -580,6 +582,7 @@ pub static EN: Strings = Strings {
     horizontal: "Horizontal",
     vertical: "Vertical",
     rotate: "Rotate Picture 180°",
+    brightness_title: "Brightness",
     brightness: |p| format!("Panel Brightness: {p}%"),
     floating_window: "Floating Window",
     window_off: "Off",
@@ -967,6 +970,7 @@ pub static ZH_HANS: Strings = Strings {
     horizontal: "横向",
     vertical: "竖向",
     rotate: "画面旋转 180°",
+    brightness_title: "屏幕亮度",
     brightness: |p| format!("屏幕亮度：{p}%"),
     floating_window: "悬浮窗",
     window_off: "关闭",
