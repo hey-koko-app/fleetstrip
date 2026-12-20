@@ -162,9 +162,17 @@
 <br>倒计时
 </td>
 <td width="33%" valign="top">
+<img src="docs/images/widgets/lunar.webp" alt="农历" width="75%">
+<br>农历
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
 <img src="docs/images/widgets/media.webp" alt="图片和视频" width="75%">
 <br>图片和视频
 </td>
+<td width="33%"></td>
+<td width="33%"></td>
 </tr>
 </table>
 
@@ -177,7 +185,8 @@
 | **日出日落** | 任意城市的日出日落时间，以及太阳此刻的位置 |
 | **空气质量** | 任意城市的空气质量指数、颗粒物和气体，以及前后 24 小时的变化 |
 | **股票** | 任意代码的行情，来自 Yahoo 财经 |
-| **倒计时** | 距离新年或你定的日期还有几天，最后一天精确到秒 |
+| **倒计时** | 距离新年、节日或你定的日期还有几天，最后一天精确到秒 |
+| **农历** | 今天的农历日期、下一个节气和接下来的传统节日 |
 | **Claude Code** | 本机的 Claude Code 会话，有会话回复时亮起，可选系统通知或提示音 |
 | **Claude 用量** | Claude 套餐的 5 小时和每周上限用了多少，什么时候重置 |
 | **Claude Token 数** | Claude Code 今天和这一周用了多少 token，按 API 价格算值多少钱 |

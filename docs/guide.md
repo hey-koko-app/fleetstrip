@@ -13,7 +13,8 @@ how to install it, see the [README](../README.md).
 - [Each widget](#each-widget): [World Clock](#world-clock),
   [LLM Serving](#llm-serving), [Pictures & Videos](#pictures--videos),
   [Weather](#weather), [Sunrise & Sunset](#sunrise--sunset), [Air Quality](#air-quality),
-  [Stocks](#stocks), [Countdown](#countdown), [Claude Code](#claude-code),
+  [Stocks](#stocks), [Countdown](#countdown), [Chinese Calendar](#chinese-calendar),
+  [Claude Code](#claude-code),
   [Claude Usage](#claude-usage), [Claude Tokens](#claude-tokens),
   [Codex](#codex), [Codex Usage](#codex-usage), [Codex Tokens](#codex-tokens)
 
@@ -198,6 +199,7 @@ widgets never overlap. Each desktop has its own layout of each picture.
 | Air Quality | 2×1, 4×1, 2×2, 4×2, 4×4 |
 | Stocks | 2×1, 4×1, 2×2, 4×2, 4×3, 4×4 |
 | Countdown | 2×1, 4×1, 2×2, 4×2 |
+| Chinese Calendar | 2×1, 4×1, 2×2, 4×2, 4×4 |
 | Claude Code | 4×1, 2×2, 4×2, 4×3, 4×4, 4×6, 8×2, 8×3, 8×4 |
 | Claude Usage | 2×1, 4×1, 2×2, 4×2, 4×3, 4×4 |
 | Claude Tokens | 2×1, 4×1, 2×2, 4×2, 4×3, 4×4 |
@@ -424,14 +426,31 @@ The days until a date: the next New Year's Day unless you choose another, with
 how much of the year has gone on a wide card. On the last day it counts down
 the hours, minutes and seconds, on the day it says so, and after a date that
 comes once it counts the days since. While editing, right-click it for
-**Name…** and **Date…**: a date such as `2027-02-06`, or a month and day such
-as `12-25` to count down to every year.
+**Name…** and **Date…**: a date such as `2027-02-06`, or, to count down to
+every year, a month and day such as `12-25`, a festival or solar term by name
+(`Spring Festival`, `Mid-Autumn Festival`, `Winter Solstice`, or in Chinese,
+`春节`, `中秋`, `冬至`), or a lunar date such as `lunar 3-8`. A festival or
+solar term names the countdown unless you name it.
 
 ```toml
 widget = "countdown"
-title = "Spring Festival"  # left out: New Year, or Countdown for another date
-date = "2027-02-06"        # left out: New Year's Day
+title = "Mum's birthday"   # left out: New Year, the festival or term, or Countdown
+date = "lunar 3-8"         # left out: New Year's Day
 ```
+
+### Chinese Calendar
+
+<img src="images/widgets/lunar.webp" alt="Chinese Calendar" width="400">
+
+Today in the Chinese calendar: the lunar date and the year's stem, branch and
+animal, the coming solar term, and the coming traditional festivals (New
+Year's Eve, the Spring and Lantern Festivals, Qingming, the Dragon Boat
+Festival, Qixi, the Mid-Autumn Festival, Double Ninth, Laba), with how many
+days until each. Worked out on this Mac, from the Hong Kong Observatory's
+tables of lunar months and solar terms, for the lunar years 1901 to 2099;
+`scripts/lunar-tables.py` makes the tables again. Chinese text on this card
+is written in the rounded Yuanti SC, one of the fonts macOS downloads by
+itself; until it has, PingFang SC stands in.
 
 ### Claude Code
 
