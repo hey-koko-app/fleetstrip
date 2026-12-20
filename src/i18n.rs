@@ -1197,7 +1197,7 @@ mod tests {
 
     #[test]
     fn dates() {
-        let t = LocalTime { unix: 0, hour: 9, minute: 5, month: 12, day: 17, weekday: 4 };
+        let t = LocalTime { unix: 0, hour: 9, minute: 5, second: 0, month: 12, day: 17, weekday: 4 };
         assert_eq!((EN.date_and_weekday)(&t), "Thursday, Dec 17");
         assert_eq!((ZH_HANS.date)(&t), "12月17日");
         assert_eq!((ZH_HANS.weekday)(&t), "星期四");

@@ -8,6 +8,7 @@ pub struct LocalTime {
     pub unix: i64,
     pub hour: u32,
     pub minute: u32,
+    pub second: u32,
     /// 1 to 12.
     pub month: u32,
     pub day: u32,
@@ -30,6 +31,7 @@ impl LocalTime {
             unix,
             hour: tm.tm_hour as u32,
             minute: tm.tm_min as u32,
+            second: (tm.tm_sec as u32).min(59),
             month: tm.tm_mon as u32 + 1,
             day: tm.tm_mday as u32,
             weekday: tm.tm_wday as u32,

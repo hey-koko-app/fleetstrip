@@ -96,7 +96,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     match mode {
         "demo-local" => {
             local = demo_local();
-            now = LocalTime { unix: 0, hour: 14, minute: 32, month: 12, day: 17, weekday: 4 };
+            now = LocalTime { unix: 0, hour: 14, minute: 32, second: 47, month: 12, day: 17, weekday: 4 };
         }
         "demo" | "demo-square" | "demo-widgets" | "widget" => {
             local = demo_local();
@@ -105,7 +105,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 history.insert(u.id.clone(), work(10 + n as u64, u.gpu.unwrap_or(0.0), None));
             }
             fleet = Some(Fleet { units });
-            now = LocalTime { unix: 0, hour: 14, minute: 32, month: 12, day: 17, weekday: 4 };
+            now = LocalTime { unix: 0, hour: 14, minute: 32, second: 47, month: 12, day: 17, weekday: 4 };
         }
         "local" | "live" | "calibration" | "square" => {
             let machines = ssh::Client::new();
