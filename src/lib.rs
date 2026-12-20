@@ -29,3 +29,4 @@ pub mod snapshot;
 pub mod theme;
 pub mod timefmt;
 pub mod widgets;
+pub mod zones;

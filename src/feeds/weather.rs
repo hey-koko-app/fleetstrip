@@ -109,6 +109,8 @@ struct Place {
     name: String,
     latitude: f64,
     longitude: f64,
+    /// Its time zone, such as Asia/Shanghai, when the geocoder says.
+    zone: Option<String>,
 }
 
 struct Entry {
@@ -252,7 +254,7 @@ fn locate(city: &str, lang: Lang) -> Result<Option<Place>, String> {
         c => c.to_string(),
     };
     if let Some((latitude, longitude)) = coordinates(&name) {
-        return Ok(Some(Place { name, latitude, longitude }));
+        return Ok(Some(Place { name, latitude, longitude, zone: None }));
     }
     #[derive(Deserialize)]
     struct Reply {
@@ -264,6 +266,8 @@ fn locate(city: &str, lang: Lang) -> Result<Option<Place>, String> {
         name: String,
         latitude: f64,
         longitude: f64,
+        #[serde(default)]
+        timezone: Option<String>,
     }
     let language = match lang {
         Lang::ZhHans => "zh",
@@ -273,7 +277,13 @@ fn locate(city: &str, lang: Lang) -> Result<Option<Place>, String> {
     let query = name.split(',').next().unwrap_or(&name).trim();
     let url = format!("https://geocoding-api.open-meteo.com/v1/search?name={}&count=1&language={language}&format=json", encode(query));
     let reply: Reply = serde_json::from_slice(&get(&url, TIMEOUT)?).map_err(|e| e.to_string())?;
-    Ok(reply.results.into_iter().next().map(|f| Place { name: f.name, latitude: f.latitude, longitude: f.longitude }))
+    Ok(reply.results.into_iter().next().map(|f| Place { name: f.name, latitude: f.latitude, longitude: f.longitude, zone: f.timezone }))
+}
+
+/// A city's name as the geocoder gives it in `lang`, and its time zone.
+/// Ok(None) when there is no such place, or the geocoder knows no zone for it.
+pub fn find_zone(city: &str, lang: Lang) -> Result<Option<(String, String)>, String> {
+    Ok(locate(city, lang)?.and_then(|p| Some((p.name, p.zone?))))
 }
 
 /// Days since 1970-01-01 of a date written "YYYY-MM-DD", for its weekday.

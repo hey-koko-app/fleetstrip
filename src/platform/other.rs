@@ -29,6 +29,21 @@ pub fn preferred_languages() -> Vec<String> {
         .collect()
 }
 
+/// How many seconds clocks in the time zone called `zone` are ahead of UTC at
+/// `unix`, as the system's `date` works it out. None for a name it does not know.
+pub fn utc_offset(zone: &str, unix: i64) -> Option<i32> {
+    let known = ["/usr/share/zoneinfo", "/usr/lib/zoneinfo"].iter().any(|d| Path::new(d).join(zone).is_file());
+    if !known || zone.contains("..") {
+        return None;
+    }
+    let out = std::process::Command::new("date").env("TZ", zone).args(["-d", &format!("@{unix}"), "+%z"]).output().ok()?;
+    let text = String::from_utf8(out.stdout).ok()?;
+    let z = text.trim();
+    let sign = if z.starts_with('-') { -1 } else { 1 };
+    let (h, m) = (z.get(1..3)?.parse::<i32>().ok()?, z.get(3..5)?.parse::<i32>().ok()?);
+    Some(sign * (h * 3600 + m * 60))
+}
+
 pub fn system_dark() -> bool {
     false
 }

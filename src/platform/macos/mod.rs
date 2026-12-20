@@ -97,6 +97,21 @@ fn global_preference(key: &str) -> Option<String> {
 
 /// Whether the system appearance is dark right now. Reads the global preference
 /// that System Settings writes, also when it switches by itself at dusk and dawn.
+/// How many seconds clocks in the time zone called `zone` (Asia/Tokyo, UTC)
+/// are ahead of UTC at `unix`. None for a name the system does not know.
+pub fn utc_offset(zone: &str, unix: i64) -> Option<i32> {
+    use core_foundation_sys::base::kCFAllocatorDefault;
+    use core_foundation_sys::timezone::{CFTimeZoneCreateWithName, CFTimeZoneGetSecondsFromGMT};
+    // CoreFoundation counts time from 2001-01-01.
+    const SINCE_2001: f64 = 978_307_200.0;
+    let name = cf::string(zone);
+    // SAFETY: a valid string; the zone returned is owned by Cf.
+    unsafe {
+        let tz = Cf::owned(CFTimeZoneCreateWithName(kCFAllocatorDefault, name.ptr() as CFStringRef, 0) as CFTypeRef)?;
+        Some(CFTimeZoneGetSecondsFromGMT(tz.ptr() as _, unix as f64 - SINCE_2001).round() as i32)
+    }
+}
+
 pub fn system_dark() -> bool {
     global_preference("AppleInterfaceStyle").is_some_and(|v| v.eq_ignore_ascii_case("dark"))
 }
