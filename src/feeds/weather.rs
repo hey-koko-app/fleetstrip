@@ -84,6 +84,9 @@ pub struct Sun {
 pub struct Forecast {
     /// The place as the geocoder names it, in the language asked for.
     pub place: String,
+    /// Where it is, in degrees north and east.
+    pub latitude: f64,
+    pub longitude: f64,
     /// How many seconds the place's clocks are ahead of UTC.
     pub offset: i32,
     pub temp: f64,
@@ -414,6 +417,8 @@ fn forecast(place: &Place) -> Result<Forecast, String> {
         .collect();
     Ok(Forecast {
         place: place.name.clone(),
+        latitude: place.latitude,
+        longitude: place.longitude,
         offset: r.utc_offset_seconds,
         temp: r.current.temperature_2m,
         sky: Sky::from_code(r.current.weather_code),

@@ -848,6 +848,8 @@ fn demo_forecast(chinese: bool) -> Forecast {
     let suns = [(7 * 60 + 14, 16 * 60 + 21, 32_826.0), (7 * 60 + 15, 16 * 60 + 21, 32_814.0), (7 * 60 + 15, 16 * 60 + 22, 32_806.0)];
     Forecast {
         place: if chinese { "芝加哥" } else { "Chicago" }.into(),
+        latitude: 41.85,
+        longitude: -87.65,
         offset: -6 * 3600,
         temp: -1.0,
         sky: Sky::PartlyCloudy,
