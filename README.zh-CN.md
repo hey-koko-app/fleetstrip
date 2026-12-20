@@ -19,7 +19,7 @@
 - **多个桌面**：想要几组小组件就建几个桌面，在菜单栏里切换，或者在悬浮窗上滑动切换。
 - **也能放在 Mac 屏幕上**：悬浮窗显示同样的画面，或者一块方形的小组件，没接长条屏也能用。
 - **占用低**：在 Mac mini 上约占单核 CPU 的 3%、内存约 40 MB。免驱动、免管理员权限。
-- **只读**：对各台机器只读不写；只有加了天气、股票或 Claude 用量小组件之后才会联网。
+- **只读**：对各台机器只读不写；只有加了天气、股票、Claude 用量或 Codex 用量小组件之后才会联网。
 - **中文和英文，浅色和深色。**
 
 ## 小组件
@@ -114,6 +114,20 @@
 </tr>
 <tr>
 <td width="33%" valign="top">
+<img src="docs/images/widgets/codex.webp" alt="Codex" width="100%">
+<br><b>Codex</b>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/codex-usage.webp" alt="Codex 用量" width="100%">
+<br><b>Codex 用量</b>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/codex-tokens.webp" alt="Codex Token 数" width="100%">
+<br><b>Codex Token 数</b>
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
 <img src="docs/images/widgets/weather.webp" alt="天气" width="100%">
 <br><b>天气</b>
 </td>
@@ -138,6 +152,9 @@
 | **Claude Code** | 本机的 Claude Code 会话，有会话回复时亮起，可选系统通知或提示音 |
 | **Claude 用量** | Claude 套餐的 5 小时和每周上限用了多少，什么时候重置 |
 | **Claude Token 数** | Claude Code 今天和这一周用了多少 token，按 API 价格算值多少钱 |
+| **Codex** | 本机的 Codex 会话（Codex 桌面版、终端或 VS Code），有会话回复时亮起 |
+| **Codex 用量** | ChatGPT 套餐的 Codex 上限用了多少，什么时候重置 |
+| **Codex Token 数** | Codex 今天和这一周用了多少 token，按模型分 |
 | **图片和视频** | 一个文件夹里的照片、动图和视频轮流显示 |
 
 小组件只在正在显示时才读取数据。每个小组件的数据从哪里来，见[使用说明](docs/guide.zh-CN.md#各个小组件)。

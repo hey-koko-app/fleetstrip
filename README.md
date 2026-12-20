@@ -26,7 +26,7 @@ NVIDIA DGX Sparks.
 - **Light**: about 3% of one CPU core and 40 MB of memory on a Mac mini. No
   drivers, no admin rights.
 - **Read-only**: it only ever reads from your machines, and goes online only
-  for the weather, stocks and Claude Usage widgets, once you add one.
+  for the weather, stocks, Claude Usage and Codex Usage widgets, once you add one.
 - **English and 简体中文, light and dark.**
 
 ## Widgets
@@ -121,6 +121,20 @@ Every widget on its own:
 </tr>
 <tr>
 <td width="33%" valign="top">
+<img src="docs/images/widgets/codex.webp" alt="Codex" width="100%">
+<br><b>Codex</b>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/codex-usage.webp" alt="Codex Usage" width="100%">
+<br><b>Codex Usage</b>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/codex-tokens.webp" alt="Codex Tokens" width="100%">
+<br><b>Codex Tokens</b>
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
 <img src="docs/images/widgets/weather.webp" alt="Weather" width="100%">
 <br><b>Weather</b>
 </td>
@@ -145,6 +159,9 @@ Every widget on its own:
 | **Claude Code** | The Claude Code sessions on this Mac, lighting up when one replies, with a notification or sound if you like |
 | **Claude Usage** | How much of your Claude plan's 5-hour and weekly limits is used, and when they reset |
 | **Claude Tokens** | The tokens Claude Code used today and this week, and what they would cost at API prices |
+| **Codex** | The Codex threads on this Mac, in the Codex app, a terminal or VS Code, lighting up when one replies |
+| **Codex Usage** | How much of your ChatGPT plan's Codex limits is used, and when they reset |
+| **Codex Tokens** | The tokens Codex used today and this week, by model |
 | **Pictures & Videos** | A folder of photos, animated pictures and videos taking turns |
 
 A widget reads its data only while it is on show. The

@@ -13,7 +13,8 @@ how to install it, see the [README](../README.md).
 - [Each widget](#each-widget): [LLM Serving](#llm-serving),
   [Pictures & Videos](#pictures--videos), [Weather](#weather),
   [Stocks](#stocks), [Claude Code](#claude-code),
-  [Claude Usage](#claude-usage), [Claude Tokens](#claude-tokens)
+  [Claude Usage](#claude-usage), [Claude Tokens](#claude-tokens),
+  [Codex](#codex), [Codex Usage](#codex-usage), [Codex Tokens](#codex-tokens)
 
 ## The menu
 
@@ -39,6 +40,7 @@ machines or sparkDash are connected, and offers:
   [Widgets and layouts](#widgets-and-layouts).
 - **Claude Code**: a macOS notification, or a sound, when a Claude Code session
   replies. Both are off until you choose them.
+- **Codex**: the same when a Codex thread replies.
 - **Appearance**: match the system, light or dark.
 - **Language**: match the system, English or 简体中文.
 - **Edit Settings…**: opens the settings file. Changes apply within a few seconds.
@@ -174,6 +176,9 @@ widgets never overlap. Each desktop has its own layout of each picture.
 | Claude Code | 4×1, 2×2, 4×2, 4×3, 4×4, 4×6, 8×2, 8×3, 8×4 |
 | Claude Usage | 2×1, 4×1, 2×2, 4×2, 4×3, 4×4 |
 | Claude Tokens | 2×1, 4×1, 2×2, 4×2, 4×3, 4×4 |
+| Codex | 4×1, 2×2, 4×2, 4×3, 4×4, 4×6, 8×2, 8×3, 8×4 |
+| Codex Usage | 2×1, 4×1, 2×2, 4×2, 4×3, 4×4 |
+| Codex Tokens | 2×1, 4×1, 2×2, 4×2, 4×3, 4×4 |
 | Pictures & Videos | any, from 2×2 |
 
 ### Editing a layout
@@ -193,7 +198,8 @@ square), and the panel follows each change:
 ### What is read, and when
 
 What a widget needs (weather, quotes, Claude's usage and tokens, the Claude
-Code sessions, pictures and videos) is read only while it is on show: on the
+Code sessions, Codex's threads, usage and tokens, pictures and videos) is read
+only while it is on show: on the
 desktop shown, in the panel's picture while a panel is connected and in the
 floating window's while the window is open, or in the layout being edited. A
 widget on no picture on show reads nothing. When you leave a desktop, its
@@ -394,3 +400,63 @@ Claude Code, and other machines, are not counted.
 
 Most of the tokens are cache reads: each request reads the conversation so far
 again from the cache, at a tenth of the price or less.
+
+### Codex
+
+<img src="images/widgets/codex.webp" alt="Codex" width="400">
+
+Lists the Codex threads used on this Mac in the last day, in the Codex app, in
+a terminal or in VS Code, as Codex itself keeps them: each thread's name,
+folder and where it runs come from Codex's database (`~/.codex/state_5.sqlite`,
+read with the system's `sqlite3`, read-only), and whether it is working from
+the file Codex keeps of each thread, of which only the lines that say a task
+started or ended are taken. Nothing of what was said is kept, and nothing
+leaves the Mac.
+
+A thread whose task ends has replied, as in the Claude Code widget: its row and
+the widget's border light up, blinking for the first ten seconds, until you
+give it a new task or click it in the floating window, or for half an hour at
+most. A click also opens the thread in the Codex app. The menu's **Codex**
+submenu adds a notification or a sound for each reply:
+
+```toml
+[codex]
+notify = false   # a macOS notification when a thread replies
+sound = false    # a sound when a thread replies
+```
+
+A task with nothing written for half an hour counts as ended: Codex was quit
+while it worked. Codex's files are its own and not documented, so a later
+version of Codex may change them; threads FleetStrip cannot read are left out.
+
+### Codex Usage
+
+<img src="images/widgets/codex-usage.webp" alt="Codex Usage" width="400">
+
+Shows how much of the ChatGPT plan's Codex limits is used, as Codex shows it:
+the 5-hour window and the week on paid plans, 30 days on the free plan, with
+when each starts again. The bars, the mark across them and the colours work as
+in [Claude Usage](#claude-usage).
+
+FleetStrip asks Codex itself: it runs `codex app-server`, the interface Codex's
+own app and editor extensions use, asks which account is signed in and what its
+limits are, and stops it; every 5 minutes while a Codex thread on this Mac is
+working, and every hour otherwise. Codex answers with its own sign-in:
+FleetStrip never reads the sign-in, and no model is called. It finds `codex`
+where its installers put it, on the `PATH`, or inside the Codex app. Signed out,
+or signed in with an API key, the widget says so. The limits count every Codex
+on the plan, not only this Mac.
+
+### Codex Tokens
+
+<img src="images/widgets/codex-tokens.webp" alt="Codex Tokens" width="400">
+
+Counts the tokens Codex used on this Mac today and on each of the last seven
+days, from the files Codex keeps of its threads in `~/.codex/sessions` (and
+`archived_sessions`): input, output and cache reads, by model, named as Codex
+names them. OpenAI counts what a request reads from the cache as part of its
+input; here it counts as cache reads only. Codex keeps no price list, so no cost
+is shown.
+
+As for Claude Tokens, only each response's token counts, model and time are
+read, never what was said, at low priority on a thread of its own.

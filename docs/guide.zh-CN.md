@@ -11,7 +11,8 @@ FleetStrip 的全部功能和设置方法。FleetStrip 是什么、怎么安装�
 - [小组件和布局](#小组件和布局)
 - [各个小组件](#各个小组件)：[LLM 推理](#llm-推理)、[图片和视频](#图片和视频)、
   [天气](#天气)、[股票](#股票)、[Claude Code](#claude-code)、
-  [Claude 用量](#claude-用量)、[Claude Token 数](#claude-token-数)
+  [Claude 用量](#claude-用量)、[Claude Token 数](#claude-token-数)、
+  [Codex](#codex)、[Codex 用量](#codex-用量)、[Codex Token 数](#codex-token-数)
 
 ## 菜单
 
@@ -31,6 +32,7 @@ FleetStrip 只在菜单栏显示一个图标，菜单里有：
   见[桌面](#桌面)
 - **编辑布局…**：排列小组件、管理桌面，见[小组件和布局](#小组件和布局)
 - **Claude Code**：Claude Code 会话回复时发送系统通知或播放提示音，默认都不开
+- **Codex**：Codex 会话回复时同样可以发通知或播放提示音
 - **外观**：跟随系统、浅色、深色
 - **语言**：跟随系统、English、简体中文
 - **编辑设置…**：打开设置文件，保存后几秒内生效
@@ -149,6 +151,9 @@ Windows 需要装好 OpenSSH 服务器。`fleetstrip snapshot out.png live` 会�
 | Claude Code | 4×1、2×2、4×2、4×3、4×4、4×6、8×2、8×3、8×4 |
 | Claude 用量 | 2×1、4×1、2×2、4×2、4×3、4×4 |
 | Claude Token 数 | 2×1、4×1、2×2、4×2、4×3、4×4 |
+| Codex | 4×1、2×2、4×2、4×3、4×4、4×6、8×2、8×3、8×4 |
+| Codex 用量 | 2×1、4×1、2×2、4×2、4×3、4×4 |
+| Codex Token 数 | 2×1、4×1、2×2、4×2、4×3、4×4 |
 | 图片和视频 | 不小于 2×2 的任意尺寸 |
 
 ### 编辑布局
@@ -165,7 +170,8 @@ Windows 需要装好 OpenSSH 服务器。`fleetstrip snapshot out.png live` 会�
 
 ### 什么时候读取数据
 
-小组件背后的数据（天气、行情、Claude 用量和 Token 数、Claude Code 会话、图片和视频）只在
+小组件背后的数据（天气、行情、Claude 用量和 Token 数、Claude Code 会话、Codex 的会话、用量和
+Token 数、图片和视频）只在
 它正在显示时才读取：在正显示的桌面上，连着长条屏时它在长条屏的画面里，悬浮窗开着时它在悬浮窗
 的画面里，或者它在正在编辑的布局里。不在任何显示中画面上的小组件什么也不读。离开一个桌面后，
 它的小组件还会继续读 5 分钟，切回来时数据已经准备好；图片和视频则立刻停下，切回来时接着
@@ -332,3 +338,51 @@ token 计费，所以这个金额只是个参照。
 
 大部分 token 是缓存读取：每次请求都会从缓存里重新读一遍之前的对话，价格是正常输入的十分之一
 甚至更低。
+
+### Codex
+
+<img src="images/widgets/codex.webp" alt="Codex" width="400">
+
+列出最近一天在本机用过的 Codex 会话，不管是在 Codex 桌面版、终端还是 VS Code 里，数据来自
+Codex 自己保存的记录：会话的标题、文件夹、在哪里运行，读自 Codex 的数据库
+（`~/.codex/state_5.sqlite`，用系统自带的 `sqlite3` 只读打开）；是否在工作，读自 Codex 给每个
+会话保存的文件，而且只看其中“任务开始”和“任务结束”的那几行。不保留任何对话内容，也不发到别处。
+
+会话的任务结束，就是回复了，和 Claude Code 小组件一样：这一行和整张卡片的边框会亮起，头 10
+秒闪烁，直到你给它新的任务，或者在悬浮窗里点一下它，最多亮半小时。点一下还会在 Codex 桌面版
+里打开这个会话。菜单里的 **Codex** 子菜单可以在每次回复时加一条系统通知或提示音：
+
+```toml
+[codex]
+notify = false   # 会话回复时发送系统通知
+sound = false    # 会话回复时播放提示音
+```
+
+半小时没有写入任何内容的任务算作已结束（Codex 在工作时被退出了）。这些文件是 Codex 内部使用的，
+没有公开文档，以后的版本可能会改；读不懂的会话不会显示。
+
+### Codex 用量
+
+<img src="images/widgets/codex-usage.webp" alt="Codex 用量" width="400">
+
+显示 ChatGPT 套餐的 Codex 上限用了多少，和 Codex 里看到的一样：付费套餐是 5 小时时段和本周，
+免费套餐是 30 天，以及各自什么时候重置。进度条、上面的竖线和颜色的含义与
+[Claude 用量](#claude-用量)相同。
+
+FleetStrip 直接问 Codex：运行 `codex app-server`（Codex 自己的桌面版和编辑器插件用的就是这个
+接口），问它登录的是哪个账号、上限用了多少，然后把它停掉；本机有 Codex 会话在工作时每 5 分钟
+问一次，否则每 60 分钟一次。回答用的是 Codex 自己的登录，FleetStrip 从不读取登录信息本身，
+也不调用模型。`codex` 从安装程序放的位置、`PATH` 或 Codex 桌面版里找。没登录或者用 API key
+登录时，小组件会说明原因。用量算的是这个套餐下所有的 Codex，不只是这台 Mac。
+
+### Codex Token 数
+
+<img src="images/widgets/codex-tokens.webp" alt="Codex Token 数" width="400">
+
+统计本机的 Codex 今天和过去七天每天用了多少 token，数据来自 Codex 在 `~/.codex/sessions`
+（以及 `archived_sessions`）里给每个会话保存的文件：输入、输出、缓存读取，并按模型分，模型名
+和 Codex 里显示的一样。OpenAI 把从缓存读取的部分也算进输入，这里只算作缓存读取。Codex 没有
+价格表，所以不显示金额。
+
+和 Claude Token 数一样，只读每次响应的 token 数、模型和时间，从不读对话内容，在单独的线程里
+以低优先级读取。

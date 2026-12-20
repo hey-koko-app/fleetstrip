@@ -85,6 +85,9 @@ to the gallery in both READMEs, in the group its menu puts it in.
 | `src/claude.rs` | The Claude Code sessions on this Mac, and which have replied |
 | `src/claude_usage.rs` | How much of the Claude plan's limits is used, as Claude Code's `/usage` hears it |
 | `src/claude_tokens.rs` | The tokens Claude Code used on this Mac, counted from its conversations |
+| `src/codex.rs` | The Codex threads on this Mac, and which have replied |
+| `src/codex_usage.rs` | How much of the ChatGPT plan's Codex limits is used, asked of `codex app-server` |
+| `src/codex_tokens.rs` | The tokens Codex used on this Mac, counted from its thread files |
 | `src/media.rs` | Pictures and videos for the media widget, read with ImageIO and AVFoundation |
 | `src/i18n.rs` | Every word the user sees, per language |
 | `src/theme.rs` | Light and dark colours |
