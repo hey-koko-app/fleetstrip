@@ -8,7 +8,7 @@ use crate::claude_usage;
 use crate::codex;
 use crate::media;
 use crate::desktop::{self, Desktop};
-use crate::config::{Appearance, ClaudeSettings, FleetSource, Language, Orientation, Store, WindowKind, WindowSettings};
+use crate::config::{Appearance, ReplySettings, FleetSource, Language, Orientation, Store, WindowKind, WindowSettings};
 use crate::feeds::{stocks, weather};
 use crate::fleet::{Fleet, sparkdash, ssh};
 use crate::floating;
@@ -56,12 +56,15 @@ pub struct Status {
     pub showing: usize,
     /// The machines of the fleet, by the names they are shown with.
     pub units: Vec<String>,
-    pub claude: ClaudeSettings,
+    pub claude: ReplySettings,
+    pub codex: ReplySettings,
 }
 
-/// Claude Code sessions that just replied, and what to do about it besides the widget.
+/// Claude Code sessions or Codex threads that just replied, and what to do about it besides the widget.
 pub struct Replies {
     pub sessions: Vec<Session>,
+    /// Whether they are Codex's.
+    pub codex: bool,
     pub notify: bool,
     pub sound: bool,
 }
@@ -101,7 +104,8 @@ enum Command {
     Switch(Move),
     /// A click on the floating window, at this point of its picture.
     Click((f64, f64)),
-    Claude(ClaudeSettings),
+    Claude(ReplySettings),
+    Codex(ReplySettings),
     Stop,
 }
 
@@ -112,7 +116,7 @@ pub struct Engine {
 
 impl Engine {
     /// `on_status` hears what the menu shows; `on_frame` gets the floating
-    /// window's pictures; `on_reply` hears of Claude Code sessions that replied.
+    /// window's pictures; `on_reply` hears of Claude Code sessions and Codex threads that replied.
     pub fn start(
         on_status: impl Fn(Status) + Send + 'static,
         on_frame: impl Fn(Frame) + Send + 'static,
@@ -181,6 +185,11 @@ impl Engine {
                             Ok(Command::Click(point)) => w.click(point),
                             Ok(Command::Claude(c)) => {
                                 w.change(|s| s.claude = c);
+                                w.want_feeds();
+                                false
+                            }
+                            Ok(Command::Codex(c)) => {
+                                w.change(|s| s.codex = c);
                                 w.want_feeds();
                                 false
                             }
@@ -254,8 +263,12 @@ impl Engine {
         let _ = self.tx.send(Command::Click(point));
     }
 
-    pub fn set_claude(&self, settings: ClaudeSettings) {
+    pub fn set_claude(&self, settings: ReplySettings) {
         let _ = self.tx.send(Command::Claude(settings));
+    }
+
+    pub fn set_codex(&self, settings: ReplySettings) {
+        let _ = self.tx.send(Command::Codex(settings));
     }
 
     /// Keeps the desktops as edited, with the one at `current` chosen.
@@ -541,9 +554,9 @@ impl Worker {
         let lingering = self.lingering.iter().flat_map(|(_, w)| w.iter().cloned());
         let widgets: Vec<Widget> = self.shown_widgets.iter().cloned().chain(lingering).collect();
         let (mut cities, mut symbols) = (Vec::new(), Vec::new());
-        let c = self.store.current.claude;
+        let (c, x) = (self.store.current.claude, self.store.current.codex);
         self.claude_wanted = c.notify || c.sound;
-        self.codex_wanted = false;
+        self.codex_wanted = x.notify || x.sound;
         (self.usage_wanted, self.codex_usage_wanted) = (false, false);
         let (mut tokens_wanted, mut codex_tokens_wanted) = (false, false);
         for w in widgets {
@@ -649,6 +662,7 @@ impl Worker {
             showing: self.showing(),
             units: self.machines_now.iter().flat_map(|f| f.units.iter().map(|u| u.name.clone())).collect(),
             claude: s.claude,
+            codex: s.codex,
         }
     }
 
@@ -710,11 +724,15 @@ impl Worker {
             let replied = self.claude.poll();
             let c = self.store.current.claude;
             if !replied.is_empty() && (c.notify || c.sound) {
-                (self.on_reply)(Replies { sessions: replied, notify: c.notify, sound: c.sound });
+                (self.on_reply)(Replies { sessions: replied, codex: false, notify: c.notify, sound: c.sound });
             }
         }
         if self.codex_wanted {
-            self.codex.poll();
+            let replied = self.codex.poll();
+            let c = self.store.current.codex;
+            if !replied.is_empty() && (c.notify || c.sound) {
+                (self.on_reply)(Replies { sessions: replied, codex: true, notify: c.notify, sound: c.sound });
+            }
         }
         let codex_working = self.codex.sessions().iter().any(|s| s.state == claude::State::Working);
         self.codex_usage.tick(self.codex_usage_wanted, codex_working);

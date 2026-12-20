@@ -1,7 +1,7 @@
 //! The menu bar app: an icon with a menu, the floating window, and the engine
 //! behind them; editing layouts and desktops in the floating window.
 
-use crate::config::{self, Appearance, ClaudeSettings, FleetSource, Language, Orientation, WindowKind, WindowSettings};
+use crate::config::{self, Appearance, ReplySettings, FleetSource, Language, Orientation, WindowKind, WindowSettings};
 use crate::desktop::{self, Desktop};
 use crate::editor::{Editor, Target};
 use crate::engine::{Engine, Frame, Move, PanelState, Replies, Status};
@@ -24,7 +24,7 @@ enum UserEvent {
     Frame(Frame),
     /// The floating window was moved or clicked.
     Window(floating::Event),
-    /// Claude Code sessions replied, and a notification or sound is wanted.
+    /// Claude Code sessions or Codex threads replied, and a notification or sound is wanted.
     Replied(Replies),
 }
 
@@ -60,6 +60,9 @@ struct Items {
     claude: Submenu,
     claude_notify: CheckMenuItem,
     claude_sound: CheckMenuItem,
+    codex: Submenu,
+    codex_notify: CheckMenuItem,
+    codex_sound: CheckMenuItem,
     about: MenuItem,
     quit: MenuItem,
 }
@@ -117,6 +120,9 @@ impl Items {
             claude: Submenu::new(t.claude_code, true),
             claude_notify: CheckMenuItem::new(t.claude_notify, true, false, None),
             claude_sound: CheckMenuItem::new(t.claude_sound, true, false, None),
+            codex: Submenu::new(t.codex, true),
+            codex_notify: CheckMenuItem::new(t.codex_notify, true, false, None),
+            codex_sound: CheckMenuItem::new(t.codex_sound, true, false, None),
             about: MenuItem::new(format!("FleetStrip {}", env!("CARGO_PKG_VERSION")), false, None),
             quit: MenuItem::new(t.quit, true, Some(Accelerator::new(Modifiers::META, Code::KeyQ))),
         }
@@ -139,6 +145,7 @@ impl Items {
             let _ = self.window.append(item);
         }
         let _ = self.claude.append_items(&[&self.claude_notify, &self.claude_sound]);
+        let _ = self.codex.append_items(&[&self.codex_notify, &self.codex_sound]);
         let _ = self.window.append(&PredefinedMenuItem::separator());
         for (_, item) in &self.window_sizes {
             let _ = self.window.append(item);
@@ -160,6 +167,7 @@ impl Items {
         }
         let _ = menu.append_items(&[
             &self.claude,
+            &self.codex,
             &self.appearance,
             &self.language,
             &PredefinedMenuItem::separator(),
@@ -181,6 +189,9 @@ impl Items {
         }
         self.claude_notify.set_text(t.claude_notify);
         self.claude_sound.set_text(t.claude_sound);
+        self.codex.set_text(t.codex);
+        self.codex_notify.set_text(t.codex_notify);
+        self.codex_sound.set_text(t.codex_sound);
         self.calibrate.set_text(t.show_calibration);
         self.orientation.set_text(t.orientation);
         for (o, item) in &self.orientations {
@@ -238,6 +249,8 @@ impl Items {
         self.rotate.set_checked(s.rotate_180);
         self.claude_notify.set_checked(s.claude.notify);
         self.claude_sound.set_checked(s.claude.sound);
+        self.codex_notify.set_checked(s.codex.notify);
+        self.codex_sound.set_checked(s.codex.sound);
         self.check_window(s.window.show, (s.window.fraction() * 100.0).round() as u32);
         for (a, item) in &self.appearances {
             item.set_checked(*a == s.appearance);
@@ -564,7 +577,7 @@ pub fn run() -> ! {
 
     let settings = config::Store::open().current;
     let mut lang = settings.language.resolve();
-    if settings.claude.notify {
+    if settings.claude.notify || settings.codex.notify {
         platform::ask_to_notify();
     }
     let mut items = Items::new(lang.strings());
@@ -605,8 +618,9 @@ pub fn run() -> ! {
             Event::UserEvent(UserEvent::Replied(r)) => {
                 let t = lang.strings();
                 if r.notify {
+                    let said = if r.codex { t.codex_replied } else { t.claude_replied };
                     for s in &r.sessions {
-                        platform::notify(&s.name, &(t.claude_replied)(s.folder()));
+                        platform::notify(&s.name, &said(s.folder()));
                     }
                 }
                 if r.sound {
@@ -807,11 +821,19 @@ pub fn run() -> ! {
                     return;
                 }
                 if e.id == items.claude_notify.id() || e.id == items.claude_sound.id() {
-                    let c = ClaudeSettings { notify: items.claude_notify.is_checked(), sound: items.claude_sound.is_checked() };
+                    let c = ReplySettings { notify: items.claude_notify.is_checked(), sound: items.claude_sound.is_checked() };
                     if c.notify && e.id == items.claude_notify.id() {
                         platform::ask_to_notify();
                     }
                     eng.set_claude(c);
+                    return;
+                }
+                if e.id == items.codex_notify.id() || e.id == items.codex_sound.id() {
+                    let c = ReplySettings { notify: items.codex_notify.is_checked(), sound: items.codex_sound.is_checked() };
+                    if c.notify && e.id == items.codex_notify.id() {
+                        platform::ask_to_notify();
+                    }
+                    eng.set_codex(c);
                     return;
                 }
                 if let Some(i) = items.desktop_for(&e.id) {

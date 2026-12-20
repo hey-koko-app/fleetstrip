@@ -142,6 +142,8 @@ pub struct Strings {
 
     // Panel: Codex
     pub codex: &'static str,
+    /// A notification's text, after the thread's name as its title.
+    pub codex_replied: fn(&str) -> String,
 
     // Panel: Claude usage
     pub claude_usage: &'static str,
@@ -313,9 +315,11 @@ pub struct Strings {
     /// On a picture of a desktop with no widgets.
     pub desktop_empty: &'static str,
 
-    // Menu: Claude Code
+    // Menu: Claude Code and Codex
     pub claude_notify: &'static str,
     pub claude_sound: &'static str,
+    pub codex_notify: &'static str,
+    pub codex_sound: &'static str,
 
     // Panel errors
     pub err_busy: &'static str,
@@ -493,6 +497,7 @@ pub static EN: Strings = Strings {
     claude_replied: |folder| format!("Claude replied · {folder}"),
 
     codex: "Codex",
+    codex_replied: |folder| format!("Codex replied · {folder}"),
 
     claude_usage: "Claude Usage",
     usage_session: "5-hour",
@@ -681,6 +686,8 @@ pub static EN: Strings = Strings {
 
     claude_notify: "Notify When Claude Replies",
     claude_sound: "Play a Sound When Claude Replies",
+    codex_notify: "Notify When Codex Replies",
+    codex_sound: "Play a Sound When Codex Replies",
 
     err_busy: "in use by another app (quit other panel software first)",
     err_no_endpoints: "unsupported USB interface",
@@ -873,6 +880,7 @@ pub static ZH_HANS: Strings = Strings {
     claude_replied: |folder| format!("Claude 回复了 · {folder}"),
 
     codex: "Codex",
+    codex_replied: |folder| format!("Codex 回复了 · {folder}"),
 
     claude_usage: "Claude 用量",
     usage_session: "5 小时",
@@ -1057,6 +1065,8 @@ pub static ZH_HANS: Strings = Strings {
 
     claude_notify: "回复时发送系统通知",
     claude_sound: "回复时播放提示音",
+    codex_notify: "回复时发送系统通知",
+    codex_sound: "回复时播放提示音",
 
     err_busy: "被其他程序占用（请先退出其他屏幕软件）",
     err_no_endpoints: "USB 接口不完整",
