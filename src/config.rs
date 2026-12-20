@@ -233,6 +233,10 @@ pub struct DisplaySettings {
     /// How bright the panel's picture is, in percent: 10 to 100. The panel has
     /// no control of its own backlight, so the picture itself is darkened.
     pub brightness: u32,
+    /// While a picture moves, send it with colour at half resolution (4:2:0),
+    /// which the panel decodes twice as fast, so videos play at 20 frames a
+    /// second instead of 10. Off, pictures always keep full colour resolution.
+    pub smooth_video: bool,
 }
 
 /// What the floating window shows.
@@ -284,7 +288,7 @@ impl Default for SparkDashSettings {
 
 impl Default for DisplaySettings {
     fn default() -> Self {
-        Self { orientation: Orientation::Horizontal, rotate_180: false, output_height: 400, brightness: 100 }
+        Self { orientation: Orientation::Horizontal, rotate_180: false, output_height: 400, brightness: 100, smooth_video: true }
     }
 }
 

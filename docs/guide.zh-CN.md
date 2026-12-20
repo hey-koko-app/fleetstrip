@@ -60,6 +60,7 @@ orientation = "horizontal"   # horizontal（横向）、vertical（竖向）
 rotate_180 = false
 output_height = 400          # 其他型号的 Trofeo Vision 屏可能需要改这个高度
 brightness = 100             # 亮度，10～100（百分比）
+smooth_video = true          # false：视频每秒 10 帧，色彩保持清晰
 
 [window]
 show = "off"           # off（关闭）、strip（横条）、square（方块）
@@ -254,11 +255,13 @@ size = [8, 4]
 - **图片**由 macOS 自己的 ImageIO 读取（JPEG、PNG、HEIC、GIF、TIFF、WebP 等），读的时候
   就缩小到组件的大小，并按拍摄时的方向摆正。动图（GIF、动态 PNG 和 WebP）按它自己的节奏动。
 - **视频**也由 macOS 自己的 AVFoundation 读取（MP4、MOV、M4V；H.264、HEVC、ProRes 等
-  macOS 能播放的格式），用硬件解码，缩放到组件的大小并摆正，以每秒 10 帧、按组件的播放速度、
+  macOS 能播放的格式），用硬件解码，缩放到组件的大小并摆正，以每秒 20 帧、按组件的播放速度、
   无声播放到结束；只有一个视频时会循环播放。
 - macOS 播放不了的格式（MKV、WebM、AVI 等）会被跳过，转成 MP4 就能显示。
 
-画面在动的时候，长条屏和悬浮窗每秒重画 10 次，平时是每秒 1 次。
+画面在动的时候，长条屏和悬浮窗每秒重画 20 次，平时是每秒 1 次；这时发给长条屏的画面把色彩
+降到一半分辨率（JPEG 4:2:0），屏幕解码快一倍，彩色文字会稍微发虚，画面一停就恢复清晰。
+在 `[display]` 里设 `smooth_video = false`，色彩始终保持全分辨率，画面每秒动 10 次。
 
 ### 天气
 

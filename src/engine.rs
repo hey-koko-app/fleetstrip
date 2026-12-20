@@ -320,8 +320,6 @@ impl Engine {
     }
 }
 
-/// The time between pictures while one moves.
-const FRAME: Duration = Duration::from_millis(1000 / media::FPS as u64);
 /// The time between pictures while only the wave through a working Claude Code
 /// session's words moves: five a second, which it is smooth enough at.
 const WAVE_FRAME: Duration = Duration::from_millis(200);
@@ -501,6 +499,7 @@ impl Worker {
             }
         }
         w.desktops = w.store.current.desktops();
+        w.media.set_fps(w.video_fps());
         w.fit_canvas();
         w.fahrenheit = w.store.current.weather.unit.fahrenheit();
         w.note_switch();
@@ -664,6 +663,7 @@ impl Worker {
     }
 
     fn settings_changed(&mut self) {
+        self.media.set_fps(self.video_fps());
         self.sparkdash.set_address(self.store.current.sparkdash_address());
         self.machines.set(&self.store.current.machines);
         self.lang = self.store.current.language.resolve();
@@ -744,7 +744,7 @@ impl Worker {
         self.machines_now = fleet;
         self.fleet_answers = shows_fleet;
         self.note_switch();
-        if self.switched.is_some_and(|t| t.elapsed() > TOAST + 2 * FRAME) {
+        if self.switched.is_some_and(|t| t.elapsed() > TOAST + 2 * self.frame_time()) {
             self.switched = None;
         }
         // A panel plugged in or out, another desktop, or one left long enough ago: other widgets want reading.
@@ -786,14 +786,28 @@ impl Worker {
         self.present((sampled - started).as_secs_f64() * 1e3);
     }
 
-    /// The time between pictures while one moves, or None: a video plays, a
-    /// picture fades into the next or another desktop came on show, every
-    /// `FRAME`; only a wave runs through a working session's words in the
-    /// Claude Code or Codex widget, every `WAVE_FRAME`.
+    /// Frames a second while a picture moves: fewer when pictures keep full colour resolution.
+    fn video_fps(&self) -> u32 {
+        if self.store.current.display.smooth_video { media::FPS } else { media::SHARP_FPS }
+    }
+
+    /// The time between pictures while one moves.
+    fn frame_time(&self) -> Duration {
+        Duration::from_millis(1000 / self.video_fps() as u64)
+    }
+
+    /// Whether a picture moves at full pace: a video plays, a picture fades
+    /// into the next, or another desktop came on show.
+    fn moving(&self) -> bool {
+        self.switched.is_some_and(|t| t.elapsed() < TOAST + 2 * self.frame_time()) || self.media.animating(Instant::now())
+    }
+
+    /// The time between pictures while one moves, or None: every `frame_time`
+    /// while `moving`; only a wave runs through a working session's words in
+    /// the Claude Code or Codex widget, every `WAVE_FRAME`.
     fn frame_gap(&self) -> Option<Duration> {
-        let switching = self.switched.is_some_and(|t| t.elapsed() < TOAST + 2 * FRAME);
-        if switching || self.media.animating(Instant::now()) {
-            return Some(FRAME);
+        if self.moving() {
+            return Some(self.frame_time());
         }
         let busy = |sessions: &[Session]| sessions.iter().any(|s| s.state == claude::State::Working);
         let working = (self.shown_widgets.contains(&Widget::Claude) && busy(self.claude.sessions()))
@@ -805,11 +819,11 @@ impl Worker {
     fn frame(&mut self) {
         // On time, the next a frame later; behind (the panel was slow), a frame from now.
         let now = Instant::now();
-        let gap = self.frame_gap().unwrap_or(FRAME);
+        let gap = self.frame_gap().unwrap_or(self.frame_time());
         self.next_frame = if self.next_frame + gap > now { self.next_frame + gap } else { now + gap };
         self.media_now = self.media.book();
         self.present(0.0);
-        if self.switched.is_some_and(|t| t.elapsed() > TOAST + 2 * FRAME) {
+        if self.switched.is_some_and(|t| t.elapsed() > TOAST + 2 * self.frame_time()) {
             self.switched = None;
         }
     }
@@ -843,7 +857,10 @@ impl Worker {
         if s.brightness() < 100 && self.calibrate_until.is_none() {
             output::dim(rgba.to_mut(), s.brightness());
         }
-        let Some(jpeg) = output::jpeg(&rgba, w, h) else { return };
+        // While a picture moves, colour at half resolution: the panel decodes such pictures twice as fast.
+        let smooth = s.display.smooth_video && self.calibrate_until.is_none() && self.moving();
+        let chroma = if smooth { output::Chroma::Half } else { output::Chroma::Full };
+        let Some(jpeg) = output::jpeg(&rgba, w, h, chroma) else { return };
         let encoded = Instant::now();
         if let Some(path) = &self.dump {
             let _ = std::fs::write(path, &jpeg);
@@ -851,12 +868,13 @@ impl Worker {
         let result = self.panel.as_mut().map(|p| p.send_jpeg(&jpeg));
         if self.timing {
             eprintln!(
-                "FleetStrip: sample {:.1} ms, window {:.1} ms, draw {:.1} ms, encode {:.1} ms ({} KB), send {:.1} ms",
+                "FleetStrip: sample {:.1} ms, window {:.1} ms, draw {:.1} ms, encode {:.1} ms ({} KB, {}), send {:.1} ms",
                 sample_ms,
                 (window_drawn - sampled).as_secs_f64() * 1e3,
                 (drawn - draw_start).as_secs_f64() * 1e3,
                 (encoded - drawn).as_secs_f64() * 1e3,
                 jpeg.len() / 1024,
+                chroma.name(),
                 encoded.elapsed().as_secs_f64() * 1e3
             );
         }

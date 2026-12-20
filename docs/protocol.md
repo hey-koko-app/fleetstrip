@@ -97,4 +97,7 @@ with 1920 × 400 pictures:
 
 Only about 4 MB/s cross the cable at those rates. FleetStrip sends one 4:4:4
 picture per second: full colour resolution keeps small coloured text sharp, and
-a status display has no need for more.
+a status display has no need for more. While a picture moves (a video, a
+picture fading into the next) it sends 4:2:0 pictures 20 times a second, as
+Thermalright's app does for its 24-frame videos; once the picture stands still,
+4:4:4 again.

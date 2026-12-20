@@ -73,6 +73,7 @@ orientation = "horizontal"   # horizontal, vertical
 rotate_180 = false
 output_height = 400          # other Trofeo Vision models may need another height
 brightness = 100             # 10 to 100 percent
+smooth_video = true          # false: videos at 10 frames a second, colour kept sharp
 
 [window]
 show = "off"           # off, strip, square
@@ -301,13 +302,17 @@ size = [8, 4]
   pace.
 - **Videos** are read by macOS too, with AVFoundation (MP4, MOV, M4V; H.264,
   HEVC, ProRes and the rest macOS plays), decoded in hardware, scaled to the
-  widget and turned upright. They play to their end at 10 frames a second, at
+  widget and turned upright. They play to their end at 20 frames a second, at
   the widget's speed and without sound; a video alone plays over and over.
 - Formats macOS does not play (MKV, WebM, AVI and the like) are passed over:
   convert them to MP4 to show them.
 
-While a picture moves, the panel and the window are drawn ten times a second
-instead of once.
+While a picture moves, the panel and the window are drawn 20 times a second
+instead of once, and the panel's pictures keep colour at half resolution
+(JPEG 4:2:0), which the panel decodes twice as fast: coloured text softens a
+little until the picture stands still again. With `smooth_video = false` in
+`[display]`, colour stays at full resolution and pictures move 10 times a
+second.
 
 ### Weather
 

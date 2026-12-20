@@ -727,6 +727,8 @@ pub static EN: Strings = Strings {
 # rotate_180     true for a panel mounted upside down
 # output_height  height of the picture sent to the panel: 400 for the 11.3\" panel (400 to 480)
 # brightness     the panel's brightness in percent, 10 to 100 (the picture is darkened)
+# smooth_video   true (default): moving pictures at 20 frames a second, colour at half resolution;
+#                false: 10 a second, colour always sharp
 #
 # [window]  a small window on this Mac's own screen, above other windows
 # show      off, strip (the panel's picture) or square (a square picture)
@@ -1109,6 +1111,8 @@ pub static ZH_HANS: Strings = Strings {
 # rotate_180     屏幕倒装时设为 true
 # output_height  发给屏幕的画面高度，11.3 寸屏是 400（可选 400～480）
 # brightness     屏幕亮度，百分比，10～100（调暗的是画面本身）
+# smooth_video   true（默认）：画面动的时候每秒 20 帧，色彩降到一半分辨率；
+#                false：每秒 10 帧，色彩始终清晰
 #
 # [window]  悬浮窗：显示在 Mac 自己的屏幕上，总在其他窗口之上
 # show      off（关闭）、strip（横条，与 USB 屏幕相同）、square（方块）

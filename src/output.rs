@@ -63,11 +63,32 @@ pub fn dim(rgba: &mut [u8], percent: u32) {
     }
 }
 
-/// Full colour resolution (4:4:4) keeps small coloured text sharp. Quality steps
-/// down only if the picture would exceed what the panel accepts.
-pub fn jpeg(rgba: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
+/// How finely a JPEG keeps colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Chroma {
+    /// 4:4:4, full resolution: small coloured text stays sharp. The panel
+    /// decodes about 13 such pictures a second.
+    Full,
+    /// 4:2:0, half resolution each way: coloured edges soften a little, and
+    /// the panel decodes about 26 a second.
+    Half,
+}
+
+impl Chroma {
+    /// As FLEETSTRIP_TIMING writes it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Chroma::Full => "4:4:4",
+            Chroma::Half => "4:2:0",
+        }
+    }
+}
+
+/// Encodes the picture, keeping colour as `chroma` says. Quality steps down
+/// only if the picture would exceed what the panel accepts.
+pub fn jpeg(rgba: &[u8], width: u32, height: u32, chroma: Chroma) -> Option<Vec<u8>> {
     for q in [95, 90, 85, 75, 60] {
-        let out = encode_moz(rgba, width, height, q)?;
+        let out = encode_moz(rgba, width, height, q, chroma)?;
         if out.len() < MAX_JPEG {
             return Some(out);
         }
@@ -77,14 +98,15 @@ pub fn jpeg(rgba: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
 
 /// libjpeg-turbo (through mozjpeg, set to its fastest baseline profile): SIMD on
 /// ARM and x86, and the C sources build without extra tools.
-fn encode_moz(rgba: &[u8], width: u32, height: u32, quality: u8) -> Option<Vec<u8>> {
+fn encode_moz(rgba: &[u8], width: u32, height: u32, quality: u8, chroma: Chroma) -> Option<Vec<u8>> {
     use mozjpeg::{ColorSpace, Compress};
     std::panic::catch_unwind(|| {
         let mut c = Compress::new(ColorSpace::JCS_EXT_RGBA);
         c.set_fastest_defaults();
         c.set_size(width as usize, height as usize);
         c.set_quality(quality as f32);
-        c.set_chroma_sampling_pixel_sizes((1, 1), (1, 1));
+        let side = if chroma == Chroma::Half { 2 } else { 1 };
+        c.set_chroma_sampling_pixel_sizes((side, side), (side, side));
         let mut c = c.start_compress(Vec::with_capacity(512 * 1024)).ok()?;
         c.write_scanlines(rgba).ok()?;
         c.finish().ok()
@@ -146,11 +168,22 @@ mod tests {
         assert_eq!(px, [200, 100, 1, 255]);
     }
 
+    /// The sampling factors of each component in a baseline JPEG's frame header.
+    fn sampling(j: &[u8]) -> Vec<u8> {
+        let at = j.windows(2).position(|w| w == [0xFF, 0xC0]).expect("baseline frame header");
+        let components = j[at + 9] as usize;
+        (0..components).map(|i| j[at + 11 + 3 * i]).collect()
+    }
+
     #[test]
-    fn encodes_a_baseline_jpeg() {
+    fn encodes_a_baseline_jpeg_with_the_colour_asked_for() {
         let rgba = vec![40u8; 1920 * 400 * 4];
-        let j = jpeg(&rgba, 1920, 400).unwrap();
-        assert_eq!(&j[0..2], &[0xFF, 0xD8]);
-        assert!(j.len() < MAX_JPEG);
+        let full = jpeg(&rgba, 1920, 400, Chroma::Full).unwrap();
+        assert_eq!(&full[0..2], &[0xFF, 0xD8]);
+        assert!(full.len() < MAX_JPEG);
+        assert_eq!(sampling(&full), [0x11, 0x11, 0x11]);
+        // Half: the brightness sampled twice as finely as the colour, each way.
+        let half = jpeg(&rgba, 1920, 400, Chroma::Half).unwrap();
+        assert_eq!(sampling(&half), [0x22, 0x11, 0x11]);
     }
 }

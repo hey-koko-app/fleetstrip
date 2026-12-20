@@ -11,13 +11,16 @@ use crate::layout::{Fit, Speed, Widget};
 use crate::render::Rect;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 use tiny_skia::{IntSize, Pixmap};
 
-/// Frames a second a video is played at: the panel shows about 13 at most.
-pub const FPS: u32 = 10;
+/// Frames a second a video is played at. The panel decodes about 26 pictures a
+/// second that keep colour at half resolution, as pictures that move do.
+pub const FPS: u32 = 20;
+/// Frames a second with `smooth_video` off: at full colour resolution the panel decodes about 13.
+pub const SHARP_FPS: u32 = 10;
 /// How long one picture takes to fade into the next.
 pub const FADE: Duration = Duration::from_millis(600);
 /// A folder with nothing to show is looked at again this often.
@@ -148,15 +151,21 @@ impl Drop for Player {
 }
 
 /// Plays what the media widgets on show want.
-#[derive(Default)]
 pub struct Client {
     players: HashMap<Want, Player>,
     marks: Arc<Marks>,
+    /// Frames a second videos play at, read by the players as they go.
+    fps: Arc<AtomicU32>,
 }
 
 impl Client {
     pub fn new() -> Self {
-        Self::default()
+        Self { players: HashMap::new(), marks: Arc::default(), fps: Arc::new(AtomicU32::new(FPS)) }
+    }
+
+    /// Sets the frames a second videos play at, also those playing.
+    pub fn set_fps(&self, fps: u32) {
+        self.fps.store(fps.max(1), Ordering::Relaxed);
     }
 
     /// Starts a player for each new want and stops those no longer wanted.
@@ -179,9 +188,10 @@ impl Client {
             // Back where it was, its last picture shown until the next is read.
             let frame = self.marks.lock().ok().and_then(|m| m.get(&want.path)?.frame.clone());
             let player = Player { shared: Arc::new(Mutex::new(Showing { frame, ..Showing::default() })), stop: Arc::default() };
-            let (w, shared, stop, marks) = (want.clone(), player.shared.clone(), player.stop.clone(), self.marks.clone());
-            let started =
-                std::thread::Builder::new().name("media".into()).spawn(move || run(&w, &shared, &stop, &Place { marks: &marks, key: &w.path }));
+            let (w, shared, stop, marks, fps) = (want.clone(), player.shared.clone(), player.stop.clone(), self.marks.clone(), self.fps.clone());
+            let started = std::thread::Builder::new()
+                .name("media".into())
+                .spawn(move || run(&w, &shared, &stop, &Place { marks: &marks, key: &w.path }, &fps));
             if let Err(e) = started {
                 eprintln!("FleetStrip: cannot start a media player: {e}");
                 continue;
@@ -312,7 +322,7 @@ fn resume(mark: &Mark, items: &[PathBuf], shuffled: bool) -> Option<(Vec<PathBuf
 /// One widget's thread: shows each picture for its seconds and plays each
 /// video to its end, then starts over, reading the folder again. It starts
 /// where its mark says, and keeps the mark up to date.
-fn run(want: &Want, shared: &Mutex<Showing>, stop: &AtomicBool, place: &Place) {
+fn run(want: &Want, shared: &Mutex<Showing>, stop: &AtomicBool, place: &Place, fps: &AtomicU32) {
     if want.path.is_empty() {
         trouble(shared, Problem::NotChosen);
         return;
@@ -361,7 +371,7 @@ fn run(want: &Want, shared: &Mutex<Showing>, stop: &AtomicBool, place: &Place) {
             place.item(order, item, from);
             if is_video(item) {
                 current = None;
-                match play(item, want, alone, from, place, shared, stop) {
+                match play(item, want, alone, from, place, shared, stop, fps) {
                     Some(played) => shown |= played,
                     None => unsupported = true,
                 }
@@ -434,14 +444,22 @@ fn moving(shared: &Mutex<Showing>, on: bool) {
 }
 
 /// Plays a video as macOS reads it, from `from` seconds into it, at the
-/// widget's speed, `FPS` frames a second at most; over and over if it is all
+/// widget's speed, `fps` frames a second at most; over and over if it is all
 /// there is. None if macOS cannot read it; else whether any frame was shown.
-fn play(file: &Path, want: &Want, again: bool, from: f64, place: &Place, shared: &Mutex<Showing>, stop: &AtomicBool) -> Option<bool> {
+#[allow(clippy::too_many_arguments)]
+fn play(
+    file: &Path,
+    want: &Want,
+    again: bool,
+    from: f64,
+    place: &Place,
+    shared: &Mutex<Showing>,
+    stop: &AtomicBool,
+    fps: &AtomicU32,
+) -> Option<bool> {
     let open = |from: f64| crate::platform::Video::open(file, want.size, want.fit.inside(), from);
     let mut video = open(from)?;
     let speed = want.speed.times();
-    // The video's seconds from one frame shown to the next.
-    let step = speed / FPS as f64;
     let mut frames = 0u64;
     // When the video was `origin` seconds in, and the time of the next frame wanted.
     let (mut start, mut origin, mut next) = (Instant::now(), from, from);
@@ -467,7 +485,9 @@ fn play(file: &Path, want: &Want, again: bool, from: f64, place: &Place, shared:
         }
         place.at(at);
         frames += 1;
-        // The next frame a step on; behind (a slow decoder), the one due now.
+        // The next frame a step on (the video's seconds from one frame shown to
+        // the next); behind (a slow decoder), the one due now.
+        let step = speed / fps.load(Ordering::Relaxed).max(1) as f64;
         next = (at + step).max(origin + start.elapsed().as_secs_f64() * speed) - 0.001;
     }
     moving(shared, false);

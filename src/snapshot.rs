@@ -313,7 +313,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         canvas.pixmap.save_png(&out).map_err(|e| format!("{out}: {e}"))?;
         let t = Instant::now();
         let (rgba, w, h) = output::orient(&canvas.pixmap, false, false, canvas.pixmap.height());
-        let jpeg = output::jpeg(&rgba, w, h).map(|j| j.len()).unwrap_or(0);
+        let jpeg = output::jpeg(&rgba, w, h, output::Chroma::Full).map(|j| j.len()).unwrap_or(0);
         println!(
             "{w}x{h}, JPEG {jpeg} bytes; draw {:.1} ms first, {:.1} ms cached; encode {:.1} ms",
             first.as_secs_f64() * 1e3,
