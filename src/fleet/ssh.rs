@@ -417,12 +417,13 @@ fn linux_script(ports: &[u16]) -> String {
     );
     if !ports.is_empty() {
         let list: Vec<String> = ports.iter().map(u16::to_string).collect();
+        // Of the model list only the first id is kept: one short line.
         s += &format!(
             "for p in {}; do \
              if m=$(curl -sf -m 1 http://127.0.0.1:$p/metrics 2>/dev/null); then \
              echo \"@@llm $p\"; printf \"%s\\n\" \"$m\" | grep -E \"{METRICS_PATTERN}\"; fi; \
              if [ $((i % {MODELS_EVERY})) -eq 0 ] && j=$(curl -sf -m 1 http://127.0.0.1:$p/v1/models 2>/dev/null); then \
-             echo \"@@models $p\"; printf \"%s\" \"$j\" | head -c 65536; echo; fi; \
+             echo \"@@models $p\"; printf \"%s\" \"$j\" | grep -oE \"\\\"id\\\" *: *\\\"[^\\\"]*\\\"\" | head -n 1; fi; \
              done; ",
             list.join(" ")
         );
@@ -760,10 +761,18 @@ fn parse_metrics(lines: &[&str]) -> Counters {
     c
 }
 
-/// The first model an OpenAI-style /v1/models lists, without its organisation.
-fn model_name(json: &str) -> Option<String> {
-    let v: serde_json::Value = serde_json::from_str(json.trim()).ok()?;
-    let id = v.get("data")?.get(0)?.get("id")?.as_str()?;
+/// The first model an OpenAI-style /v1/models lists, without its organisation:
+/// from the whole list (Windows), or from its first `"id": "…"` (Linux).
+fn model_name(text: &str) -> Option<String> {
+    let text = text.trim();
+    let id = match serde_json::from_str::<serde_json::Value>(text) {
+        Ok(v) => v.get("data")?.get(0)?.get("id")?.as_str()?.to_string(),
+        Err(_) => {
+            let rest = text.strip_prefix("\"id\"")?.trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?;
+            rest.split('"').next()?.to_string()
+        }
+    };
+    let id = id.as_str();
     let short = id.trim_end_matches('/').rsplit('/').next().unwrap_or(id);
     (!short.is_empty()).then(|| short.to_string())
 }
@@ -1001,5 +1010,7 @@ mod tests {
         assert_eq!(model_name("{\"data\":[{\"id\":\"Qwen/Qwen3-8B\"}]}").as_deref(), Some("Qwen3-8B"));
         assert_eq!(model_name("{\"data\":[]}"), None);
         assert_eq!(model_name("not json"), None);
+        assert_eq!(model_name("\"id\":\"org/DeepSeek-V4.1-Flash\"").as_deref(), Some("DeepSeek-V4.1-Flash"));
+        assert_eq!(model_name("\"id\" : \"llama\"").as_deref(), Some("llama"));
     }
 }
