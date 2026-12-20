@@ -121,6 +121,31 @@ Alerts come from the GPU's temperature (85 °C warns, 90 °C is critical) and
 the memory still available (under 3 GB warns, under 1.5 GB is critical). A
 Spark's whole-machine power is an estimate: GPU + 20 W.
 
+### Machines behind a head node
+
+When a cluster's machines are wired to its head node (the DGX Spark's CX7
+ports, say), the Mac can connect to the head alone and let the head read the
+others over that cable. Name the head in `via`, and write `ssh` as the head
+reaches the machine, from the head's own `~/.ssh/config`:
+
+```toml
+[[machines]]
+name = "DGX-Spark0"
+ssh = "me@spark0.local"
+head = true
+
+[[machines]]
+name = "DGX-Spark1"
+ssh = "DGX-Spark1"         # a Host in the head's ~/.ssh/config, or user@10.100.208.1
+via = "DGX-Spark0"         # the name of the machine to read it through
+```
+
+The head must reach each machine by key without a prompt: `ssh DGX-Spark1 true`
+should succeed on the head. The Mac then keeps one connection, to the head; the
+head runs the same read-only script on each machine with its own `ssh`, and
+tries a machine again five seconds after losing it. Both machines must run
+Linux. When the head is unreachable, so are the machines behind it.
+
 ## Desktops
 
 A desktop is a set of widgets with a name: one layout for the panel lying

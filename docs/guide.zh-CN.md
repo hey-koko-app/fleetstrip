@@ -102,6 +102,28 @@ Windows 需要装好 OpenSSH 服务器。`fleetstrip snapshot out.png live` 会�
 告警看 GPU 温度（85 °C 警告、90 °C 严重）和可用内存（低于 3 GB 警告、低于 1.5 GB 严重）。
 Spark 的整机功耗是估算值：GPU + 20 W。
 
+### 经由主节点读取
+
+集群里的机器和主节点之间有直连线（比如 DGX Spark 的 CX7 口）时，Mac 可以只连主节点，
+由主节点通过这条线读取其他机器。在 `via` 里写主节点的名字，`ssh` 写主节点连到这台机器的
+写法（按主节点自己的 `~/.ssh/config`）：
+
+```toml
+[[machines]]
+name = "DGX-Spark0"
+ssh = "me@spark0.local"
+head = true
+
+[[machines]]
+name = "DGX-Spark1"
+ssh = "DGX-Spark1"         # 主节点 ~/.ssh/config 里的 Host，或 user@10.100.208.1
+via = "DGX-Spark0"         # 经由哪台机器读取（填它的 name）
+```
+
+主节点要能用密钥免交互登录每台机器：先在主节点上确认 `ssh DGX-Spark1 true` 能成功。
+这样 Mac 只保持一条连到主节点的连接；主节点用自己的 `ssh` 在每台机器上运行同样的只读脚本，
+某台断开后 5 秒重试。两边都必须是 Linux。主节点连不上时，它后面的机器也会显示离线。
+
 ## 桌面
 
 桌面是一组有名字的小组件：长条屏横放时一套布局，竖放时一套，悬浮窗的方块一套。长条屏和
