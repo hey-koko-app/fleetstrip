@@ -9,6 +9,7 @@ use crate::feeds::stocks;
 use crate::floating::Pointer;
 use crate::i18n::{Lang, Strings};
 use crate::layout::{Board, Fit, Kind, Preset, Speed, Widget};
+use crate::panel::trofeo::Identity;
 use crate::{floating, icon, platform};
 use platform::LoginItem;
 use tao::event::{Event, StartCause};
@@ -256,7 +257,7 @@ impl Items {
         let t = s.lang.strings();
         self.show_desktops(s, t);
         self.panel_line.set_text(match &s.panel {
-            PanelState::Connected => t.panel_connected.to_string(),
+            PanelState::Connected => connected_line(t, s.panel_identity.as_ref()),
             PanelState::Searching => t.panel_searching.to_string(),
             PanelState::Problem(e) => (t.panel_problem)(&e.localized(t)),
         });
@@ -413,6 +414,16 @@ enum Action {
     /// Puts the picture back to a built-in layout, or empties it.
     Reset(Option<Preset>),
     Done,
+}
+
+/// "Panel: connected", followed by the panel's name and serial number where it gives them.
+fn connected_line(t: &Strings, identity: Option<&Identity>) -> String {
+    let mut parts = vec![t.panel_connected.to_string()];
+    if let Some(id) = identity {
+        parts.extend(id.name().map(str::to_string));
+        parts.extend(id.serial.as_deref().map(t.panel_serial));
+    }
+    parts.join(" · ")
 }
 
 /// The panel's brightness in percent where there is no slider, from the menu.
@@ -1051,4 +1062,18 @@ fn show_menu_at(menu: &Menu, window: &platform::FloatingWindow) {
     }
     #[cfg(not(target_os = "macos"))]
     let _ = (menu, window);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_connected_line_names_the_panel_and_its_serial() {
+        let t = Lang::En.strings();
+        let id = Identity { model: 69, variant: 1, serial: Some("0A1B2C3D".into()), reported: (1920, 440) };
+        assert_eq!(connected_line(t, Some(&id)), "Panel: connected · Trofeo Vision 11.3\" · S/N 0A1B2C3D");
+        let unknown = Identity { model: 70, variant: 0, serial: None, ..id };
+        assert_eq!(connected_line(t, Some(&unknown)), "Panel: connected");
+    }
 }

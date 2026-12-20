@@ -219,6 +219,8 @@ pub struct Strings {
 
     // Menu
     pub panel_connected: &'static str,
+    /// The panel's serial number, after its name in the menu.
+    pub panel_serial: fn(&str) -> String,
     pub panel_searching: &'static str,
     pub panel_problem: fn(&str) -> String,
     pub fleet_connecting: &'static str,
@@ -561,6 +563,7 @@ pub static EN: Strings = Strings {
     calibration_hint: "Each edge should show 3 lines: red, yellow, green",
 
     panel_connected: "Panel: connected",
+    panel_serial: |s| format!("S/N {s}"),
     panel_searching: "Panel: not found, check the USB cable",
     panel_problem: |e| format!("Panel: {e}"),
     fleet_connecting: "sparkDash: connecting…",
@@ -945,6 +948,7 @@ pub static ZH_HANS: Strings = Strings {
     calibration_hint: "四边应各看到 3 条线：红、黄、绿",
 
     panel_connected: "屏幕：已连接",
+    panel_serial: |s| format!("序列号 {s}"),
     panel_searching: "屏幕：未找到，请检查 USB 线",
     panel_problem: |e| format!("屏幕：{e}"),
     fleet_connecting: "sparkDash：正在连接…",

@@ -17,7 +17,7 @@ use crate::layout::{self, Board, DEFAULT_SYMBOLS, Placed, Widget};
 use crate::metrics::{History, Sampler};
 use crate::output;
 use crate::panel::PanelError;
-use crate::panel::trofeo::TrofeoPanel;
+use crate::panel::trofeo::{Identity, TrofeoPanel};
 use crate::platform;
 use crate::render::Canvas;
 use crate::screens::{self, EditView};
@@ -40,6 +40,8 @@ pub enum PanelState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
     pub panel: PanelState,
+    /// The panel connected, as it named itself.
+    pub panel_identity: Option<Identity>,
     /// (online, total) while sparkDash answers, or once the machines have been tried.
     pub fleet: Option<(usize, usize)>,
     pub source: FleetSource,
@@ -680,6 +682,7 @@ impl Worker {
         let s = &self.store.current;
         Status {
             panel: self.state.clone(),
+            panel_identity: self.panel.as_ref().map(|p| p.identity.clone()),
             fleet: self.fleet,
             source: s.fleet_source(),
             orientation: s.display.orientation,
@@ -1019,7 +1022,16 @@ impl Worker {
         }
         match TrofeoPanel::connect() {
             Ok(p) => {
-                eprintln!("FleetStrip: panel connected, model {}, reports {}x{}", p.model, p.reported.0, p.reported.1);
+                let id = &p.identity;
+                eprintln!(
+                    "FleetStrip: panel connected, model {} kind {} ({}), serial {}, reports {}x{}",
+                    id.model,
+                    id.variant,
+                    id.name().unwrap_or("unknown"),
+                    id.serial.as_deref().unwrap_or("none"),
+                    id.reported.0,
+                    id.reported.1
+                );
                 self.panel = Some(p);
                 self.state = PanelState::Connected;
             }

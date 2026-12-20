@@ -41,10 +41,14 @@ Then read one 512-byte reply.
 |---|---|
 | 0, 1 | `0x03 0xFF` for a valid reply |
 | 8 | `1` ready; `2` still starting up (wait ~200 ms and send the handshake again) |
+| 16–19 | serial number: Thermalright's app shows these four bytes as eight hex digits and keeps each panel's settings under them |
 | 20 | model byte: model = 64 + this value, or 65 if it is 3 or less. The 11.3" panel gives 69. |
+| 22 | kind of the model: `1` for the 11.3" Trofeo Vision. For model 69 Thermalright's app turns the picture 180° unless this is 1 or 3. |
 | 24–27 | width, little-endian u32 |
 | 28–31 | height before correction, little-endian u32 |
 | 44 | subtracted from the height above |
+
+FleetStrip shows the model's name and the serial number in its menu.
 
 The 11.3" panel reports 1920 × 440, but its glass shows 1920 × 400. FleetStrip
 sends 1920 × 400 pictures, which fill the glass edge to edge; the

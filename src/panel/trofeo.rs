@@ -21,10 +21,61 @@ pub struct TrofeoPanel {
     _interface: Interface,
     out: Endpoint<Bulk, Out>,
     input: Endpoint<Bulk, In>,
+    pub identity: Identity,
+}
+
+/// What a panel says about itself in its handshake reply.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Identity {
     /// 69 is the Trofeo Vision 11.3".
     pub model: u32,
+    /// Which kind of the model: 1 for the 11.3" Trofeo Vision.
+    pub variant: u8,
+    /// Eight hex digits, as Thermalright's app shows them; None when the panel gives none.
+    pub serial: Option<String>,
     /// What the panel reports. The 11.3" glass shows 1920 x 400 of its 1920 x 440.
     pub reported: (u32, u32),
+}
+
+impl Identity {
+    /// The product's name, for the panels whose model and kind are known.
+    pub fn name(&self) -> Option<&'static str> {
+        match (self.model, self.variant) {
+            (69, 1) => Some("Trofeo Vision 11.3\""),
+            _ => None,
+        }
+    }
+}
+
+/// What a handshake reply says.
+#[derive(Debug, PartialEq, Eq)]
+enum Hello {
+    Ready(Identity),
+    /// Still starting up: ask again shortly.
+    Starting,
+    /// Not a reply this protocol knows.
+    Unknown,
+}
+
+fn read_hello(r: &[u8]) -> Hello {
+    if r.len() < 45 || r[0] != 3 || r[1] != 0xFF {
+        return Hello::Unknown;
+    }
+    match r[8] {
+        1 => {}
+        2 => return Hello::Starting,
+        _ => return Hello::Unknown,
+    }
+    let u32_at = |o: usize| u32::from_le_bytes([r[o], r[o + 1], r[o + 2], r[o + 3]]);
+    let id = &r[16..20];
+    let serial = (!id.iter().all(|&b| b == 0) && !id.iter().all(|&b| b == 0xFF))
+        .then(|| id.iter().map(|b| format!("{b:02X}")).collect());
+    Hello::Ready(Identity {
+        model: 64 + if r[20] <= 3 { 1 } else { r[20] as u32 },
+        variant: r[22],
+        serial,
+        reported: (u32_at(24), u32_at(28).saturating_sub(r[44] as u32)),
+    })
 }
 
 impl TrofeoPanel {
@@ -52,33 +103,23 @@ impl TrofeoPanel {
         };
         let out = interface.endpoint::<Bulk, Out>(o).map_err(busy_or_usb)?;
         let input = interface.endpoint::<Bulk, In>(i).map_err(busy_or_usb)?;
-        let mut panel = Self { _interface: interface, out, input, model: 0, reported: (0, 0) };
-        panel.handshake()?;
+        let mut panel = Self { _interface: interface, out, input, identity: Identity { model: 0, variant: 0, serial: None, reported: (0, 0) } };
+        panel.identity = panel.handshake()?;
         Ok(panel)
     }
 
-    fn handshake(&mut self) -> Result<(), PanelError> {
+    fn handshake(&mut self) -> Result<Identity, PanelError> {
         let mut hello = vec![0u8; 2048];
         hello[0] = 0x02;
         hello[1] = 0xFF;
         hello[8] = 0x01;
         for _ in 0..5 {
             self.write(&hello)?;
-            let r = self.read_reply()?;
-            if r.len() < 45 || r[0] != 3 || r[1] != 0xFF {
-                break;
+            match read_hello(&self.read_reply()?) {
+                Hello::Ready(identity) => return Ok(identity),
+                Hello::Starting => std::thread::sleep(Duration::from_millis(200)),
+                Hello::Unknown => break,
             }
-            if r[8] == 2 {
-                std::thread::sleep(Duration::from_millis(200)); // still booting
-                continue;
-            }
-            if r[8] != 1 {
-                break;
-            }
-            let u32_at = |o: usize| u32::from_le_bytes([r[o], r[o + 1], r[o + 2], r[o + 3]]);
-            self.model = 64 + if r[20] <= 3 { 1 } else { r[20] as u32 };
-            self.reported = (u32_at(24), u32_at(28).saturating_sub(r[44] as u32));
-            return Ok(());
         }
         Err(PanelError::BadReply)
     }
@@ -180,6 +221,36 @@ mod tests {
         assert_eq!(u16::from_le_bytes(last[11..13].try_into().unwrap()), 2);
         assert_eq!(&last[HEADER..HEADER + 8], &jpeg[992..1000]);
         assert!(f[3 * CHUNK..].iter().all(|&b| b == 0));
+    }
+
+    /// A reply as the 11.3" panel gives it, with this serial.
+    fn reply(serial: [u8; 4]) -> Vec<u8> {
+        let mut r = vec![0u8; 512];
+        r[0] = 3;
+        r[1] = 0xFF;
+        r[8] = 1;
+        r[16..20].copy_from_slice(&serial);
+        r[20] = 5;
+        r[22] = 1;
+        r[24..28].copy_from_slice(&1920u32.to_le_bytes());
+        r[28..32].copy_from_slice(&440u32.to_le_bytes());
+        r
+    }
+
+    #[test]
+    fn the_handshake_tells_model_kind_and_serial() {
+        let Hello::Ready(id) = read_hello(&reply([0x0A, 0x1B, 0x2C, 0x3D])) else { panic!("not ready") };
+        assert_eq!(id.model, 69);
+        assert_eq!(id.variant, 1);
+        assert_eq!(id.name(), Some("Trofeo Vision 11.3\""));
+        assert_eq!(id.serial.as_deref(), Some("0A1B2C3D"));
+        assert_eq!(id.reported, (1920, 440));
+        let Hello::Ready(id) = read_hello(&reply([0; 4])) else { panic!("not ready") };
+        assert_eq!(id.serial, None);
+        let mut starting = reply([1; 4]);
+        starting[8] = 2;
+        assert_eq!(read_hello(&starting), Hello::Starting);
+        assert_eq!(read_hello(&[3, 0xFF]), Hello::Unknown);
     }
 
     #[test]

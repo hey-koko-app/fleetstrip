@@ -19,7 +19,8 @@ how to install it, see the [README](../README.md).
 ## The menu
 
 FleetStrip lives in the menu bar. Its menu shows whether the panel and the
-machines or sparkDash are connected, and offers:
+machines or sparkDash are connected, with the panel's model and serial number,
+and offers:
 
 - **Show Calibration Picture**: three coloured lines on every edge and an arrow
   pointing up, to check the picture fits and is the right way round.
