@@ -2,11 +2,12 @@
 //! clocks of a few places side by side; and the days until a date.
 
 use super::{Data, ONE_ROW, TWO_ROWS, fit, heading, s, two_lines};
-use crate::i18n::Strings;
+use crate::i18n::{Lang, Strings};
 use crate::layout::{DEFAULT_CITIES, MOST_CITIES};
+use crate::lunar::{Festival, Yearly};
 use crate::render::{Align, Canvas, Rect, Weight};
 use crate::theme::{Mode, Rgba, Theme};
-use crate::timefmt::{LocalTime, days_from_civil};
+use crate::timefmt::{LocalTime, civil_from_days, days_from_civil};
 use crate::zones::Report;
 
 // MARK: Places
@@ -290,14 +291,20 @@ enum When {
     Once(i32, u32, u32),
     /// A month and day that come every year.
     Yearly(u32, u32),
+    /// A festival, a solar term or a lunar date, every year.
+    Chinese(Yearly),
 }
 
-/// A countdown's date as written: "2027-02-06" (or with / or .), "12-25" for
-/// every year, or nothing for New Year's Day. None if it is no date.
+/// A countdown's date as written: "2027-02-06" (or with / or .); for every
+/// year "12-25", a festival or solar term by name, or a lunar date; or nothing
+/// for New Year's Day. None if it is no date.
 fn when(date: &str) -> Option<When> {
     let date = date.trim();
     if date.is_empty() {
         return Some(When::Yearly(1, 1));
+    }
+    if let Some(yearly) = chinese(date) {
+        return Some(When::Chinese(yearly));
     }
     let parts: Vec<u32> = date.split(['-', '/', '.']).map(|p| p.trim().parse().ok()).collect::<Option<_>>()?;
     let valid = |y: i32, m: u32, d: u32| (1..=12).contains(&m) && d >= 1 && d <= days_in_month(y, m);
@@ -308,20 +315,40 @@ fn when(date: &str) -> Option<When> {
     }
 }
 
+/// A festival or solar term named in a language FleetStrip speaks ("Spring
+/// Festival", "中秋", "冬至"), or a lunar date written "lunar 8-15" or "农历 8-15".
+fn chinese(date: &str) -> Option<Yearly> {
+    for t in Lang::ALL.map(Lang::strings) {
+        if let Some(&f) = Festival::ALL.iter().find(|&&f| (t.festival)(f).eq_ignore_ascii_case(date)) {
+            return Some(Yearly::Festival(f));
+        }
+        if let Some(k) = (0..24).find(|&k| (t.solar_term)(k).eq_ignore_ascii_case(date)) {
+            return Some(Yearly::Term(k));
+        }
+    }
+    let lower = date.to_lowercase();
+    let rest = lower.strip_prefix("lunar").or_else(|| lower.strip_prefix("农历"))?.trim();
+    let (m, d) = rest.split_once(['-', '/', '.'])?;
+    let (m, d) = (m.trim().parse::<u32>().ok()?, d.trim().parse::<u32>().ok()?);
+    ((1..=12).contains(&m) && (1..=30).contains(&d)).then_some(Yearly::Lunar(m, d))
+}
+
 fn days_in_month(year: i32, month: u32) -> u32 {
     let (y, m) = if month == 12 { (year + 1, 1) } else { (year, month + 1) };
     (days_from_civil(y, m, 1) - days_from_civil(year, month, 1)) as u32
 }
 
 /// The day a countdown ends, as seen on `today`: a yearly date this year if it
-/// has not passed, else next year. Feb 29 falls on Feb 28 in other years.
-fn ends(when: When, today: &LocalTime) -> (i32, u32, u32) {
+/// has not passed, else next year. Feb 29 falls on Feb 28 in other years. None
+/// for a Chinese date beyond the lunar tables.
+fn ends(when: When, today: &LocalTime) -> Option<i64> {
     match when {
-        When::Once(y, m, d) => (y, m, d),
+        When::Once(y, m, d) => Some(days_from_civil(y, m, d)),
         When::Yearly(m, d) => {
-            let this = (today.year, m, d.min(days_in_month(today.year, m)));
-            if days_from_civil(this.0, this.1, this.2) >= today.day_number() { this } else { (today.year + 1, m, d.min(days_in_month(today.year + 1, m))) }
+            let on = |y: i32| days_from_civil(y, m, d.min(days_in_month(y, m)));
+            Some(Some(on(today.year)).filter(|&day| day >= today.day_number()).unwrap_or_else(|| on(today.year + 1)))
         }
+        When::Chinese(yearly) => yearly.next(today.day_number()),
     }
 }
 
@@ -333,9 +360,10 @@ pub fn countdown(c: &mut Canvas, t: &Strings, d: &Data, title: &str, date: &str,
     c.plain_card(r);
     let th = c.theme();
     let now = d.now;
-    let Some(w) = when(date) else {
+    let target = when(date).map(|w| (w, ends(w, now)));
+    let Some((w, Some(target))) = target else {
         let title = if title.trim().is_empty() { t.countdown } else { title.trim() };
-        let why = (t.bad_date)(date.trim());
+        let why = if target.is_some() { t.lunar_beyond.to_string() } else { (t.bad_date)(date.trim()) };
         if r.h < ONE_ROW {
             c.text_max(title, r.x + 20.0, r.y + 32.0, s(17.0).semibold().color(th.ink2), r.w - 40.0);
             c.text_max(&why, r.x + 20.0, r.y + 60.0, s(16.0).color(th.ink2), r.w - 40.0);
@@ -348,14 +376,15 @@ pub fn countdown(c: &mut Canvas, t: &Strings, d: &Data, title: &str, date: &str,
         }
         return;
     };
-    let (y, m, day) = ends(w, now);
+    let (y, m, day) = civil_from_days(target);
     let new_year = date.trim().is_empty();
-    let title = match title.trim() {
-        "" if new_year => (t.new_year)(y),
-        "" => t.countdown.to_string(),
-        named => named.to_string(),
+    let title = match (title.trim(), w) {
+        ("", _) if new_year => (t.new_year)(y),
+        ("", When::Chinese(Yearly::Festival(f))) => (t.festival)(f).to_string(),
+        ("", When::Chinese(Yearly::Term(k))) => (t.solar_term)(k).to_string(),
+        ("", _) => t.countdown.to_string(),
+        (named, _) => named.to_string(),
     };
-    let target = days_from_civil(y, m, day);
     let days = target - now.day_number();
     let weekday = (target + 4).rem_euclid(7) as u32;
     let full_date = (t.full_date)(y, m, day, weekday);
@@ -394,13 +423,13 @@ pub fn countdown(c: &mut Canvas, t: &Strings, d: &Data, title: &str, date: &str,
     if r.w < 300.0 {
         let size = fit(c, &title, &[20.0, 18.0, 17.0, 16.0], Weight::Semibold, r.w - 40.0);
         c.text_max(&title, l, r.y + 36.0, s(size).semibold().color(th.ink2), r.w - 40.0);
-        draw_figure(c, l - 2.0, r.y + 112.0, &[(68.0, 28.0), (58.0, 24.0), (48.0, 22.0)], r.w - 40.0, Align::Left);
+        draw_figure(c, l - 2.0, r.y + 112.0, &[(68.0, 28.0), (58.0, 24.0), (48.0, 22.0), (40.0, 18.0), (32.0, 16.0)], r.w - 40.0, Align::Left);
         let size = fit(c, &full_date, &[16.0, 15.0, 14.0, 13.0], Weight::Medium, r.w - 40.0);
         c.text_max(&full_date, l, r.max_y() - 20.0, s(size).color(th.ink2), r.w - 40.0);
         return;
     }
     heading(c, r, 20.0, th.accent, &title);
-    draw_figure(c, l - 2.0, r.y + 118.0, &[(76.0, 30.0), (66.0, 26.0), (56.0, 24.0)], 210.0, Align::Left);
+    draw_figure(c, l - 2.0, r.y + 118.0, &[(76.0, 30.0), (66.0, 26.0), (56.0, 24.0), (46.0, 20.0)], 210.0, Align::Left);
     let room = r.w - 40.0 - 22.0 - c.text_width(&title, 24.0, Weight::Semibold) - 16.0;
     let size = fit(c, &full_date, &[18.0, 16.0, 15.0, 14.0], Weight::Medium, room);
     c.text_max(&full_date, right, r.y + 38.0, s(size).color(th.ink2).right(), room);
@@ -434,16 +463,24 @@ mod tests {
         assert_eq!(when("2027-02-29"), None);
         assert_eq!(when("2027-13-01"), None);
         assert_eq!(when("soon"), None);
+        assert_eq!(when("春节"), Some(When::Chinese(Yearly::Festival(Festival::SpringFestival))));
+        assert_eq!(when("mid-autumn festival"), Some(When::Chinese(Yearly::Festival(Festival::MidAutumn))));
+        assert_eq!(when("冬至"), Some(When::Chinese(Yearly::Term(23))));
+        assert_eq!(when("Lunar 8-15"), Some(When::Chinese(Yearly::Lunar(8, 15))));
+        assert_eq!(when("农历 12/30"), Some(When::Chinese(Yearly::Lunar(12, 30))));
+        assert_eq!(when("农历 13-1"), None);
     }
 
     #[test]
     fn yearly_dates_come_round_again() {
         let today = on(2026, 12, 20);
-        assert_eq!(ends(When::Yearly(1, 1), &today), (2027, 1, 1));
-        assert_eq!(ends(When::Yearly(12, 20), &today), (2026, 12, 20));
-        assert_eq!(ends(When::Yearly(12, 25), &today), (2026, 12, 25));
-        assert_eq!(ends(When::Yearly(2, 29), &today), (2027, 2, 28));
-        assert_eq!(ends(When::Once(2026, 1, 1), &today), (2026, 1, 1));
+        let date = |y, m, d| Some(days_from_civil(y, m, d));
+        assert_eq!(ends(When::Yearly(1, 1), &today), date(2027, 1, 1));
+        assert_eq!(ends(When::Yearly(12, 20), &today), date(2026, 12, 20));
+        assert_eq!(ends(When::Yearly(12, 25), &today), date(2026, 12, 25));
+        assert_eq!(ends(When::Yearly(2, 29), &today), date(2027, 2, 28));
+        assert_eq!(ends(When::Once(2026, 1, 1), &today), date(2026, 1, 1));
+        assert_eq!(ends(When::Chinese(Yearly::Festival(Festival::SpringFestival)), &today), date(2027, 2, 6));
         assert_eq!(days_from_civil(2027, 1, 1) - today.day_number(), 12);
     }
 }

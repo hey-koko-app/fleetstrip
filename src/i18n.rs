@@ -860,7 +860,7 @@ pub static EN: Strings = Strings {
     countdown_title_message: "Shown above the days. Leave empty for New Year, or Countdown for another date.",
     set_countdown_date: "Date…",
     countdown_date_title: "Date to Count Down To",
-    countdown_date_message: "A date such as 2027-02-06, or a month and day such as 12-25 to count down to every year. Leave empty for New Year's Day.",
+    countdown_date_message: "A date such as 2027-02-06; a month and day such as 12-25, a festival or solar term such as Spring Festival or Winter Solstice, or a lunar date such as lunar 8-15, to count down to every year. Leave empty for New Year's Day.",
     symbols_title: "Stock Symbols",
     symbols_message: "Symbols as Yahoo Finance writes them, separated by commas, for example: AAPL, NVDA, ^GSPC, 600519.SS, 0700.HK, BTC-USD",
     ok: "OK",
@@ -961,7 +961,8 @@ pub static EN: Strings = Strings {
 #           analog-clock: a city, or a time zone such as \"Asia/Tokyo\"; left out, this Mac's time
 # cities    world-clock: cities or time zones, up to four, \"\" for this Mac's
 # title     countdown: its name; left out, New Year, or Countdown for another date
-# date      countdown: \"2027-02-06\", or \"12-25\" for every year; left out, New Year's Day
+# date      countdown: \"2027-02-06\"; for every year \"12-25\", a festival or solar term such as
+#           \"Spring Festival\" or \"冬至\", or \"lunar 8-15\"; left out, New Year's Day
 # symbols   stocks: as Yahoo Finance writes them, for example [\"AAPL\", \"^GSPC\", \"600519.SS\"]
 # path      media: a folder of pictures and videos, which take turns, or one file
 # seconds   media: how long each picture shows, 10 if left out; a video plays to its end
@@ -1356,7 +1357,7 @@ pub static ZH_HANS: Strings = Strings {
     countdown_title_message: "显示在天数上方。留空则为“新年”，其他日期为“倒计时”。",
     set_countdown_date: "日期…",
     countdown_date_title: "倒计时的日期",
-    countdown_date_message: "例如 2027-02-06；只写月和日（如 12-25）则每年重复。留空则为新年（1 月 1 日）。",
+    countdown_date_message: "例如 2027-02-06；写月和日（如 12-25）、节日或节气（如 春节、中秋、冬至）、农历日期（如 农历 8-15）则每年重复。留空则为新年（1 月 1 日）。",
     symbols_title: "股票代码",
     symbols_message: "按 Yahoo 财经的写法，用逗号分隔，例如：AAPL, NVDA, ^GSPC, 600519.SS, 0700.HK, BTC-USD",
     ok: "好",
@@ -1457,7 +1458,8 @@ pub static ZH_HANS: Strings = Strings {
 #           analog-clock：城市，或时区名如 \"Asia/Tokyo\"；不写则显示本机时间
 # cities    world-clock：城市或时区名，最多四个，\"\" 为本机
 # title     countdown：名称；不写则为“新年”，其他日期为“倒计时”
-# date      countdown：\"2027-02-06\"，或 \"12-25\" 每年重复；不写则为新年（1 月 1 日）
+# date      countdown：\"2027-02-06\"；每年重复的写 \"12-25\"、节日或节气如 \"春节\"、\"冬至\"，或 \"农历 8-15\"；
+#           不写则为新年（1 月 1 日）
 # symbols   stocks：按 Yahoo 财经的写法，例如 [\"AAPL\", \"^GSPC\", \"600519.SS\"]
 # path      media：放图片和视频的文件夹（轮流显示），或者一个文件
 # seconds   media：每张图片显示几秒，不写则为 10；视频播完为止
