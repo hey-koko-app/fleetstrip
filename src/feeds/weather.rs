@@ -278,16 +278,9 @@ fn locate(city: &str, lang: Lang) -> Result<Option<Place>, String> {
 
 /// Days since 1970-01-01 of a date written "YYYY-MM-DD", for its weekday.
 fn weekday(date: &str) -> Option<u32> {
-    let mut parts = date.get(..10)?.split('-').map(|p| p.parse::<i64>().ok());
+    let mut parts = date.get(..10)?.split('-').map(|p| p.parse::<u32>().ok());
     let (y, m, d) = (parts.next()??, parts.next()??, parts.next()??);
-    // Howard Hinnant's days_from_civil.
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
-    Some((days + 4).rem_euclid(7) as u32)
+    Some((crate::timefmt::days_from_civil(y as i32, m, d) + 4).rem_euclid(7) as u32)
 }
 
 fn forecast(place: &Place) -> Result<Forecast, String> {

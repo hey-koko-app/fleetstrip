@@ -222,7 +222,7 @@ mod tests {
 
     #[test]
     fn pages_take_turns() {
-        let at = |unix| LocalTime { unix, hour: 0, minute: 0, second: 0, month: 1, day: 1, weekday: 0 };
+        let at = |unix| LocalTime { unix, year: 1970, month: 1, day: 1, hour: 0, minute: 0, second: 0, weekday: 4, offset: 0 };
         assert_eq!(page(5, 5, &at(25)), 0);
         assert_eq!(page(7, 5, &at(5)), 0);
         assert_eq!(page(7, 5, &at(15)), 1);

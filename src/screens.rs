@@ -248,7 +248,7 @@ mod tests {
     fn every_widget_draws_at_every_size_it_offers() {
         let Ok(mut c) = Canvas::new(WIDTH, HEIGHT) else { return };
         let (local, history, weather, quotes) = (LocalSnapshot::default(), HashMap::new(), HashMap::new(), HashMap::new());
-        let now = LocalTime { unix: 0, hour: 9, minute: 5, second: 0, month: 12, day: 17, weekday: 4 };
+        let now = LocalTime { unix: 0, year: 2026, month: 12, day: 17, hour: 9, minute: 5, second: 0, weekday: 4, offset: 0 };
         let d = Data {
             local: &local,
             fleet: None,
