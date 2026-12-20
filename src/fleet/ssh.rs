@@ -1,5 +1,4 @@
-//! Reads the machines directly over SSH, the way sparkDash collects them, so
-//! sparkDash need not run.
+//! Reads the machines directly over SSH.
 //!
 //! One long-lived `ssh` per machine runs a small read-only script that prints
 //! a reading every two seconds: `nvidia-smi`, `/proc/stat` and `/proc/meminfo`
@@ -24,7 +23,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// Seconds between readings, as sparkDash polls.
+/// Seconds between readings.
 const INTERVAL: u32 = 2;
 /// Readings before the remote script ends by itself (about half an hour).
 const ROUNDS: u32 = 900;
@@ -38,12 +37,12 @@ const RATE_WINDOW: Duration = Duration::from_secs(6);
 const LATENCY_WINDOW: Duration = Duration::from_secs(5 * 60);
 /// Waits between failed connections, growing to the last.
 const RETRY: [u64; 5] = [2, 5, 10, 20, 30];
-/// Alert thresholds, as sparkDash's health rules use them.
+/// Alert thresholds for the GPU's temperature and the memory still available.
 const TEMP_WARN: f64 = 85.0;
 const TEMP_CRITICAL: f64 = 90.0;
 const MEM_WARN_MB: f64 = 3072.0;
 const MEM_CRITICAL_MB: f64 = 1536.0;
-/// Whole-machine power on a Spark, as sparkDash estimates it: the GPU plus
+/// Whole-machine power on a Spark, estimated: the GPU plus
 /// 20 W for the network card and the rest.
 const SPARK_EXTRA_WATTS: f64 = 20.0;
 /// Limits on what is kept of one reading.
@@ -643,7 +642,7 @@ fn smi_number(s: &str) -> Option<f64> {
 }
 
 fn parse_gpu(lines: &[&str]) -> Gpu {
-    // Several cards fold into one, as sparkDash does: busiest, hottest, summed power and memory.
+    // Several cards fold into one: busiest, hottest, summed power and memory.
     let mut g = Gpu::default();
     let mut cards = 0;
     let (mut used, mut total, mut memory_known) = (0.0, 0.0, true);

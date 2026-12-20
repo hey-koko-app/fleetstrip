@@ -144,7 +144,7 @@ pub fn summary(c: &mut Canvas, t: &Strings, fleet: Option<&Fleet>, r: Rect) {
 
 // MARK: One machine
 
-/// The colour for a GPU's temperature, as sparkDash warns of it.
+/// The colour for a GPU's temperature: warm from 85 °C, critical from 90 °C, as the alerts are.
 fn gpu_temp_color(temp: f64, th: &Theme) -> Rgba {
     if temp >= 90.0 {
         th.critical_text
