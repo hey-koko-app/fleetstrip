@@ -26,6 +26,7 @@ pub mod panel;
 pub mod platform;
 pub mod render;
 pub mod screens;
+pub mod sky;
 pub mod snapshot;
 pub mod theme;
 pub mod timefmt;
