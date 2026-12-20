@@ -82,6 +82,7 @@ pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, w: &Widget, pinned: &[&str], 
     let m = d.local;
     match w {
         Widget::Clock => local::clock(c, t, m, d.now, r),
+        Widget::AnalogClock => local::analog_clock(c, t, d.now, r),
         Widget::Cpu => local::cpu(c, t, m, r),
         Widget::Gpu => local::gpu(c, t, m, r),
         Widget::Memory => local::memory(c, t, m, r),

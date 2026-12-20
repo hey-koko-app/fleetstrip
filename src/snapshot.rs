@@ -387,7 +387,7 @@ fn pictured_size(k: Kind) -> [u8; 2] {
     match k {
         Kind::ThisMac => [4, 4],
         Kind::Machine => [4, 3],
-        Kind::Disk => [2, 2],
+        Kind::Disk | Kind::AnalogClock => [2, 2],
         _ => [4, 2],
     }
 }

@@ -4,7 +4,7 @@ use super::{GIB, NARROW, ONE_ROW, TWO_ROWS, fit, gb, heading, memory_state, pct,
 use crate::i18n::Strings;
 use crate::metrics::{History, LocalSnapshot};
 use crate::render::{Align, Canvas, Rect, Weight};
-use crate::theme::Rgba;
+use crate::theme::{Mode, Rgba};
 use crate::timefmt::LocalTime;
 
 const TILE_PAD: f32 = 20.0;
@@ -70,6 +70,96 @@ pub fn clock(c: &mut Canvas, t: &Strings, m: &LocalSnapshot, now: &LocalTime, r:
     let memory = format!("{} · {} GB", m.chip, (m.mem_total / GIB).round() as u64);
     c.text_max(&memory, r.mid_x(), r.y + 312.0, s(22.0).color(th.ink2).center(), r.w - 48.0);
     c.text(&(t.uptime)(m.uptime), r.mid_x(), r.y + 344.0, s(22.0).color(th.ink3).center());
+}
+
+// MARK: Analog clock
+
+/// The time on a dial, the second hand turning each second. Large dials have
+/// the date; a wide card has the time and the date beside the dial.
+pub fn analog_clock(c: &mut Canvas, t: &Strings, now: &LocalTime, r: Rect) {
+    c.plain_card(r);
+    let th = c.theme();
+    if r.w >= r.h * 1.6 {
+        let radius = r.h / 2.0 - 12.0;
+        let cx = r.x + 14.0 + radius;
+        dial(c, cx, r.mid_y(), radius, now, None);
+        let l = cx + radius + 26.0;
+        let w = r.max_x() - 22.0 - l;
+        let clock = now.clock();
+        let size = fit(c, &clock, &[56.0, 50.0, 44.0], Weight::Bold, w);
+        c.text(&clock, l - 2.0, r.mid_y() - 13.0, s(size).bold());
+        c.text_max(&(t.date)(now), l, r.mid_y() + 23.0, s(24.0).semibold(), w);
+        c.text_max((t.weekday)(now), l, r.mid_y() + 51.0, s(22.0).color(th.ink2), w);
+        return;
+    }
+    let side = r.w.min(r.h);
+    let radius = side / 2.0 - (side * 0.045).max(8.0);
+    let date = (radius >= 100.0).then(|| ((t.weekday_short)(now.weekday).to_uppercase(), now.day.to_string()));
+    dial(c, r.mid_x(), r.mid_y(), radius, now, date);
+}
+
+/// A dial of `radius` around (cx, cy), its hands showing `now`, and with
+/// `date` (the weekday and the day) under the middle.
+fn dial(c: &mut Canvas, cx: f32, cy: f32, radius: f32, now: &LocalTime, date: Option<(String, String)>) {
+    use std::f32::consts::TAU;
+    let th = c.theme();
+    // Where `turn` round from twelve o'clock (0 to 1), at `length` from the middle, is.
+    let at = |turn: f32, length: f32| (cx + length * (turn * TAU).sin(), cy - length * (turn * TAU).cos());
+    let u = radius / 100.0;
+    // The face: lifted off the card by a soft shadow, a little darker at its edge.
+    let (shadow, middle, edge, rim, ink) = match th.mode {
+        Mode::Dark => (Rgba::hex(0x000000).alpha(0.5), Rgba::hex(0x0F1218), Rgba::hex(0x0A0C10), Rgba::hex(0xFFFFFF).alpha(0.12), th.ink),
+        Mode::Light => (Rgba::hex(0x1B2330).alpha(0.16), Rgba::hex(0xFFFFFF), Rgba::hex(0xF0F2F5), Rgba::hex(0x0B0B0B).alpha(0.07), Rgba::hex(0x15181D)),
+    };
+    let blur = (8.0 * u).max(5.0);
+    c.shaded_dot(cx, cy + blur * 0.4, radius + blur, &[((radius - blur) / (radius + blur), shadow), (1.0, shadow.alpha(0.0))]);
+    c.shaded_dot(cx, cy, radius, &[(0.0, middle), (0.7, middle), (1.0, edge)]);
+    c.circle(cx, cy, radius - 0.5, 1.0, rim);
+    for i in 0..60 {
+        let (from, width, color) = if i % 5 == 0 { (0.87, (2.6 * u).max(2.0), ink) } else { (0.915, (1.1 * u).max(1.0), th.ink3) };
+        let turn = i as f32 / 60.0;
+        let ((x0, y0), (x1, y1)) = (at(turn, radius * from), at(turn, radius * 0.95));
+        c.line(x0, y0, x1, y1, width, color);
+    }
+    // All twelve numbers on a large dial; on a small one, the four quarters, larger.
+    let (hours, size): (&[u32], f32) =
+        if radius >= 100.0 { (&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], 17.0 * u) } else { (&[3, 6, 9, 12], 21.0 * u) };
+    for &h in hours {
+        let (x, y) = at(h as f32 / 12.0, radius * 0.71);
+        c.text(&h.to_string(), x, y + size * 0.36, s(size).color(ink).center());
+    }
+    if let Some((weekday, day)) = date {
+        let size = (10.5 * u).clamp(13.0, 19.0);
+        let gap = size * 0.3;
+        let (ww, dw) = (c.text_width(&weekday, size, Weight::Semibold), c.text_width(&day, size, Weight::Semibold));
+        let (l, y) = (cx - (ww + gap + dw) / 2.0, cy + 38.0 * u + size * 0.36);
+        c.text(&weekday, l, y, s(size).semibold().color(th.second_hand));
+        c.text(&day, l + ww + gap, y, s(size).semibold().color(ink));
+    }
+    // The hands, each with its shadow: hour and minute with a slim neck from the middle.
+    let second = now.second as f32;
+    let minute = now.minute as f32 + second / 60.0;
+    let hour = (now.hour % 12) as f32 + minute / 60.0;
+    // A soft shadow: two strokes, wider and fainter, a little below.
+    let drop = (1.6 * u).max(1.0);
+    let segment = |c: &mut Canvas, turn: f32, from: f32, to: f32, width: f32, color: Rgba| {
+        let ((x0, y0), (x1, y1)) = (at(turn, radius * from), at(turn, radius * to));
+        for (wider, a) in [(3.0 * u + 2.0, 0.25), (1.2 * u + 0.5, 0.45)] {
+            c.line(x0, y0 + drop, x1, y1 + drop, width + wider, shadow.alpha(shadow.a * a));
+        }
+        c.line(x0, y0, x1, y1, width, color);
+    };
+    let neck = (2.4 * u).max(2.0);
+    for (turn, length, width) in [(hour / 12.0, 0.52, (7.5 * u).max(5.0)), (minute / 60.0, 0.84, (5.4 * u).max(3.5))] {
+        segment(c, turn, 0.0, 0.17, neck, ink);
+        segment(c, turn, 0.17, length, width, ink);
+    }
+    c.dot(cx, cy, (5.0 * u).max(4.0), ink, false);
+    let turn = second / 60.0;
+    segment(c, turn + 0.5, 0.06, 0.20, (3.2 * u).max(2.5), th.second_hand);
+    segment(c, turn, 0.0, 0.92, (1.3 * u).max(1.2), th.second_hand);
+    c.dot(cx, cy, (3.4 * u).max(2.8), th.second_hand, false);
+    c.dot(cx, cy, (1.3 * u).max(1.0), middle, false);
 }
 
 // MARK: CPU

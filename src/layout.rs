@@ -92,6 +92,8 @@ pub enum Preset {
 #[serde(tag = "widget", rename_all = "kebab-case")]
 pub enum Widget {
     Clock,
+    /// The time on a dial, with hands.
+    AnalogClock,
     Cpu,
     Gpu,
     Memory,
@@ -292,6 +294,7 @@ fn is_false(b: &bool) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
     Clock,
+    AnalogClock,
     Cpu,
     Gpu,
     Memory,
@@ -343,8 +346,17 @@ impl Sizes {
 pub const DEFAULT_SYMBOLS: [&str; 4] = ["^GSPC", "^IXIC", "AAPL", "NVDA"];
 
 impl Kind {
-    pub const LOCAL: [Kind; 8] =
-        [Kind::Clock, Kind::Cpu, Kind::Gpu, Kind::Memory, Kind::Sensors, Kind::Network, Kind::Disk, Kind::ThisMac];
+    pub const LOCAL: [Kind; 9] = [
+        Kind::Clock,
+        Kind::AnalogClock,
+        Kind::Cpu,
+        Kind::Gpu,
+        Kind::Memory,
+        Kind::Sensors,
+        Kind::Network,
+        Kind::Disk,
+        Kind::ThisMac,
+    ];
     pub const FLEET: [Kind; 4] = [Kind::Fleet, Kind::Machine, Kind::Machines, Kind::Llm];
     pub const OTHER: [Kind; 9] = [
         Kind::Claude,
@@ -362,6 +374,7 @@ impl Kind {
         use Sizes::List;
         match self {
             Kind::Clock => List(&[[2, 1], [2, 2], [4, 2], [4, 4]]),
+            Kind::AnalogClock => List(&[[2, 2], [4, 2], [3, 3], [4, 4]]),
             Kind::Cpu => List(&[[2, 2], [4, 2], [3, 4], [4, 4], [5, 4], [4, 5]]),
             Kind::Gpu => List(&[[2, 2], [4, 2], [4, 3], [3, 4], [4, 4]]),
             Kind::Memory => List(&[[2, 2], [4, 2], [3, 4], [4, 4]]),
@@ -392,6 +405,7 @@ impl Kind {
     pub fn widget(self) -> Widget {
         match self {
             Kind::Clock => Widget::Clock,
+            Kind::AnalogClock => Widget::AnalogClock,
             Kind::Cpu => Widget::Cpu,
             Kind::Gpu => Widget::Gpu,
             Kind::Memory => Widget::Memory,
@@ -425,6 +439,7 @@ impl Widget {
     pub fn kind(&self) -> Kind {
         match self {
             Widget::Clock => Kind::Clock,
+            Widget::AnalogClock => Kind::AnalogClock,
             Widget::Cpu => Kind::Cpu,
             Widget::Gpu => Kind::Gpu,
             Widget::Memory => Kind::Memory,

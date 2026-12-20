@@ -603,6 +603,7 @@ pub static EN: Strings = Strings {
     add_widget: "Add Widget",
     widget_name: |k| match k {
         Kind::Clock => "Clock",
+        Kind::AnalogClock => "Analog Clock",
         Kind::Cpu => "CPU",
         Kind::Gpu => "GPU",
         Kind::Memory => "Memory",
@@ -991,6 +992,7 @@ pub static ZH_HANS: Strings = Strings {
     add_widget: "添加小组件",
     widget_name: |k| match k {
         Kind::Clock => "时钟",
+        Kind::AnalogClock => "圆盘时钟",
         Kind::Cpu => "CPU",
         Kind::Gpu => "GPU",
         Kind::Memory => "内存",

@@ -67,6 +67,8 @@ pub struct Theme {
     pub codex: Rgba,
     /// What LLM servers generate.
     pub llm: Rgba,
+    /// A clock's second hand.
+    pub second_hand: Rgba,
     /// Warning and critical marks (borders, dots); `*_text` for words in that state.
     pub warning: Rgba,
     pub warning_text: Rgba,
@@ -98,6 +100,7 @@ pub static DARK: Theme = Theme {
     claude: Rgba::hex(0xD97757),
     codex: Rgba::hex(0xDCE1E8),
     llm: Rgba::hex(0xA585F5),
+    second_hand: Rgba::hex(0xFF6A3D),
     warning: Rgba::hex(0xFBB315),
     warning_text: Rgba::hex(0xFBB315),
     critical: Rgba::hex(0xEB6263),
@@ -127,6 +130,7 @@ pub static LIGHT: Theme = Theme {
     claude: Rgba::hex(0xC6613F),
     codex: Rgba::hex(0x2E3238),
     llm: Rgba::hex(0x7B5BE0),
+    second_hand: Rgba::hex(0xE8502A),
     warning: Rgba::hex(0xFBB315),
     warning_text: Rgba::hex(0x8A5A00),
     critical: Rgba::hex(0xDC3C3D),
