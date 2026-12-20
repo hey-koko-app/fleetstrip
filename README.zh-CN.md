@@ -38,39 +38,39 @@
 <tr>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/clock.webp" alt="时钟" width="75%">
-<br><b>时钟</b>
+<br>时钟
 </td>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/cpu.webp" alt="CPU" width="75%">
-<br><b>CPU</b>
+<br>CPU
 </td>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/gpu.webp" alt="GPU" width="75%">
-<br><b>GPU</b>
+<br>GPU
 </td>
 </tr>
 <tr>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/memory.webp" alt="内存" width="75%">
-<br><b>内存</b>
+<br>内存
 </td>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/sensors.webp" alt="温度与功耗" width="75%">
-<br><b>温度与功耗</b>
+<br>温度与功耗
 </td>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/network.webp" alt="网络" width="75%">
-<br><b>网络</b>
+<br>网络
 </td>
 </tr>
 <tr>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/this-mac.webp" alt="本机" width="75%">
-<br><b>本机</b>
+<br>本机
 </td>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/disk.webp" alt="磁盘" width="36%">
-<br><b>磁盘</b>
+<br>磁盘
 </td>
 <td width="33%"></td>
 </tr>
@@ -78,21 +78,21 @@
 <tr>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/fleet.webp" alt="机群概况" width="75%">
-<br><b>机群概况</b>
+<br>机群概况
 </td>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/machines.webp" alt="其余机器" width="75%">
-<br><b>其余机器</b>
+<br>其余机器
 </td>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/llm.webp" alt="LLM 推理" width="75%">
-<br><b>LLM 推理</b>
+<br>LLM 推理
 </td>
 </tr>
 <tr>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/machine.webp" alt="单台机器" width="75%">
-<br><b>单台机器</b>
+<br>单台机器
 </td>
 <td width="33%"></td>
 <td width="33%"></td>
@@ -101,43 +101,43 @@
 <tr>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/claude.webp" alt="Claude Code" width="75%">
-<br><b>Claude Code</b>
+<br>Claude Code
 </td>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/claude-usage.webp" alt="Claude 用量" width="75%">
-<br><b>Claude 用量</b>
+<br>Claude 用量
 </td>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/claude-tokens.webp" alt="Claude Token 数" width="75%">
-<br><b>Claude Token 数</b>
+<br>Claude Token 数
 </td>
 </tr>
 <tr>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/codex.webp" alt="Codex" width="75%">
-<br><b>Codex</b>
+<br>Codex
 </td>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/codex-usage.webp" alt="Codex 用量" width="75%">
-<br><b>Codex 用量</b>
+<br>Codex 用量
 </td>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/codex-tokens.webp" alt="Codex Token 数" width="75%">
-<br><b>Codex Token 数</b>
+<br>Codex Token 数
 </td>
 </tr>
 <tr>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/weather.webp" alt="天气" width="75%">
-<br><b>天气</b>
+<br>天气
 </td>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/stocks.webp" alt="股票" width="75%">
-<br><b>股票</b>
+<br>股票
 </td>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/media.webp" alt="图片和视频" width="75%">
-<br><b>图片和视频</b>
+<br>图片和视频
 </td>
 </tr>
 </table>
