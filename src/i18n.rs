@@ -153,6 +153,12 @@ pub struct Strings {
     pub daylight_change: fn(i64) -> String,
     pub polar_night: &'static str,
     pub midnight_sun: &'static str,
+    pub air_loading: &'static str,
+    pub air_unavailable: &'static str,
+    /// The six bands of the air quality index, from good to hazardous.
+    pub aqi_level: fn(usize) -> &'static str,
+    pub aqi_past: &'static str,
+    pub aqi_next: &'static str,
     pub city_not_found: fn(&str) -> String,
     /// Today's highest and lowest temperature.
     pub high_low: fn(&str, &str) -> String,
@@ -549,6 +555,11 @@ pub static EN: Strings = Strings {
     },
     polar_night: "Polar night",
     midnight_sun: "Midnight sun",
+    air_loading: "Getting the air quality…",
+    air_unavailable: "Air quality unavailable",
+    aqi_level: |n| ["Good", "Moderate", "Unhealthy for some", "Unhealthy", "Very unhealthy", "Hazardous"][n.min(5)],
+    aqi_past: "Past 24 h",
+    aqi_next: "Next 24 h",
     city_not_found: |c| if c.is_empty() { "Set a city for the weather".into() } else { format!("No place called {c}") },
     high_low: |h, l| format!("H:{h}  L:{l}"),
     sky: |k| match k {
@@ -713,6 +724,7 @@ pub static EN: Strings = Strings {
         Kind::Llm => "LLM Serving",
         Kind::Weather => "Weather",
         Kind::Sun => "Sunrise & Sunset",
+        Kind::AirQuality => "Air Quality",
         Kind::Stocks => "Stocks",
         Kind::Claude => "Claude Code",
         Kind::ClaudeUsage => "Claude Usage",
@@ -866,12 +878,12 @@ pub static EN: Strings = Strings {
 #   Pictures: strip (the panel lying, 20 x 4 cells), standing (on its end, 4 x 20),
 #   square (the square window, 4 x 4). Delete a picture's tables to get its preset's layout back.
 # widget    clock, analog-clock, world-clock, cpu, gpu, memory, sensors, network, disk, this-mac,
-#           fleet, machine, machines, llm, weather, sun, stocks, countdown, claude,
+#           fleet, machine, machines, llm, weather, sun, air-quality, stocks, countdown, claude,
 #           claude-usage, claude-tokens, codex, codex-usage, codex-tokens or media
 # at        its top-left cell, [column, row] from [0, 0]
 # size      [columns, rows]
 # name      machine: the name of the machine to show
-# city      weather, sun: a city, or \"latitude, longitude\"; left out, the city of this Mac's time zone
+# city      weather, sun, air-quality: a city, or \"latitude, longitude\"; left out, the city of this Mac's time zone
 #           analog-clock: a city, or a time zone such as \"Asia/Tokyo\"; left out, this Mac's time
 # cities    world-clock: cities or time zones, up to four, \"\" for this Mac's
 # title     countdown: its name; left out, New Year, or Countdown for another date
@@ -1002,6 +1014,11 @@ pub static ZH_HANS: Strings = Strings {
     },
     polar_night: "极夜",
     midnight_sun: "极昼",
+    air_loading: "正在获取空气质量…",
+    air_unavailable: "暂时无法获取空气质量",
+    aqi_level: |n| ["优", "良", "轻度污染", "中度污染", "重度污染", "严重污染"][n.min(5)],
+    aqi_past: "过去 24 小时",
+    aqi_next: "未来 24 小时",
     city_not_found: |c| if c.is_empty() { "请设置天气的城市".into() } else { format!("找不到“{c}”") },
     high_low: |h, l| format!("最高{h} 最低{l}"),
     sky: |k| match k {
@@ -1160,6 +1177,7 @@ pub static ZH_HANS: Strings = Strings {
         Kind::Llm => "LLM 推理",
         Kind::Weather => "天气",
         Kind::Sun => "日出日落",
+        Kind::AirQuality => "空气质量",
         Kind::Stocks => "股票",
         Kind::Claude => "Claude Code",
         Kind::ClaudeUsage => "Claude 用量",
@@ -1310,12 +1328,12 @@ pub static ZH_HANS: Strings = Strings {
 #   画面：strip（横放的屏幕，20 x 4 格）、standing（竖放，4 x 20）、square（方块悬浮窗，4 x 4）。
 #   删掉某个画面的各段，即恢复成 preset 的布局。
 # widget    clock、analog-clock、world-clock、cpu、gpu、memory、sensors、network、disk、this-mac、
-#           fleet、machine、machines、llm、weather、sun、stocks、countdown、claude、
+#           fleet、machine、machines、llm、weather、sun、air-quality、stocks、countdown、claude、
 #           claude-usage、claude-tokens、codex、codex-usage、codex-tokens 或 media
 # at        左上角所在的格子，[列, 行]，从 [0, 0] 算起
 # size      [列数, 行数]
 # name      machine：要显示的机器名
-# city      weather、sun：城市，或\"纬度, 经度\"；不写则用本机时区所在的城市
+# city      weather、sun、air-quality：城市，或\"纬度, 经度\"；不写则用本机时区所在的城市
 #           analog-clock：城市，或时区名如 \"Asia/Tokyo\"；不写则显示本机时间
 # cities    world-clock：城市或时区名，最多四个，\"\" 为本机
 # title     countdown：名称；不写则为“新年”，其他日期为“倒计时”

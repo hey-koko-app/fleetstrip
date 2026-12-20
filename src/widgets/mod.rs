@@ -2,6 +2,7 @@
 //! form made for that size: the same widget is a small tile, a wide card or a
 //! full-height card depending on where it is put.
 
+mod air;
 mod claude;
 mod claude_tokens;
 mod claude_usage;
@@ -46,6 +47,7 @@ pub struct Data<'a> {
     /// The moment drawn, in Unix milliseconds, for what moves within a second.
     pub moment: i64,
     pub weather: &'a feeds::weather::Book,
+    pub air: &'a feeds::air::Book,
     pub quotes: &'a feeds::stocks::Book,
     pub fahrenheit: bool,
     /// Rising prices in red and falling ones in green, as in China; otherwise the other way round.
@@ -102,6 +104,7 @@ pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, w: &Widget, pinned: &[&str], 
         Widget::Llm => llm::draw(c, t, d, r),
         Widget::Weather { city } => weather::draw(c, t, d, city, r),
         Widget::Sun { city } => sun::draw(c, t, d, city, r),
+        Widget::AirQuality { city } => air::draw(c, t, d, city, r),
         Widget::Stocks { symbols } => stocks::draw(c, t, d, symbols, r),
         Widget::Claude => claude::draw(c, t, d, r),
         Widget::ClaudeUsage => claude_usage::draw(c, t, d, r),

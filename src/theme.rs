@@ -71,6 +71,8 @@ pub struct Theme {
     pub accent: Rgba,
     /// The sun, and the day it lights.
     pub sun: Rgba,
+    /// The six bands of the air quality index, from good to hazardous.
+    pub aqi: [Rgba; 6],
     /// Warning and critical marks (borders, dots); `*_text` for words in that state.
     pub warning: Rgba,
     pub warning_text: Rgba,
@@ -104,6 +106,14 @@ pub static DARK: Theme = Theme {
     llm: Rgba::hex(0xA585F5),
     accent: Rgba::hex(0xFF6A3D),
     sun: Rgba::hex(0xFFC24D),
+    aqi: [
+        Rgba::hex(0x46C267),
+        Rgba::hex(0xF5CB4A),
+        Rgba::hex(0xF39A3F),
+        Rgba::hex(0xEE5D61),
+        Rgba::hex(0xA66BDB),
+        Rgba::hex(0xB0365A),
+    ],
     warning: Rgba::hex(0xFBB315),
     warning_text: Rgba::hex(0xFBB315),
     critical: Rgba::hex(0xEB6263),
@@ -135,6 +145,14 @@ pub static LIGHT: Theme = Theme {
     llm: Rgba::hex(0x7B5BE0),
     accent: Rgba::hex(0xE8502A),
     sun: Rgba::hex(0xF0A30A),
+    aqi: [
+        Rgba::hex(0x34B357),
+        Rgba::hex(0xF0BE1E),
+        Rgba::hex(0xF08A24),
+        Rgba::hex(0xE5484D),
+        Rgba::hex(0x8E4EC6),
+        Rgba::hex(0x8B1E3F),
+    ],
     warning: Rgba::hex(0xFBB315),
     warning_text: Rgba::hex(0x8A5A00),
     critical: Rgba::hex(0xDC3C3D),

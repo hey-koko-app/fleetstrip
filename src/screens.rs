@@ -257,6 +257,7 @@ mod tests {
             now: &now,
             moment: 0,
             weather: &weather,
+            air: &HashMap::new(),
             quotes: &quotes,
             fahrenheit: false,
             red_rises: false,

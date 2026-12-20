@@ -9,7 +9,7 @@ use crate::codex;
 use crate::media;
 use crate::desktop::{self, Desktop};
 use crate::config::{Appearance, ReplySettings, Language, Orientation, Store, WindowKind, WindowSettings};
-use crate::feeds::{stocks, weather};
+use crate::feeds::{air, stocks, weather};
 use crate::fleet::{Fleet, ssh};
 use crate::floating;
 use crate::i18n::Lang;
@@ -392,7 +392,9 @@ struct Worker {
     switched: Option<Instant>,
     weather: weather::Client,
     stocks: stocks::Client,
+    air: air::Client,
     weather_now: weather::Book,
+    air_now: air::Book,
     quotes_now: stocks::Book,
     fahrenheit: bool,
     claude: claude::Tracker,
@@ -464,7 +466,9 @@ impl Worker {
             switched: None,
             weather: weather::Client::new(),
             stocks: stocks::Client::new(),
+            air: air::Client::new(),
             weather_now: weather::Book::new(),
+            air_now: air::Book::new(),
             quotes_now: stocks::Book::new(),
             fahrenheit: false,
             claude: claude::Tracker::new(),
@@ -588,7 +592,7 @@ impl Worker {
         self.lingering.retain(|(until, _)| *until > now);
         let lingering = self.lingering.iter().flat_map(|(_, w)| w.iter().cloned());
         let widgets: Vec<Widget> = self.shown_widgets.iter().cloned().chain(lingering).collect();
-        let (mut cities, mut symbols, mut places) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut cities, mut symbols, mut places, mut airs) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let (c, x) = (self.store.current.claude, self.store.current.codex);
         self.claude_wanted = c.notify || c.sound;
         self.codex_wanted = x.notify || x.sound;
@@ -605,6 +609,7 @@ impl Worker {
                 Widget::CodexTokens => codex_tokens_wanted = true,
                 // Sunrise and sunset come with the weather's forecast.
                 Widget::Weather { city } | Widget::Sun { city } => cities.push(city.trim().to_string()),
+                Widget::AirQuality { city } => airs.push(city.trim().to_string()),
                 Widget::Stocks { symbols: s } if s.is_empty() => symbols.extend(DEFAULT_SYMBOLS.iter().map(|s| s.to_string())),
                 Widget::Stocks { symbols: s } => symbols.extend(s),
                 Widget::AnalogClock { .. } | Widget::WorldClock { .. } => places.extend(w.places()),
@@ -617,6 +622,7 @@ impl Worker {
         let unix = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
         self.zones_now = self.zones.book(&self.zone_places, self.lang, unix);
         self.weather.set(cities, self.lang);
+        self.air.set(airs, self.lang);
         self.stocks.set(symbols);
         self.tokens.set(tokens_wanted);
         self.codex_tokens.set(codex_tokens_wanted);
@@ -754,6 +760,7 @@ impl Worker {
             self.want_feeds();
         }
         self.weather_now = self.weather.book();
+        self.air_now = self.air.book();
         self.quotes_now = self.stocks.book();
         if self.claude_wanted {
             self.claude.leave_out(self.usage.own_pid());
@@ -907,6 +914,7 @@ impl Worker {
             now: &now,
             moment: crate::claude::now_ms(),
             weather: &self.weather_now,
+            air: &self.air_now,
             quotes: &self.quotes_now,
             fahrenheit: self.fahrenheit,
             red_rises: self.store.current.stocks.rising.red(self.lang),

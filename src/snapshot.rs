@@ -26,6 +26,7 @@
 
 use crate::config::{Appearance, Language, Orientation, Store};
 use crate::feeds::stocks::{self, Quote};
+use crate::feeds::air::{self, Air};
 use crate::feeds::weather::{self, Day, Forecast, Hour, Report, Sky, Sun};
 use crate::fleet::{Alert, Fleet, Llm, Unit, ssh};
 use crate::layout::{Board, DEFAULT_SYMBOLS, Kind, MARGIN, Placed, Preset, Widget};
@@ -183,9 +184,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
         m if m.starts_with("demo") => crate::layout::default_layout(board, if answers { Preset::Fleet } else { Preset::Alone }),
         _ => desktops[shown].get(board),
     };
-    let (forecasts, quotes) = if demo {
-        let forecast = Report::Ready(demo_forecast(lang == crate::i18n::Lang::ZhHans));
-        (weather::Book::from([(String::new(), forecast)]), demo_quotes())
+    let (forecasts, quotes, airs) = if demo {
+        let zh = lang == crate::i18n::Lang::ZhHans;
+        let forecast = Report::Ready(demo_forecast(zh));
+        let air = air::Report::Ready(demo_air(&now, zh));
+        (weather::Book::from([(String::new(), forecast)]), demo_quotes(), air::Book::from([(String::new(), air)]))
     } else {
         fetch_feeds(&items, lang)
     };
@@ -255,6 +258,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             now: &now,
             moment: now.unix * 1000,
             weather: &forecasts,
+            air: &airs,
             quotes: &quotes,
             fahrenheit: settings.weather.unit.fahrenheit(),
             red_rises: settings.stocks.rising.red(lang),
@@ -746,30 +750,34 @@ fn real_zones(items: &[Placed], lang: crate::i18n::Lang) -> crate::zones::Book {
     }
 }
 
-/// Real weather and quotes for the widgets of `items`, waiting up to 15 seconds for them.
-fn fetch_feeds(items: &[Placed], lang: crate::i18n::Lang) -> (weather::Book, stocks::Book) {
-    let (mut cities, mut symbols) = (Vec::new(), Vec::new());
+/// Real weather, air and quotes for the widgets of `items`, waiting up to 15 seconds for them.
+fn fetch_feeds(items: &[Placed], lang: crate::i18n::Lang) -> (weather::Book, stocks::Book, air::Book) {
+    let (mut cities, mut symbols, mut airs) = (Vec::new(), Vec::new(), Vec::new());
     for p in items {
         match &p.widget {
             Widget::Weather { city } | Widget::Sun { city } => cities.push(city.trim().to_string()),
+            Widget::AirQuality { city } => airs.push(city.trim().to_string()),
             Widget::Stocks { symbols: s } if s.is_empty() => symbols.extend(DEFAULT_SYMBOLS.iter().map(|s| s.to_string())),
             Widget::Stocks { symbols: s } => symbols.extend(s.iter().cloned()),
             _ => {}
         }
     }
-    let (mut w, mut q) = (weather::Client::new(), stocks::Client::new());
-    let some = !cities.is_empty() || !symbols.is_empty();
+    let (mut w, mut q, mut a) = (weather::Client::new(), stocks::Client::new(), air::Client::new());
+    let some = !cities.is_empty() || !symbols.is_empty() || !airs.is_empty();
     w.set(cities, lang);
     q.set(symbols);
+    a.set(airs, lang);
     let deadline = Instant::now() + Duration::from_secs(15);
     while some && Instant::now() < deadline {
-        let done = w.book().values().all(|r| !matches!(r, Report::Loading)) && q.book().values().all(Option::is_some);
+        let done = w.book().values().all(|r| !matches!(r, Report::Loading))
+            && q.book().values().all(Option::is_some)
+            && a.book().values().all(|r| !matches!(r, air::Report::Loading));
         if done {
             break;
         }
         std::thread::sleep(Duration::from_millis(200));
     }
-    (w.book(), q.book())
+    (w.book(), q.book(), a.book())
 }
 
 /// Five minutes of a model server's generation, a reading a second, made up
@@ -851,6 +859,29 @@ fn demo_forecast(chinese: bool) -> Forecast {
             .enumerate()
             .map(|(i, &(rise, set, daylight))| Sun { day: december_17 + i as i64, rise: Some(rise * 60), set: Some(set * 60), daylight })
             .collect(),
+    }
+}
+
+/// Fair air in Chicago, a little worse for a few hours yesterday evening: the
+/// index each hour from a day before `now` to a day after. Sample data only.
+fn demo_air(now: &LocalTime, chinese: bool) -> Air {
+    let hour = now.wall_seconds() / 3600 * 3600;
+    let hours = (-24..=24)
+        .map(|i: i64| {
+            let f = i as f64;
+            let aqi = 36.0 + 12.0 * (f * 0.26).sin() + 9.0 * (f * 0.61 + 1.0).sin() + 22.0 * (-((f + 17.0) / 3.0).powi(2)).exp();
+            (hour + i * 3600, aqi.max(8.0).round())
+        })
+        .collect();
+    Air {
+        place: if chinese { "芝加哥" } else { "Chicago" }.into(),
+        offset: -6 * 3600,
+        aqi: 42.0,
+        pm2_5: Some(9.8),
+        pm10: Some(16.0),
+        ozone: Some(54.0),
+        nitrogen_dioxide: Some(21.0),
+        hours,
     }
 }
 

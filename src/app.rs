@@ -546,7 +546,7 @@ fn edit_menu(t: &Strings, e: &Editor, target: Target, units: &[String], desktops
                     }
                     let _ = menu.append(&machines);
                 }
-                Widget::Weather { .. } | Widget::Sun { .. } | Widget::AnalogClock { .. } => {
+                Widget::Weather { .. } | Widget::Sun { .. } | Widget::AirQuality { .. } | Widget::AnalogClock { .. } => {
                     let _ = menu.append(&item(t.set_city, true, Action::City(i)));
                 }
                 Widget::WorldClock { .. } => {
@@ -828,6 +828,10 @@ pub fn run() -> ! {
                             Some(Widget::Sun { city }) => {
                                 let title = (t.city_for)((t.widget_name)(Kind::Sun));
                                 ask_city(t, ed, i, &title, t.city_message, &city, |city| Widget::Sun { city })
+                            }
+                            Some(Widget::AirQuality { city }) => {
+                                let title = (t.city_for)((t.widget_name)(Kind::AirQuality));
+                                ask_city(t, ed, i, &title, t.city_message, &city, |city| Widget::AirQuality { city })
                             }
                             Some(Widget::AnalogClock { city }) => {
                                 ask_city(t, ed, i, t.clock_city_title, t.clock_city_message, &city, |city| Widget::AnalogClock { city })
