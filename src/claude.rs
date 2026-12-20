@@ -5,7 +5,8 @@
 //! so a file that is not understood is left out rather than guessed at.
 //!
 //! A session that goes from working to idle has replied: it is marked as
-//! waiting for the user until they write to it again or dismiss it.
+//! waiting for the user until they write to it again or dismiss it, or for
+//! half an hour, after which the reply is no longer new.
 
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -128,13 +129,17 @@ pub fn bring_forward(s: &Session) {
     });
 }
 
+/// How long a reply stays new, in milliseconds.
+const NEW_FOR: i64 = 30 * 60 * 1000;
+
 /// Follows the sessions from one reading of their files to the next.
 pub struct Tracker {
     dir: Option<PathBuf>,
     /// Each file's modification time and what it said, so unchanged files are not read again.
     files: HashMap<PathBuf, (Option<SystemTime>, Option<Entry>)>,
-    /// By session id: whether it was working at the last reading, and whether it has an unread reply.
-    known: HashMap<String, (bool, bool)>,
+    /// By session id: whether it was working at the last reading, and when
+    /// its unread reply came, in Unix milliseconds, if it has one.
+    known: HashMap<String, (bool, Option<i64>)>,
     sessions: Vec<Session>,
     /// A `claude` FleetStrip runs itself, which is not one of the user's sessions.
     own: Option<i32>,
@@ -192,24 +197,28 @@ impl Tracker {
             .filter_map(|(_, e)| e.as_ref())
             .filter(|e| e.kind.as_deref().is_none_or(|k| k == "interactive") && Some(e.pid) != self.own && alive(e.pid))
             .collect();
-        let replied = self.update(entries);
+        let replied = self.update(now_ms(), entries);
         self.files = files;
         replied
     }
 
-    fn update(&mut self, entries: Vec<&Entry>) -> Vec<Session> {
+    fn update(&mut self, now: i64, entries: Vec<&Entry>) -> Vec<Session> {
         let mut replied = Vec::new();
         let mut known = HashMap::new();
         let mut sessions = Vec::new();
         for e in entries {
             let busy = e.busy();
             let unread = match self.known.get(&e.session_id) {
+                _ if busy => None,
+                Some(&(_, Some(at))) => Some(at),
                 // A reply: it was working and now is not.
-                Some(&(was_busy, unread)) => !busy && (unread || was_busy),
+                Some(&(true, None)) => Some(e.status_updated_at.unwrap_or(now)),
                 // Not seen working: whatever it said before is not new.
-                None => false,
-            };
+                _ => None,
+            }
+            .filter(|at| now - at < NEW_FOR);
             known.insert(e.session_id.clone(), (busy, unread));
+            let unread = unread.is_some();
             let name = e.name.clone().filter(|n| !n.trim().is_empty());
             let folder = e.cwd.trim_end_matches('/').rsplit('/').next().unwrap_or("").to_string();
             let session = Session {
@@ -227,7 +236,7 @@ impl Tracker {
                 },
                 since: e.status_updated_at.or(e.started_at).unwrap_or(0),
             };
-            let was_unread = self.known.get(&e.session_id).is_some_and(|k| k.1);
+            let was_unread = self.known.get(&e.session_id).is_some_and(|k| k.1.is_some());
             if unread && !was_unread {
                 replied.push(session.clone());
             }
@@ -248,7 +257,7 @@ impl Tracker {
     /// The user has seen this session's reply.
     pub fn dismiss(&mut self, id: &str) {
         if let Some(k) = self.known.get_mut(id) {
-            k.1 = false;
+            k.1 = None;
         }
         for s in &mut self.sessions {
             if s.id == id && s.state == State::Replied {
@@ -261,6 +270,9 @@ impl Tracker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The time of the readings, a little after the entries' own times.
+    const NOW: i64 = 10;
 
     fn entry(id: &str, status: &str, at: i64) -> Entry {
         Entry {
@@ -280,28 +292,45 @@ mod tests {
     fn a_session_that_stops_working_has_replied() {
         let mut t = Tracker::at(None);
         // Idle when first seen: nothing new.
-        assert!(t.update(vec![&entry("a", "idle", 1), &entry("b", "busy", 2)]).is_empty());
+        assert!(t.update(NOW, vec![&entry("a", "idle", 1), &entry("b", "busy", 2)]).is_empty());
         assert_eq!(t.sessions()[0].state, State::Working);
         // b finishes: one reply, shown first.
-        let replied = t.update(vec![&entry("a", "idle", 1), &entry("b", "idle", 5)]);
+        let replied = t.update(NOW, vec![&entry("a", "idle", 1), &entry("b", "idle", 5)]);
         assert_eq!(replied.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["b"]);
         assert_eq!((t.sessions()[0].id.as_str(), t.sessions()[0].state), ("b", State::Replied));
         // Still unread at the next reading, but not a new reply.
-        assert!(t.update(vec![&entry("a", "idle", 1), &entry("b", "idle", 5)]).is_empty());
+        assert!(t.update(NOW, vec![&entry("a", "idle", 1), &entry("b", "idle", 5)]).is_empty());
         assert_eq!(t.sessions()[0].state, State::Replied);
         // Writing to it again clears it.
-        t.update(vec![&entry("a", "idle", 1), &entry("b", "busy", 9)]);
+        t.update(NOW, vec![&entry("a", "idle", 1), &entry("b", "busy", 9)]);
         assert_eq!(t.sessions()[0].state, State::Working);
     }
 
     #[test]
     fn a_dismissed_reply_is_read() {
         let mut t = Tracker::at(None);
-        t.update(vec![&entry("a", "busy", 1)]);
-        t.update(vec![&entry("a", "idle", 2)]);
+        t.update(NOW, vec![&entry("a", "busy", 1)]);
+        t.update(NOW, vec![&entry("a", "idle", 2)]);
         t.dismiss("a");
         assert_eq!(t.sessions()[0].state, State::Idle);
-        assert!(t.update(vec![&entry("a", "idle", 2)]).is_empty());
+        assert!(t.update(NOW, vec![&entry("a", "idle", 2)]).is_empty());
+        assert_eq!(t.sessions()[0].state, State::Idle);
+    }
+
+    #[test]
+    fn a_reply_is_new_for_half_an_hour() {
+        let mut t = Tracker::at(None);
+        let at = 1_000_000;
+        t.update(at, vec![&entry("a", "busy", at - 60_000)]);
+        assert_eq!(t.update(at + 1, vec![&entry("a", "idle", at)]).len(), 1);
+        assert_eq!(t.update(at + NEW_FOR - 1, vec![&entry("a", "idle", at)]).len(), 0);
+        assert_eq!(t.sessions()[0].state, State::Replied);
+        // Half an hour after it came, it is no longer new.
+        t.update(at + NEW_FOR, vec![&entry("a", "idle", at)]);
+        assert_eq!(t.sessions()[0].state, State::Idle);
+        // A reply that came that long ago when first seen is not new at all.
+        t.update(at, vec![&entry("b", "busy", at - 60_000)]);
+        assert!(t.update(at + NEW_FOR + 5, vec![&entry("b", "idle", at)]).is_empty());
         assert_eq!(t.sessions()[0].state, State::Idle);
     }
 
@@ -315,7 +344,7 @@ mod tests {
         let mut e = entry("x", "idle", 1);
         e.name = None;
         e.cwd = "/Users/me/api-server/".into();
-        t.update(vec![&e]);
+        t.update(NOW, vec![&e]);
         assert_eq!((t.sessions()[0].name.as_str(), t.sessions()[0].folder()), ("api-server", "api-server"));
     }
 

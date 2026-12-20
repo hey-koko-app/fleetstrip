@@ -1,7 +1,7 @@
 //! The Claude Code widget: the sessions on this Mac, which are working, and
 //! which have replied and wait for the user. A reply lights the card's border
-//! and its row, which blinks for its first ten seconds. A wave in the colour
-//! of work runs through the words of a session at work.
+//! and its row for half an hour at most, blinking for its first ten seconds.
+//! A wave in the colour of work runs through the words of a session at work.
 
 use super::{Data, NARROW, ONE_ROW, s};
 use crate::claude::{Session, State};
