@@ -19,8 +19,7 @@ how to install it, see the [README](../README.md).
 ## The menu
 
 FleetStrip lives in the menu bar. Its menu shows whether the panel and the
-machines or sparkDash are connected, with the panel's model and serial number,
-and offers:
+machines are connected, with the panel's model and serial number, and offers:
 
 - **Show Calibration Picture**: three coloured lines on every edge and an arrow
   pointing up, to check the picture fits and is the right way round.
@@ -65,10 +64,6 @@ and the `fleetstrip` command. (Settings from earlier versions, in
 language = "auto"      # auto, en, zh-Hans
 appearance = "auto"    # auto, light, dark
 
-[sparkdash]
-enabled = true
-address = "http://127.0.0.1:5555"
-
 [display]
 orientation = "horizontal"   # horizontal, vertical
 rotate_180 = false
@@ -85,14 +80,11 @@ The settings for single widgets are with each widget below.
 
 ## The fleet
 
-FleetStrip reads the other machines in one of two ways. When the fleet source
-is not running or no machine answers, the Fleet desktop gives way to This Mac
-(see [Desktops](#desktops)).
+FleetStrip reads each machine itself over SSH, so nothing else needs to run.
+When no machine is listed or none answers, the Fleet desktop gives way to This
+Mac (see [Desktops](#desktops)).
 
-### Machines over SSH
-
-FleetStrip reads each machine itself, so nothing else needs to run. Add one
-`[[machines]]` table per machine:
+Add one `[[machines]]` table per machine:
 
 ```toml
 [[machines]]
@@ -125,15 +117,9 @@ script that prints a reading every two seconds:
 
 More than five machines take turns on the strip.
 
-Alerts follow sparkDash's rules for GPU temperature (85 °C warns, 90 °C is
-critical) and available memory (under 3 GB warns, under 1.5 GB is critical).
-A Spark's whole-machine power is sparkDash's estimate: GPU + 20 W.
-
-### sparkDash
-
-When no machines are listed, FleetStrip reads sparkDash's REST API
-(`GET /api/sparks` and `GET /api/sparks/:id/metrics`), by default at
-`http://127.0.0.1:5555`. Plain http only.
+Alerts come from the GPU's temperature (85 °C warns, 90 °C is critical) and
+the memory still available (under 3 GB warns, under 1.5 GB is critical). A
+Spark's whole-machine power is an estimate: GPU + 20 W.
 
 ## Desktops
 
@@ -253,8 +239,7 @@ the Fleet and This Mac desktops the first time the new version runs.
 
 <img src="images/widgets/llm.webp" alt="LLM Serving" width="400">
 
-Sums up the LLM servers of the fleet (the `llm_ports` of each machine, or
-sparkDash's):
+Sums up the LLM servers of the fleet (the `llm_ports` of each machine):
 
 - the tokens they generate per second, with a chart of the last five minutes,
   and the tokens they read in;

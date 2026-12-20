@@ -75,7 +75,7 @@ to the gallery in both READMEs, in the group its menu puts it in.
 |---|---|
 | `src/panel/` | USB driver for the panel ([nusb](https://crates.io/crates/nusb), pure Rust); the wire format is in [protocol.md](protocol.md) |
 | `src/metrics/` | Readings of this machine (macOS: Mach, sysctl, IOKit, SMC) |
-| `src/fleet/` | Fleet sources (SSH, sparkDash) |
+| `src/fleet/` | The other machines, read over SSH |
 | `src/layout.rs` | The grid, the kinds of widget and their sizes, the built-in layouts |
 | `src/desktop.rs` | Desktops: their layouts, which one is shown, adding, renaming and moving them |
 | `src/widgets/` | Each widget's card, at each of its sizes |

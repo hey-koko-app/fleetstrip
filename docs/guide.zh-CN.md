@@ -18,7 +18,7 @@ FleetStrip 的全部功能和设置方法。FleetStrip 是什么、怎么安装�
 
 FleetStrip 只在菜单栏显示一个图标，菜单里有：
 
-- 屏幕和各台机器（或 sparkDash）的连接状态，以及屏幕的型号和序列号
+- 屏幕和各台机器的连接状态，以及屏幕的型号和序列号
 - **显示校准画面（15 秒）**：四边各三条彩线和向上的箭头，用来检查画面是否完整、方向是否正确
 - **屏幕方向**：横向（默认），或竖向（屏幕竖着放）。竖向时画面为 400 × 1920：
   本机在上，下面是机群汇总和每台机器的卡片，从上往下排。默认屏幕是从横放顺时针转了
@@ -51,10 +51,6 @@ FleetStrip 只在菜单栏显示一个图标，菜单里有：
 language = "auto"      # auto（跟随系统）、en、zh-Hans
 appearance = "auto"    # auto（跟随系统）、light、dark
 
-[sparkdash]
-enabled = true
-address = "http://127.0.0.1:5555"
-
 [display]
 orientation = "horizontal"   # horizontal（横向）、vertical（竖向）
 rotate_180 = false
@@ -71,12 +67,10 @@ size = 50              # 75、50、25
 
 ## 机群
 
-FleetStrip 用下面两种方式之一读取其他机器。机群数据源没运行、或者哪台机器都连不上时，
+FleetStrip 自己通过 SSH 读取每台机器，不需要再运行别的程序。没有列出机器、或者哪台都连不上时，
 “机群”桌面会换成“本机”桌面（见[桌面](#桌面)）。
 
-### 通过 SSH 读取机器
-
-FleetStrip 自己读取每台机器，不需要再运行别的程序。每台机器加一段 `[[machines]]`：
+每台机器加一段 `[[machines]]`：
 
 ```toml
 [[machines]]
@@ -105,13 +99,8 @@ Windows 需要装好 OpenSSH 服务器。`fleetstrip snapshot out.png live` 会�
 
 超过 5 台机器时轮流显示。
 
-告警沿用 sparkDash 的规则：GPU 温度 85 °C 警告、90 °C 严重；可用内存低于 3 GB 警告、
-低于 1.5 GB 严重。Spark 的整机功耗沿用 sparkDash 的估算：GPU + 20 W。
-
-### sparkDash
-
-没有列出机器时，FleetStrip 读 sparkDash 的 REST 接口（`GET /api/sparks` 和
-`GET /api/sparks/:id/metrics`），默认地址 `http://127.0.0.1:5555`，目前只支持 http。
+告警看 GPU 温度（85 °C 警告、90 °C 严重）和可用内存（低于 3 GB 警告、低于 1.5 GB 严重）。
+Spark 的整机功耗是估算值：GPU + 20 W。
 
 ## 桌面
 
@@ -217,7 +206,7 @@ size = [4, 4]
 
 <img src="images/widgets/llm.webp" alt="LLM 推理" width="400">
 
-汇总机群里的 LLM 服务（每台机器的 `llm_ports`，或者 sparkDash 里的）：
+汇总机群里的 LLM 服务（每台机器的 `llm_ports`）：
 
 - 每秒生成多少 token，附近 5 分钟的曲线，以及每秒读入多少 token；
 - 正在处理和排队的请求，有请求排队时卡片边框会亮起；
