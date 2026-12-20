@@ -1,12 +1,12 @@
-//! Widgets of time: a clock on a dial, of this Mac or of another place,
-//! and clocks of a few places side by side.
+//! Widgets of time: a clock on a dial, of this Mac or of another place;
+//! clocks of a few places side by side; and the days until a date.
 
-use super::{Data, ONE_ROW, TWO_ROWS, fit, s, two_lines};
+use super::{Data, ONE_ROW, TWO_ROWS, fit, heading, s, two_lines};
 use crate::i18n::Strings;
 use crate::layout::{DEFAULT_CITIES, MOST_CITIES};
-use crate::render::{Canvas, Rect, Weight};
+use crate::render::{Align, Canvas, Rect, Weight};
 use crate::theme::{Mode, Rgba, Theme};
-use crate::timefmt::LocalTime;
+use crate::timefmt::{LocalTime, days_from_civil};
 use crate::zones::Report;
 
 // MARK: Places
@@ -279,4 +279,171 @@ fn dial(c: &mut Canvas, cx: f32, cy: f32, radius: f32, face: Face, time: Option<
     segment(c, turn, 0.0, 0.92, (1.3 * u).max(1.0), th.accent);
     c.dot(cx, cy, (3.4 * u).max(2.2), th.accent, false);
     c.dot(cx, cy, (1.3 * u).max(0.8), k.middle, false);
+}
+
+// MARK: Countdown
+
+/// When a countdown ends.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum When {
+    /// A date that comes once.
+    Once(i32, u32, u32),
+    /// A month and day that come every year.
+    Yearly(u32, u32),
+}
+
+/// A countdown's date as written: "2027-02-06" (or with / or .), "12-25" for
+/// every year, or nothing for New Year's Day. None if it is no date.
+fn when(date: &str) -> Option<When> {
+    let date = date.trim();
+    if date.is_empty() {
+        return Some(When::Yearly(1, 1));
+    }
+    let parts: Vec<u32> = date.split(['-', '/', '.']).map(|p| p.trim().parse().ok()).collect::<Option<_>>()?;
+    let valid = |y: i32, m: u32, d: u32| (1..=12).contains(&m) && d >= 1 && d <= days_in_month(y, m);
+    match parts[..] {
+        [y, m, d] if (1..=9999).contains(&y) && valid(y as i32, m, d) => Some(When::Once(y as i32, m, d)),
+        [m, d] if valid(2000, m, d) => Some(When::Yearly(m, d)),
+        _ => None,
+    }
+}
+
+fn days_in_month(year: i32, month: u32) -> u32 {
+    let (y, m) = if month == 12 { (year + 1, 1) } else { (year, month + 1) };
+    (days_from_civil(y, m, 1) - days_from_civil(year, month, 1)) as u32
+}
+
+/// The day a countdown ends, as seen on `today`: a yearly date this year if it
+/// has not passed, else next year. Feb 29 falls on Feb 28 in other years.
+fn ends(when: When, today: &LocalTime) -> (i32, u32, u32) {
+    match when {
+        When::Once(y, m, d) => (y, m, d),
+        When::Yearly(m, d) => {
+            let this = (today.year, m, d.min(days_in_month(today.year, m)));
+            if days_from_civil(this.0, this.1, this.2) >= today.day_number() { this } else { (today.year + 1, m, d.min(days_in_month(today.year + 1, m))) }
+        }
+    }
+}
+
+/// The days until `date` ("" for the next New Year's Day), and on its last
+/// day the hours, minutes and seconds; on the day, a greeting; once passed,
+/// the days since. `title` names it, else New Year with its year, or Countdown.
+/// A wide card shows how much of the year has gone.
+pub fn countdown(c: &mut Canvas, t: &Strings, d: &Data, title: &str, date: &str, r: Rect) {
+    c.plain_card(r);
+    let th = c.theme();
+    let now = d.now;
+    let Some(w) = when(date) else {
+        let title = if title.trim().is_empty() { t.countdown } else { title.trim() };
+        let why = (t.bad_date)(date.trim());
+        if r.h < ONE_ROW {
+            c.text_max(title, r.x + 20.0, r.y + 32.0, s(17.0).semibold().color(th.ink2), r.w - 40.0);
+            c.text_max(&why, r.x + 20.0, r.y + 60.0, s(16.0).color(th.ink2), r.w - 40.0);
+            return;
+        }
+        heading(c, r, 20.0, th.accent, title);
+        let lines = two_lines(c, &why, 17.0, r.w - 40.0);
+        for (n, line) in lines.iter().rev().enumerate() {
+            c.text_max(line, r.x + 20.0, r.max_y() - 22.0 - n as f32 * 23.0, s(17.0).color(th.ink2), r.w - 40.0);
+        }
+        return;
+    };
+    let (y, m, day) = ends(w, now);
+    let new_year = date.trim().is_empty();
+    let title = match title.trim() {
+        "" if new_year => (t.new_year)(y),
+        "" => t.countdown.to_string(),
+        named => named.to_string(),
+    };
+    let target = days_from_civil(y, m, day);
+    let days = target - now.day_number();
+    let weekday = (target + 4).rem_euclid(7) as u32;
+    let full_date = (t.full_date)(y, m, day, weekday);
+    // What the big figure says: a number and its unit, or a word.
+    let (figure, unit) = match days {
+        0 => ((if new_year { t.happy_new_year } else { t.countdown_today }).to_string(), String::new()),
+        1 => {
+            let left = target * 86_400 - now.wall_seconds();
+            (format!("{:02}:{:02}:{:02}", left / 3600, left / 60 % 60, left % 60), String::new())
+        }
+        n if n > 0 => (n.to_string(), (t.days_unit)(n).to_string()),
+        n => ((-n).to_string(), (t.days_ago_unit)(-n).to_string()),
+    };
+    let draw_figure = |c: &mut Canvas, x: f32, y: f32, sizes: &[(f32, f32)], max: f32, align: Align| {
+        if unit.is_empty() {
+            let flat: Vec<f32> = sizes.iter().map(|s| s.0 * 0.8).collect();
+            let size = fit(c, &figure, &flat, Weight::Bold, max);
+            c.text(&figure, x, y, s(size).bold().align(align));
+        } else {
+            c.value_fit(&figure, &unit, x, y, sizes, max, th.ink, align);
+        }
+    };
+    let (l, right) = (r.x + 20.0, r.max_x() - 20.0);
+    if r.h < ONE_ROW {
+        if r.w < 300.0 {
+            c.text_max(&title, l, r.y + 30.0, s(17.0).semibold().color(th.ink2), r.w - 40.0);
+            draw_figure(c, l - 1.0, r.y + 66.0, &[(34.0, 18.0), (30.0, 16.0), (26.0, 14.0)], r.w - 40.0, Align::Left);
+        } else {
+            c.dot(l + 5.0, r.y + 31.0, 5.0, th.accent, false);
+            c.text_max(&title, l + 18.0, r.y + 38.0, s(21.0).semibold(), 170.0);
+            c.text_max(&full_date, l, r.y + 63.0, s(16.0).color(th.ink2), 188.0);
+            draw_figure(c, right, r.mid_y() + 15.0, &[(46.0, 22.0), (40.0, 20.0), (34.0, 18.0)], right - l - 196.0, Align::Right);
+        }
+        return;
+    }
+    if r.w < 300.0 {
+        let size = fit(c, &title, &[20.0, 18.0, 17.0, 16.0], Weight::Semibold, r.w - 40.0);
+        c.text_max(&title, l, r.y + 36.0, s(size).semibold().color(th.ink2), r.w - 40.0);
+        draw_figure(c, l - 2.0, r.y + 112.0, &[(68.0, 28.0), (58.0, 24.0), (48.0, 22.0)], r.w - 40.0, Align::Left);
+        let size = fit(c, &full_date, &[16.0, 15.0, 14.0, 13.0], Weight::Medium, r.w - 40.0);
+        c.text_max(&full_date, l, r.max_y() - 20.0, s(size).color(th.ink2), r.w - 40.0);
+        return;
+    }
+    heading(c, r, 20.0, th.accent, &title);
+    draw_figure(c, l - 2.0, r.y + 118.0, &[(76.0, 30.0), (66.0, 26.0), (56.0, 24.0)], 210.0, Align::Left);
+    let room = r.w - 40.0 - 22.0 - c.text_width(&title, 24.0, Weight::Semibold) - 16.0;
+    let size = fit(c, &full_date, &[18.0, 16.0, 15.0, 14.0], Weight::Medium, room);
+    c.text_max(&full_date, right, r.y + 38.0, s(size).color(th.ink2).right(), room);
+    // How much of the year has gone, toward New Year's Day.
+    if new_year && days > 0 {
+        let start = days_from_civil(y - 1, 1, 1) * 86_400;
+        let part = (now.wall_seconds() - start) as f64 / ((target * 86_400 - start) as f64);
+        let percent = (part * 100.0).clamp(0.0, 100.0);
+        let bar = Rect::new(l, r.max_y() - 30.0, r.w - 40.0, 8.0);
+        c.meter(bar, Some(percent), th.accent);
+        c.text(&(t.year_gone)(y - 1, percent), right, r.max_y() - 42.0, s(16.0).color(th.ink2).right());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn on(year: i32, month: u32, day: u32) -> LocalTime {
+        let days = days_from_civil(year, month, day);
+        LocalTime::with_offset(days * 86_400 + 12 * 3600, 0)
+    }
+
+    #[test]
+    fn countdown_dates_are_read() {
+        assert_eq!(when(""), Some(When::Yearly(1, 1)));
+        assert_eq!(when("2027-02-06"), Some(When::Once(2027, 2, 6)));
+        assert_eq!(when("2027/2/6"), Some(When::Once(2027, 2, 6)));
+        assert_eq!(when(" 12-25 "), Some(When::Yearly(12, 25)));
+        assert_eq!(when("02-29"), Some(When::Yearly(2, 29)));
+        assert_eq!(when("2027-02-29"), None);
+        assert_eq!(when("2027-13-01"), None);
+        assert_eq!(when("soon"), None);
+    }
+
+    #[test]
+    fn yearly_dates_come_round_again() {
+        let today = on(2026, 12, 20);
+        assert_eq!(ends(When::Yearly(1, 1), &today), (2027, 1, 1));
+        assert_eq!(ends(When::Yearly(12, 20), &today), (2026, 12, 20));
+        assert_eq!(ends(When::Yearly(12, 25), &today), (2026, 12, 25));
+        assert_eq!(ends(When::Yearly(2, 29), &today), (2027, 2, 28));
+        assert_eq!(ends(When::Once(2026, 1, 1), &today), (2026, 1, 1));
+        assert_eq!(days_from_civil(2027, 1, 1) - today.day_number(), 12);
+    }
 }

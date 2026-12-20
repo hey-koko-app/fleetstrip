@@ -67,7 +67,7 @@ pub struct Theme {
     pub codex: Rgba,
     /// What LLM servers generate.
     pub llm: Rgba,
-    /// A clock's second hand.
+    /// A clock's second hand, and what counts down the days.
     pub accent: Rgba,
     /// Warning and critical marks (borders, dots); `*_text` for words in that state.
     pub warning: Rgba,

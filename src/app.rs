@@ -418,6 +418,8 @@ enum Action {
     Machine(usize, String),
     City(usize),
     Cities(usize),
+    CountdownTitle(usize),
+    CountdownDate(usize),
     Symbols(usize),
     MediaChoose(usize),
     MediaSeconds(usize, u32),
@@ -549,6 +551,10 @@ fn edit_menu(t: &Strings, e: &Editor, target: Target, units: &[String], desktops
                 }
                 Widget::WorldClock { .. } => {
                     let _ = menu.append(&item(t.set_cities, true, Action::Cities(i)));
+                }
+                Widget::Countdown { .. } => {
+                    let _ = menu.append(&item(t.set_countdown_title, true, Action::CountdownTitle(i)));
+                    let _ = menu.append(&item(t.set_countdown_date, true, Action::CountdownDate(i)));
                 }
                 Widget::Stocks { .. } => {
                     let _ = menu.append(&item(t.set_symbols, true, Action::Symbols(i)));
@@ -832,6 +838,25 @@ pub fn run() -> ! {
                                         // Written back as "", so that it follows this Mac wherever it is.
                                         let cities = parse_cities(&text).into_iter().map(|c| if c.eq_ignore_ascii_case(&here) { String::new() } else { c });
                                         ed.editor.set_widget(i, Widget::WorldClock { cities: cities.collect() })
+                                    }
+                                    None => false,
+                                }
+                            }
+                            _ => false,
+                        },
+                        Action::CountdownTitle(i) | Action::CountdownDate(i) => match ed.editor.items.get(i).map(|p| p.widget.clone()) {
+                            Some(Widget::Countdown { title, date }) => {
+                                let naming = matches!(action, Action::CountdownTitle(_));
+                                let (heading, message, current) = if naming {
+                                    (t.countdown_title_title, t.countdown_title_message, &title)
+                                } else {
+                                    (t.countdown_date_title, t.countdown_date_message, &date)
+                                };
+                                match platform::ask_text(heading, message, current, t.ok, t.cancel) {
+                                    Some(text) => {
+                                        let text = text.trim().to_string();
+                                        let (title, date) = if naming { (text, date) } else { (title, text) };
+                                        ed.editor.set_widget(i, Widget::Countdown { title, date })
                                     }
                                     None => false,
                                 }

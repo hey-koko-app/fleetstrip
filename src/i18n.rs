@@ -84,6 +84,8 @@ pub struct Strings {
     pub date: fn(&LocalTime) -> String,
     pub weekday: fn(&LocalTime) -> &'static str,
     pub date_and_weekday: fn(&LocalTime) -> String,
+    /// A date with its year and weekday (0 = Sunday): "Fri, Jan 1, 2027".
+    pub full_date: fn(i32, u32, u32, u32) -> String,
 
     // Clocks of other places
     /// The name of this Mac's place when its time zone names no city.
@@ -97,6 +99,17 @@ pub struct Strings {
     pub zone_looking: &'static str,
     pub zone_failed: fn(&str) -> String,
 
+    // Countdown
+    pub countdown: &'static str,
+    pub new_year: fn(i32) -> String,
+    pub happy_new_year: &'static str,
+    pub countdown_today: &'static str,
+    /// The unit after a number of days to come, and of days gone.
+    pub days_unit: fn(i64) -> &'static str,
+    pub days_ago_unit: fn(i64) -> &'static str,
+    /// How much of a year has gone, in percent.
+    pub year_gone: fn(i32, f64) -> String,
+    pub bad_date: fn(&str) -> String,
     pub uptime: fn(f64) -> String,
 
     // Panel: the fleet
@@ -299,6 +312,12 @@ pub struct Strings {
     pub set_cities: &'static str,
     pub cities_title: &'static str,
     pub cities_message: &'static str,
+    pub set_countdown_title: &'static str,
+    pub countdown_title_title: &'static str,
+    pub countdown_title_message: &'static str,
+    pub set_countdown_date: &'static str,
+    pub countdown_date_title: &'static str,
+    pub countdown_date_message: &'static str,
     pub symbols_title: &'static str,
     pub symbols_message: &'static str,
     pub ok: &'static str,
@@ -437,6 +456,7 @@ pub static EN: Strings = Strings {
     date: |t| format!("{} {}", MONTHS[(t.month as usize + 11) % 12], t.day),
     weekday: |t| WEEKDAYS_EN[t.weekday as usize % 7],
     date_and_weekday: |t| format!("{}, {} {}", WEEKDAYS_EN[t.weekday as usize % 7], MONTHS[(t.month as usize + 11) % 12], t.day),
+    full_date: |y, m, d, w| format!("{}, {} {d}, {y}", &WEEKDAYS_EN[w as usize % 7][..3], MONTHS[(m as usize + 11) % 12]),
     here: "Here",
     local_time: "Local time",
     time_difference: |days, minutes| {
@@ -450,6 +470,14 @@ pub static EN: Strings = Strings {
     hours_difference: |minutes| if minutes == 0 { "Same time".into() } else { hours_ahead(minutes, "h") },
     zone_looking: "Looking up…",
     zone_failed: |c| format!("Can't look up {c}"),
+    countdown: "Countdown",
+    new_year: |y| format!("New Year {y}"),
+    happy_new_year: "Happy New Year",
+    countdown_today: "Today",
+    days_unit: |n| if n == 1 { "day" } else { "days" },
+    days_ago_unit: |n| if n == 1 { "day ago" } else { "days ago" },
+    year_gone: |y, p| format!("{p:.0}% of {y} gone"),
+    bad_date: |d| format!("Can't read the date {d}"),
     uptime: |s| match split(s) {
         (0, 0, m) => format!("Up {m} min"),
         (0, h, m) => format!("Up {}, {m} min", plural(h, "hour", "hours")),
@@ -655,6 +683,7 @@ pub static EN: Strings = Strings {
         Kind::Codex => "Codex",
         Kind::CodexUsage => "Codex Usage",
         Kind::CodexTokens => "Codex Tokens",
+        Kind::Countdown => "Countdown",
         Kind::Media => "Pictures & Videos",
     },
     widgets_this_mac: "This Mac",
@@ -702,6 +731,12 @@ pub static EN: Strings = Strings {
     set_cities: "Cities…",
     cities_title: "Cities for the World Clock",
     cities_message: "Cities or time zones, separated by commas, for example: Chicago, Beijing, London, Asia/Tokyo. Up to four are shown.",
+    set_countdown_title: "Name…",
+    countdown_title_title: "Name of the Countdown",
+    countdown_title_message: "Shown above the days. Leave empty for New Year, or Countdown for another date.",
+    set_countdown_date: "Date…",
+    countdown_date_title: "Date to Count Down To",
+    countdown_date_message: "A date such as 2027-02-06, or a month and day such as 12-25 to count down to every year. Leave empty for New Year's Day.",
     symbols_title: "Stock Symbols",
     symbols_message: "Symbols as Yahoo Finance writes them, separated by commas, for example: AAPL, NVDA, ^GSPC, 600519.SS, 0700.HK, BTC-USD",
     ok: "OK",
@@ -794,13 +829,15 @@ pub static EN: Strings = Strings {
 #   square (the square window, 4 x 4). Delete a picture's tables to get its preset's layout back.
 # widget    clock, analog-clock, world-clock, cpu, gpu, memory, sensors, network, disk, this-mac,
 #           fleet, machine, machines, llm, weather, stocks, claude, claude-usage, claude-tokens,
-#           codex, codex-usage, codex-tokens or media
+#           codex, codex-usage, codex-tokens, countdown or media
 # at        its top-left cell, [column, row] from [0, 0]
 # size      [columns, rows]
 # name      machine: the name of the machine to show
 # city      weather: a city, or \"latitude, longitude\"; left out, the city of this Mac's time zone
 #           analog-clock: a city, or a time zone such as \"Asia/Tokyo\"; left out, this Mac's time
 # cities    world-clock: cities or time zones, up to four, \"\" for this Mac's
+# title     countdown: its name; left out, New Year, or Countdown for another date
+# date      countdown: \"2027-02-06\", or \"12-25\" for every year; left out, New Year's Day
 # symbols   stocks: as Yahoo Finance writes them, for example [\"AAPL\", \"^GSPC\", \"600519.SS\"]
 # path      media: a folder of pictures and videos, which take turns, or one file
 # seconds   media: how long each picture shows, 10 if left out; a video plays to its end
@@ -849,6 +886,7 @@ pub static ZH_HANS: Strings = Strings {
     date: |t| format!("{}月{}日", t.month, t.day),
     weekday: |t| WEEKDAYS_ZH[t.weekday as usize % 7],
     date_and_weekday: |t| format!("{}月{}日  {}", t.month, t.day, WEEKDAYS_ZH[t.weekday as usize % 7]),
+    full_date: |y, m, d, w| format!("{y}年{m}月{d}日 周{}", &WEEKDAYS_ZH[w as usize % 7][6..]),
     here: "本地",
     local_time: "本地时间",
     time_difference: |days, minutes| {
@@ -862,6 +900,14 @@ pub static ZH_HANS: Strings = Strings {
     hours_difference: |minutes| if minutes == 0 { "时间相同".into() } else { hours_ahead(minutes, " 小时") },
     zone_looking: "正在查找…",
     zone_failed: |c| format!("无法查找“{c}”"),
+    countdown: "倒计时",
+    new_year: |y| format!("{y} 新年"),
+    happy_new_year: "新年快乐",
+    countdown_today: "就是今天",
+    days_unit: |_| "天",
+    days_ago_unit: |_| "天前",
+    year_gone: |y, p| format!("{y} 年已过去 {p:.0}%"),
+    bad_date: |d| format!("无法识别日期“{d}”"),
     uptime: |s| match split(s) {
         (0, 0, m) => format!("已运行 {m} 分钟"),
         (0, h, m) => format!("已运行 {h} 小时 {m} 分"),
@@ -1060,6 +1106,7 @@ pub static ZH_HANS: Strings = Strings {
         Kind::Codex => "Codex",
         Kind::CodexUsage => "Codex 用量",
         Kind::CodexTokens => "Codex Token 数",
+        Kind::Countdown => "倒计时",
         Kind::Media => "图片和视频",
     },
     widgets_this_mac: "本机",
@@ -1104,6 +1151,12 @@ pub static ZH_HANS: Strings = Strings {
     set_cities: "城市…",
     cities_title: "世界时钟的城市",
     cities_message: "城市名或时区名，用逗号分隔，例如：芝加哥, 北京, London, Asia/Tokyo。最多显示四个。",
+    set_countdown_title: "名称…",
+    countdown_title_title: "倒计时的名称",
+    countdown_title_message: "显示在天数上方。留空则为“新年”，其他日期为“倒计时”。",
+    set_countdown_date: "日期…",
+    countdown_date_title: "倒计时的日期",
+    countdown_date_message: "例如 2027-02-06；只写月和日（如 12-25）则每年重复。留空则为新年（1 月 1 日）。",
     symbols_title: "股票代码",
     symbols_message: "按 Yahoo 财经的写法，用逗号分隔，例如：AAPL, NVDA, ^GSPC, 600519.SS, 0700.HK, BTC-USD",
     ok: "好",
@@ -1196,13 +1249,15 @@ pub static ZH_HANS: Strings = Strings {
 #   删掉某个画面的各段，即恢复成 preset 的布局。
 # widget    clock、analog-clock、world-clock、cpu、gpu、memory、sensors、network、disk、this-mac、
 #           fleet、machine、machines、llm、weather、stocks、claude、claude-usage、claude-tokens、
-#           codex、codex-usage、codex-tokens 或 media
+#           codex、codex-usage、codex-tokens、countdown 或 media
 # at        左上角所在的格子，[列, 行]，从 [0, 0] 算起
 # size      [列数, 行数]
 # name      machine：要显示的机器名
 # city      weather：城市，或\"纬度, 经度\"；不写则用本机时区所在的城市
 #           analog-clock：城市，或时区名如 \"Asia/Tokyo\"；不写则显示本机时间
 # cities    world-clock：城市或时区名，最多四个，\"\" 为本机
+# title     countdown：名称；不写则为“新年”，其他日期为“倒计时”
+# date      countdown：\"2027-02-06\"，或 \"12-25\" 每年重复；不写则为新年（1 月 1 日）
 # symbols   stocks：按 Yahoo 财经的写法，例如 [\"AAPL\", \"^GSPC\", \"600519.SS\"]
 # path      media：放图片和视频的文件夹（轮流显示），或者一个文件
 # seconds   media：每张图片显示几秒，不写则为 10；视频播完为止
@@ -1255,6 +1310,8 @@ mod tests {
         let t = LocalTime { unix: 0, year: 2026, month: 12, day: 17, hour: 9, minute: 5, second: 0, weekday: 4, offset: 0 };
         assert_eq!((EN.date_and_weekday)(&t), "Thursday, Dec 17");
         assert_eq!((ZH_HANS.date)(&t), "12月17日");
+        assert_eq!((EN.full_date)(2027, 1, 1, 5), "Fri, Jan 1, 2027");
+        assert_eq!((ZH_HANS.full_date)(2027, 1, 1, 5), "2027年1月1日 周五");
         assert_eq!((EN.time_difference)(1, 15 * 60), "Tomorrow, +15h");
         assert_eq!((EN.time_difference)(0, -330), "Today, −5:30");
         assert_eq!((ZH_HANS.time_difference)(-1, -60), "昨天 −1 小时");

@@ -144,6 +144,14 @@ pub enum Widget {
     CodexUsage,
     /// How many tokens Codex used on this Mac, today and this week.
     CodexTokens,
+    /// The days until `date`: "YYYY-MM-DD", "MM-DD" for every year, or, left
+    /// empty, the next New Year's Day. `title` names it, else a name of its own.
+    Countdown {
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        title: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        date: String,
+    },
     /// Pictures and videos from a folder, taking turns, or one file.
     Media {
         #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -323,6 +331,7 @@ pub enum Kind {
     Codex,
     CodexUsage,
     CodexTokens,
+    Countdown,
     Media,
 }
 
@@ -374,7 +383,7 @@ impl Kind {
         Kind::ThisMac,
     ];
     pub const FLEET: [Kind; 4] = [Kind::Fleet, Kind::Machine, Kind::Machines, Kind::Llm];
-    pub const OTHER: [Kind; 9] = [
+    pub const OTHER: [Kind; 10] = [
         Kind::Claude,
         Kind::ClaudeUsage,
         Kind::ClaudeTokens,
@@ -383,6 +392,7 @@ impl Kind {
         Kind::CodexTokens,
         Kind::Weather,
         Kind::Stocks,
+        Kind::Countdown,
         Kind::Media,
     ];
 
@@ -411,6 +421,7 @@ impl Kind {
             Kind::Claude | Kind::Codex => List(&[[4, 1], [2, 2], [4, 2], [4, 3], [4, 4], [4, 6], [8, 2], [8, 3], [8, 4]]),
             Kind::ClaudeUsage | Kind::CodexUsage => List(&[[2, 1], [4, 1], [2, 2], [4, 2], [4, 3], [4, 4]]),
             Kind::ClaudeTokens | Kind::CodexTokens => List(&[[2, 1], [4, 1], [2, 2], [4, 2], [4, 3], [4, 4]]),
+            Kind::Countdown => List(&[[2, 1], [4, 1], [2, 2], [4, 2]]),
             Kind::Media => Sizes::AtLeast {
                 min: [2, 2],
                 presets: &[[2, 2], [3, 2], [4, 2], [4, 3], [4, 4], [6, 4], [8, 4], [10, 4], [20, 4], [4, 6], [4, 8]],
@@ -443,6 +454,7 @@ impl Kind {
             Kind::Codex => Widget::Codex,
             Kind::CodexUsage => Widget::CodexUsage,
             Kind::CodexTokens => Widget::CodexTokens,
+            Kind::Countdown => Widget::Countdown { title: String::new(), date: String::new() },
             Kind::Media => Widget::media(String::new()),
         }
     }
@@ -489,6 +501,7 @@ impl Widget {
             Widget::Codex => Kind::Codex,
             Widget::CodexUsage => Kind::CodexUsage,
             Widget::CodexTokens => Kind::CodexTokens,
+            Widget::Countdown { .. } => Kind::Countdown,
             Widget::Media { .. } => Kind::Media,
         }
     }
@@ -789,7 +802,7 @@ mod tests {
     }
 
     #[test]
-    fn clocks_read_as_written() {
+    fn clocks_and_countdowns_read_as_written() {
         let read = |text: &str| toml::from_str::<Placed>(&format!("{text}\nat = [0, 0]\nsize = [2, 2]\n")).unwrap().widget;
         // An analog clock written before it had a city tells this Mac's time.
         assert_eq!(read("widget = \"analog-clock\""), Widget::AnalogClock { city: String::new() });
@@ -797,5 +810,9 @@ mod tests {
         let world = read("widget = \"world-clock\"\ncities = [\"\", \" Beijing \", \"London\", \"Paris\", \"Lima\"]");
         assert_eq!(world.places(), ["", "Beijing", "London", "Paris"]);
         assert_eq!(read("widget = \"world-clock\"").places(), ["", "London", "Tokyo"]);
+        let countdown = Widget::Countdown { title: "春节".into(), date: "2027-02-06".into() };
+        assert_eq!(read("widget = \"countdown\"\ntitle = \"春节\"\ndate = \"2027-02-06\""), countdown);
+        let text = toml::to_string(&Placed::new(Kind::Countdown.widget(), [0, 0], [2, 2])).unwrap();
+        assert!(!text.contains("title") && !text.contains("date"), "{text}");
     }
 }
