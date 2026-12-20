@@ -232,6 +232,8 @@ pub struct Strings {
     pub horizontal: &'static str,
     pub vertical: &'static str,
     pub rotate: &'static str,
+    /// The panel's brightness in percent, over the slider or as its submenu.
+    pub brightness: fn(u32) -> String,
     pub floating_window: &'static str,
     pub window_off: &'static str,
     pub window_strip: &'static str,
@@ -575,6 +577,7 @@ pub static EN: Strings = Strings {
     horizontal: "Horizontal",
     vertical: "Vertical",
     rotate: "Rotate Picture 180°",
+    brightness: |p| format!("Panel Brightness: {p}%"),
     floating_window: "Floating Window",
     window_off: "Off",
     window_strip: "Strip (Same as Panel)",
@@ -720,6 +723,7 @@ pub static EN: Strings = Strings {
 # orientation    horizontal (default), or vertical for a panel standing on its end
 # rotate_180     true for a panel mounted upside down
 # output_height  height of the picture sent to the panel: 400 for the 11.3\" panel (400 to 480)
+# brightness     the panel's brightness in percent, 10 to 100 (the picture is darkened)
 #
 # [window]  a small window on this Mac's own screen, above other windows
 # show      off, strip (the panel's picture) or square (a square picture)
@@ -957,6 +961,7 @@ pub static ZH_HANS: Strings = Strings {
     horizontal: "横向",
     vertical: "竖向",
     rotate: "画面旋转 180°",
+    brightness: |p| format!("屏幕亮度：{p}%"),
     floating_window: "悬浮窗",
     window_off: "关闭",
     window_strip: "横条（同 USB 屏幕）",
@@ -1099,6 +1104,7 @@ pub static ZH_HANS: Strings = Strings {
 # orientation    horizontal（横向，默认），屏幕竖着放时设为 vertical（竖向）
 # rotate_180     屏幕倒装时设为 true
 # output_height  发给屏幕的画面高度，11.3 寸屏是 400（可选 400～480）
+# brightness     屏幕亮度，百分比，10～100（调暗的是画面本身）
 #
 # [window]  悬浮窗：显示在 Mac 自己的屏幕上，总在其他窗口之上
 # show      off（关闭）、strip（横条，与 USB 屏幕相同）、square（方块）

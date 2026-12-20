@@ -29,6 +29,10 @@ machines or sparkDash are connected, and offers:
   expects the panel turned a quarter clockwise from lying; turned the other
   way, also choose Rotate Picture 180°.
 - **Rotate Picture 180°**: for a panel mounted upside down.
+- **Panel Brightness**: a slider from 10% to 100%; the panel follows as it is
+  dragged. The panel cannot dim its own backlight, so FleetStrip darkens the
+  picture itself, as Thermalright's app does: black stays as black as the
+  panel shows it, and the panel uses as much power.
 - **Floating Window**: off, the strip (the panel's picture) or a square, at
   75%, 50% or 25% of 1920 × 400 or 400 × 400 points. It stays above other
   windows without taking the focus and works without a panel. Drag it
@@ -67,6 +71,7 @@ address = "http://127.0.0.1:5555"
 orientation = "horizontal"   # horizontal, vertical
 rotate_180 = false
 output_height = 400          # other Trofeo Vision models may need another height
+brightness = 100             # 10 to 100 percent
 
 [window]
 show = "off"           # off, strip, square

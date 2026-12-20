@@ -74,6 +74,13 @@ the transfer to a multiple of four chunks. The whole buffer is written to the
 bulk OUT endpoint in 4096-byte transfers, then the panel acknowledges with one
 512-byte packet on the bulk IN endpoint.
 
+## Brightness and orientation
+
+The protocol has no command for the backlight or for turning the picture.
+Thermalright's own app (TRCC) darkens the picture and turns it before encoding
+it, and FleetStrip does the same: its brightness setting scales every colour
+value, so black stays as black as the panel shows it.
+
 ## Speed
 
 Decoding the JPEG on the panel, not USB, limits how fast it can change. Measured

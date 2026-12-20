@@ -20,6 +20,9 @@ use std::time::SystemTime;
 
 pub const DEFAULT_SPARKDASH: &str = "http://127.0.0.1:5555";
 
+/// The dimmest the panel's picture goes, in percent: darker, it would look switched off.
+pub const BRIGHTNESS_MIN: u32 = 10;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Language {
     /// The first supported language in the system's preferences.
@@ -227,6 +230,9 @@ pub struct DisplaySettings {
     /// Height of the picture sent over USB. The 11.3" glass shows 400 rows;
     /// other panels of the same family may need more. Allowed: 400 to 480.
     pub output_height: u32,
+    /// How bright the panel's picture is, in percent: 10 to 100. The panel has
+    /// no control of its own backlight, so the picture itself is darkened.
+    pub brightness: u32,
 }
 
 /// What the floating window shows.
@@ -278,7 +284,7 @@ impl Default for SparkDashSettings {
 
 impl Default for DisplaySettings {
     fn default() -> Self {
-        Self { orientation: Orientation::Horizontal, rotate_180: false, output_height: 400 }
+        Self { orientation: Orientation::Horizontal, rotate_180: false, output_height: 400, brightness: 100 }
     }
 }
 
@@ -314,6 +320,12 @@ impl Appearance {
 impl Settings {
     pub fn output_height(&self) -> u32 {
         if (400..=480).contains(&self.display.output_height) { self.display.output_height } else { 400 }
+    }
+
+    /// The panel's brightness in percent, kept between `BRIGHTNESS_MIN` and 100
+    /// so that a picture is always seen.
+    pub fn brightness(&self) -> u32 {
+        self.display.brightness.clamp(BRIGHTNESS_MIN, 100)
     }
 
     /// The sparkDash base address without a trailing slash, or None if it is
@@ -598,7 +610,16 @@ mod tests {
         assert_eq!(s.language, Language::Auto);
         assert_eq!(s.appearance, Appearance::Auto);
         assert_eq!(s.output_height(), 400);
+        assert_eq!(s.brightness(), 100);
         assert_eq!(s.sparkdash_address().as_deref(), Some(DEFAULT_SPARKDASH));
+    }
+
+    #[test]
+    fn brightness_stays_where_a_picture_is_seen() {
+        let at = |b: u32| Settings { display: DisplaySettings { brightness: b, ..Default::default() }, ..Default::default() }.brightness();
+        assert_eq!(at(60), 60);
+        assert_eq!(at(0), BRIGHTNESS_MIN);
+        assert_eq!(at(250), 100);
     }
 
     #[test]

@@ -45,6 +45,8 @@ pub struct Status {
     pub source: FleetSource,
     pub orientation: Orientation,
     pub rotate_180: bool,
+    /// The panel's brightness in percent.
+    pub brightness: u32,
     pub language: Language,
     pub appearance: Appearance,
     /// The language in use, with `Language::Auto` resolved.
@@ -89,6 +91,8 @@ enum Command {
     Calibrate(Duration),
     Orientation(Orientation),
     Rotate(bool),
+    /// The panel's brightness in percent, shown at once.
+    Brightness(u32),
     Language(Language),
     Appearance(Appearance),
     Window(WindowKind),
@@ -144,7 +148,13 @@ impl Engine {
                             break;
                         }
                         // While a picture moves, pictures between the seconds too.
-                        let wake = if w.frame_gap().is_some() { deadline.min(w.next_frame.max(now)) } else { deadline };
+                        let wake = if w.repaint {
+                            now
+                        } else if w.frame_gap().is_some() {
+                            deadline.min(w.next_frame.max(now))
+                        } else {
+                            deadline
+                        };
                         let redraw = match rx.recv_timeout(wake - now) {
                             Ok(Command::Calibrate(d)) => {
                                 w.calibrate_until = Some(Instant::now() + d);
@@ -152,6 +162,11 @@ impl Engine {
                             }
                             Ok(Command::Orientation(o)) => w.change(|s| s.display.orientation = o),
                             Ok(Command::Rotate(on)) => w.change(|s| s.display.rotate_180 = on),
+                            Ok(Command::Brightness(b)) => {
+                                // Sent once the commands waiting are read: a slider dragged sends many.
+                                w.repaint |= w.change(|s| s.display.brightness = b);
+                                false
+                            }
                             Ok(Command::Language(l)) => w.change(|s| s.language = l),
                             Ok(Command::Appearance(a)) => w.change(|s| s.appearance = a),
                             Ok(Command::Window(k)) => w.change(|s| s.window.show = k),
@@ -225,6 +240,19 @@ impl Engine {
 
     pub fn set_rotate(&self, on: bool) {
         let _ = self.tx.send(Command::Rotate(on));
+    }
+
+    pub fn set_brightness(&self, percent: u32) {
+        let _ = self.tx.send(Command::Brightness(percent));
+    }
+
+    /// Sets the panel's brightness, in percent, from any thread: for a slider
+    /// that answers while the menu it is in stays open.
+    pub fn brightness_control(&self) -> impl Fn(u32) + Send + 'static {
+        let tx = self.tx.clone();
+        move |percent| {
+            let _ = tx.send(Command::Brightness(percent));
+        }
     }
 
     pub fn set_language(&self, language: Language) {
@@ -388,6 +416,8 @@ struct Worker {
     media_now: media::Book,
     /// When the next picture between the seconds is due, while one moves.
     next_frame: Instant,
+    /// The panel's picture is to be sent again at once, as soon as no command waits.
+    repaint: bool,
     on_reply: Box<dyn Fn(Replies) + Send>,
     on_frame: Box<dyn Fn(Frame) + Send>,
     lang: Lang,
@@ -452,6 +482,7 @@ impl Worker {
             media: media::Client::new(),
             media_now: media::Book::new(),
             next_frame: Instant::now(),
+            repaint: false,
             on_reply,
             on_frame,
             lang,
@@ -653,6 +684,7 @@ impl Worker {
             source: s.fleet_source(),
             orientation: s.display.orientation,
             rotate_180: s.display.rotate_180,
+            brightness: s.brightness(),
             language: s.language,
             appearance: s.appearance,
             lang: self.lang,
@@ -782,6 +814,7 @@ impl Worker {
     /// Draws the floating window's picture, and the panel's, which it sends.
     /// `sample_ms` is how long the readings took, for FLEETSTRIP_TIMING.
     fn present(&mut self, sample_ms: f64) {
+        self.repaint = false;
         let sampled = Instant::now();
         let shared = self.draw_window();
         let window_drawn = Instant::now();
@@ -802,7 +835,11 @@ impl Worker {
         let drawn = Instant::now();
         let s = &self.store.current;
         let standing = s.display.orientation == Orientation::Vertical;
-        let (rgba, w, h) = output::orient(&canvas.pixmap, standing, s.display.rotate_180, s.output_height());
+        let (mut rgba, w, h) = output::orient(&canvas.pixmap, standing, s.display.rotate_180, s.output_height());
+        // The calibration picture stays at full brightness, to show every edge clearly.
+        if s.brightness() < 100 && self.calibrate_until.is_none() {
+            output::dim(rgba.to_mut(), s.brightness());
+        }
         let Some(jpeg) = output::jpeg(&rgba, w, h) else { return };
         let encoded = Instant::now();
         if let Some(path) = &self.dump {

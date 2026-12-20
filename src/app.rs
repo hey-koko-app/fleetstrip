@@ -40,6 +40,14 @@ struct Items {
     orientation: Submenu,
     orientations: Vec<(Orientation, CheckMenuItem)>,
     rotate: CheckMenuItem,
+    /// The panel's brightness: on macOS a line saying it over a slider (put in
+    /// by `add_slider`), elsewhere a submenu of steps.
+    brightness_line: MenuItem,
+    brightness_menu: Submenu,
+    brightness_steps: Vec<(u32, CheckMenuItem)>,
+    brightness_now: u32,
+    #[cfg(target_os = "macos")]
+    slider: Option<platform::MenuSlider>,
     window: Submenu,
     window_kinds: Vec<(WindowKind, CheckMenuItem)>,
     window_sizes: Vec<(u32, CheckMenuItem)>,
@@ -84,6 +92,12 @@ impl Items {
                 (Orientation::Vertical, CheckMenuItem::new(t.vertical, true, false, None)),
             ],
             rotate: CheckMenuItem::new(t.rotate, true, false, None),
+            brightness_line: MenuItem::new((t.brightness)(100), false, None),
+            brightness_menu: Submenu::new((t.brightness)(100), true),
+            brightness_steps: BRIGHTNESS_STEPS.iter().map(|&n| (n, CheckMenuItem::new(format!("{n}%"), true, n == 100, None))).collect(),
+            brightness_now: 100,
+            #[cfg(target_os = "macos")]
+            slider: None,
             window: Submenu::new(t.floating_window, true),
             window_kinds: vec![
                 (WindowKind::Off, CheckMenuItem::new(t.window_off, true, false, None)),
@@ -158,6 +172,14 @@ impl Items {
             &self.orientation,
             &self.rotate,
         ]);
+        if cfg!(target_os = "macos") {
+            let _ = menu.append(&self.brightness_line);
+        } else {
+            for (_, item) in &self.brightness_steps {
+                let _ = self.brightness_menu.append(item);
+            }
+            let _ = menu.append(&self.brightness_menu);
+        }
         if floating::SUPPORTED {
             let _ = menu.append(&self.window);
         }
@@ -201,6 +223,8 @@ impl Items {
             });
         }
         self.rotate.set_text(t.rotate);
+        self.brightness_line.set_text((t.brightness)(self.brightness_now));
+        self.brightness_menu.set_text((t.brightness)(self.brightness_now));
         self.desktop.set_text(t.desktop);
         self.previous_desktop.set_text(t.previous_desktop);
         self.next_desktop.set_text(t.next_desktop);
@@ -247,6 +271,7 @@ impl Items {
             item.set_checked(*o == s.orientation);
         }
         self.rotate.set_checked(s.rotate_180);
+        self.show_brightness(t, s.brightness);
         self.claude_notify.set_checked(s.claude.notify);
         self.claude_sound.set_checked(s.claude.sound);
         self.codex_notify.set_checked(s.codex.notify);
@@ -288,6 +313,36 @@ impl Items {
         self.check_desktop(s.desktop);
         self.previous_desktop.set_enabled(s.desktops.len() > 1);
         self.next_desktop.set_enabled(s.desktops.len() > 1);
+    }
+
+    fn show_brightness(&mut self, t: &Strings, percent: u32) {
+        if self.brightness_now != percent {
+            self.brightness_now = percent;
+            self.brightness_line.set_text((t.brightness)(percent));
+            self.brightness_menu.set_text((t.brightness)(percent));
+        }
+        for (n, item) in &self.brightness_steps {
+            item.set_checked(*n == percent);
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(slider) = &self.slider {
+            slider.set(percent);
+        }
+    }
+
+    /// Puts the brightness slider under its line, telling `control` each value it is dragged to.
+    #[cfg(target_os = "macos")]
+    fn add_slider(&mut self, menu: &Menu, t: &Strings, percent: u32, control: impl Fn(u32) + 'static) {
+        use tray_icon::menu::ContextMenu;
+        self.brightness_now = percent;
+        let line = (t.brightness)(percent);
+        self.brightness_line.set_text(&line);
+        let range = (config::BRIGHTNESS_MIN, 100);
+        self.slider = platform::MenuSlider::insert(menu.ns_menu(), &line, percent, range, 5, control);
+    }
+
+    fn brightness_for(&self, id: &MenuId) -> Option<u32> {
+        self.brightness_steps.iter().find(|(_, i)| i.id() == id).map(|(n, _)| *n)
     }
 
     fn check_desktop(&self, index: usize) {
@@ -359,6 +414,9 @@ enum Action {
     Reset(Option<Preset>),
     Done,
 }
+
+/// The panel's brightness in percent where there is no slider, from the menu.
+const BRIGHTNESS_STEPS: [u32; 5] = [100, 80, 60, 40, 20];
 
 /// How long a picture can be shown for, from the menu, in seconds.
 const MEDIA_SECONDS: [u32; 6] = [5, 10, 30, 60, 300, 1800];
@@ -582,6 +640,10 @@ pub fn run() -> ! {
     }
     let mut items = Items::new(lang.strings());
     let menu = items.menu();
+    #[cfg(target_os = "macos")]
+    if let Some(eng) = &engine {
+        items.add_slider(&menu, lang.strings(), settings.brightness(), eng.brightness_control());
+    }
     let mut tray: Option<TrayIcon> = None;
     let mut shown_ok: Option<bool> = None;
     let mut status: Option<Status> = None;
@@ -869,6 +931,11 @@ pub fn run() -> ! {
                     eng.set_orientation(o);
                 } else if e.id == items.rotate.id() {
                     eng.set_rotate(items.rotate.is_checked());
+                } else if let Some(n) = items.brightness_for(&e.id) {
+                    for (other, item) in &items.brightness_steps {
+                        item.set_checked(*other == n);
+                    }
+                    eng.set_brightness(n);
                 } else if let Some(a) = items.appearance_for(&e.id) {
                     for (other, item) in &items.appearances {
                         item.set_checked(*other == a);

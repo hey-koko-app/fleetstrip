@@ -47,6 +47,22 @@ pub fn orient(p: &Pixmap, standing: bool, rotate_180: bool, height: u32) -> (Cow
     (Cow::Owned(out), w as u32, out_h as u32)
 }
 
+/// Darkens the picture to `percent` of its brightness. The panel has no control
+/// of its own backlight (its maker's app does the same), so every colour value
+/// is scaled: 50 looks about half as bright. Black stays as black as the panel
+/// shows it.
+pub fn dim(rgba: &mut [u8], percent: u32) {
+    if percent >= 100 {
+        return;
+    }
+    let scaled: [u8; 256] = std::array::from_fn(|c| ((c as u32 * percent + 50) / 100) as u8);
+    for px in rgba.chunks_exact_mut(4) {
+        for c in &mut px[..3] {
+            *c = scaled[*c as usize];
+        }
+    }
+}
+
 /// Full colour resolution (4:4:4) keeps small coloured text sharp. Quality steps
 /// down only if the picture would exceed what the panel accepts.
 pub fn jpeg(rgba: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
@@ -118,6 +134,16 @@ mod tests {
         let (v, w, h) = orient(&p, true, true, 4);
         assert_eq!((w, h), (3, 4));
         assert_eq!(reds(&v), [0, 0, 0, 4, 2, 0, 5, 3, 1, 0, 0, 0]);
+    }
+
+    #[test]
+    fn dimming_scales_colours_and_keeps_alpha() {
+        let mut px = [200, 100, 1, 255, 255, 0, 50, 128];
+        dim(&mut px, 50);
+        assert_eq!(px, [100, 50, 1, 255, 128, 0, 25, 128]);
+        let mut px = [200, 100, 1, 255];
+        dim(&mut px, 100);
+        assert_eq!(px, [200, 100, 1, 255]);
     }
 
     #[test]

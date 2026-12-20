@@ -4,6 +4,7 @@
 pub mod cf;
 pub mod floating;
 pub mod iokit;
+pub mod menu_slider;
 pub mod video;
 
 use super::{FaceSource, FontSet, LoginItem, collection_index};
