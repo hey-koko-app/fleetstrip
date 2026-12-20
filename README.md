@@ -44,39 +44,39 @@ Every widget on its own:
 <tr><th colspan="3" align="left">This Mac</th></tr>
 <tr>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/clock.webp" alt="Clock" width="100%">
+<img src="docs/images/widgets/clock.webp" alt="Clock" width="75%">
 <br><b>Clock</b>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/cpu.webp" alt="CPU" width="100%">
+<img src="docs/images/widgets/cpu.webp" alt="CPU" width="75%">
 <br><b>CPU</b>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/gpu.webp" alt="GPU" width="100%">
+<img src="docs/images/widgets/gpu.webp" alt="GPU" width="75%">
 <br><b>GPU</b>
 </td>
 </tr>
 <tr>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/memory.webp" alt="Memory" width="100%">
+<img src="docs/images/widgets/memory.webp" alt="Memory" width="75%">
 <br><b>Memory</b>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/sensors.webp" alt="Temperature &amp; Power" width="100%">
+<img src="docs/images/widgets/sensors.webp" alt="Temperature &amp; Power" width="75%">
 <br><b>Temperature &amp; Power</b>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/network.webp" alt="Network" width="100%">
+<img src="docs/images/widgets/network.webp" alt="Network" width="75%">
 <br><b>Network</b>
 </td>
 </tr>
 <tr>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/this-mac.webp" alt="This Mac" width="100%">
+<img src="docs/images/widgets/this-mac.webp" alt="This Mac" width="75%">
 <br><b>This Mac</b>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/disk.webp" alt="Disk" width="50%">
+<img src="docs/images/widgets/disk.webp" alt="Disk" width="36%">
 <br><b>Disk</b>
 </td>
 <td width="33%"></td>
@@ -84,21 +84,21 @@ Every widget on its own:
 <tr><th colspan="3" align="left">Fleet</th></tr>
 <tr>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/fleet.webp" alt="Fleet Summary" width="100%">
+<img src="docs/images/widgets/fleet.webp" alt="Fleet Summary" width="75%">
 <br><b>Fleet Summary</b>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/machines.webp" alt="Other Machines" width="100%">
+<img src="docs/images/widgets/machines.webp" alt="Other Machines" width="75%">
 <br><b>Other Machines</b>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/llm.webp" alt="LLM Serving" width="100%">
+<img src="docs/images/widgets/llm.webp" alt="LLM Serving" width="75%">
 <br><b>LLM Serving</b>
 </td>
 </tr>
 <tr>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/machine.webp" alt="Machine" width="100%">
+<img src="docs/images/widgets/machine.webp" alt="Machine" width="75%">
 <br><b>Machine</b>
 </td>
 <td width="33%"></td>
@@ -107,43 +107,43 @@ Every widget on its own:
 <tr><th colspan="3" align="left">More</th></tr>
 <tr>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/claude.webp" alt="Claude Code" width="100%">
+<img src="docs/images/widgets/claude.webp" alt="Claude Code" width="75%">
 <br><b>Claude Code</b>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/claude-usage.webp" alt="Claude Usage" width="100%">
+<img src="docs/images/widgets/claude-usage.webp" alt="Claude Usage" width="75%">
 <br><b>Claude Usage</b>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/claude-tokens.webp" alt="Claude Tokens" width="100%">
+<img src="docs/images/widgets/claude-tokens.webp" alt="Claude Tokens" width="75%">
 <br><b>Claude Tokens</b>
 </td>
 </tr>
 <tr>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/codex.webp" alt="Codex" width="100%">
+<img src="docs/images/widgets/codex.webp" alt="Codex" width="75%">
 <br><b>Codex</b>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/codex-usage.webp" alt="Codex Usage" width="100%">
+<img src="docs/images/widgets/codex-usage.webp" alt="Codex Usage" width="75%">
 <br><b>Codex Usage</b>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/codex-tokens.webp" alt="Codex Tokens" width="100%">
+<img src="docs/images/widgets/codex-tokens.webp" alt="Codex Tokens" width="75%">
 <br><b>Codex Tokens</b>
 </td>
 </tr>
 <tr>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/weather.webp" alt="Weather" width="100%">
+<img src="docs/images/widgets/weather.webp" alt="Weather" width="75%">
 <br><b>Weather</b>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/stocks.webp" alt="Stocks" width="100%">
+<img src="docs/images/widgets/stocks.webp" alt="Stocks" width="75%">
 <br><b>Stocks</b>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/media.webp" alt="Pictures &amp; Videos" width="100%">
+<img src="docs/images/widgets/media.webp" alt="Pictures &amp; Videos" width="75%">
 <br><b>Pictures &amp; Videos</b>
 </td>
 </tr>

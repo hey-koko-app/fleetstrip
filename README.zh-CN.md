@@ -37,39 +37,39 @@
 <tr><th colspan="3" align="left">本机</th></tr>
 <tr>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/clock.webp" alt="时钟" width="100%">
+<img src="docs/images/widgets/clock.webp" alt="时钟" width="75%">
 <br><b>时钟</b>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/cpu.webp" alt="CPU" width="100%">
+<img src="docs/images/widgets/cpu.webp" alt="CPU" width="75%">
 <br><b>CPU</b>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/gpu.webp" alt="GPU" width="100%">
+<img src="docs/images/widgets/gpu.webp" alt="GPU" width="75%">
 <br><b>GPU</b>
 </td>
 </tr>
 <tr>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/memory.webp" alt="内存" width="100%">
+<img src="docs/images/widgets/memory.webp" alt="内存" width="75%">
 <br><b>内存</b>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/sensors.webp" alt="温度与功耗" width="100%">
+<img src="docs/images/widgets/sensors.webp" alt="温度与功耗" width="75%">
 <br><b>温度与功耗</b>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/network.webp" alt="网络" width="100%">
+<img src="docs/images/widgets/network.webp" alt="网络" width="75%">
 <br><b>网络</b>
 </td>
 </tr>
 <tr>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/this-mac.webp" alt="本机" width="100%">
+<img src="docs/images/widgets/this-mac.webp" alt="本机" width="75%">
 <br><b>本机</b>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/disk.webp" alt="磁盘" width="50%">
+<img src="docs/images/widgets/disk.webp" alt="磁盘" width="36%">
 <br><b>磁盘</b>
 </td>
 <td width="33%"></td>
@@ -77,21 +77,21 @@
 <tr><th colspan="3" align="left">机群</th></tr>
 <tr>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/fleet.webp" alt="机群概况" width="100%">
+<img src="docs/images/widgets/fleet.webp" alt="机群概况" width="75%">
 <br><b>机群概况</b>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/machines.webp" alt="其余机器" width="100%">
+<img src="docs/images/widgets/machines.webp" alt="其余机器" width="75%">
 <br><b>其余机器</b>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/llm.webp" alt="LLM 推理" width="100%">
+<img src="docs/images/widgets/llm.webp" alt="LLM 推理" width="75%">
 <br><b>LLM 推理</b>
 </td>
 </tr>
 <tr>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/machine.webp" alt="单台机器" width="100%">
+<img src="docs/images/widgets/machine.webp" alt="单台机器" width="75%">
 <br><b>单台机器</b>
 </td>
 <td width="33%"></td>
@@ -100,43 +100,43 @@
 <tr><th colspan="3" align="left">更多</th></tr>
 <tr>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/claude.webp" alt="Claude Code" width="100%">
+<img src="docs/images/widgets/claude.webp" alt="Claude Code" width="75%">
 <br><b>Claude Code</b>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/claude-usage.webp" alt="Claude 用量" width="100%">
+<img src="docs/images/widgets/claude-usage.webp" alt="Claude 用量" width="75%">
 <br><b>Claude 用量</b>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/claude-tokens.webp" alt="Claude Token 数" width="100%">
+<img src="docs/images/widgets/claude-tokens.webp" alt="Claude Token 数" width="75%">
 <br><b>Claude Token 数</b>
 </td>
 </tr>
 <tr>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/codex.webp" alt="Codex" width="100%">
+<img src="docs/images/widgets/codex.webp" alt="Codex" width="75%">
 <br><b>Codex</b>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/codex-usage.webp" alt="Codex 用量" width="100%">
+<img src="docs/images/widgets/codex-usage.webp" alt="Codex 用量" width="75%">
 <br><b>Codex 用量</b>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/codex-tokens.webp" alt="Codex Token 数" width="100%">
+<img src="docs/images/widgets/codex-tokens.webp" alt="Codex Token 数" width="75%">
 <br><b>Codex Token 数</b>
 </td>
 </tr>
 <tr>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/weather.webp" alt="天气" width="100%">
+<img src="docs/images/widgets/weather.webp" alt="天气" width="75%">
 <br><b>天气</b>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/stocks.webp" alt="股票" width="100%">
+<img src="docs/images/widgets/stocks.webp" alt="股票" width="75%">
 <br><b>股票</b>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/media.webp" alt="图片和视频" width="100%">
+<img src="docs/images/widgets/media.webp" alt="图片和视频" width="75%">
 <br><b>图片和视频</b>
 </td>
 </tr>
