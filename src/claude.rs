@@ -20,7 +20,7 @@ pub enum Source {
     Terminal,
     Desktop,
     JetBrains,
-    /// Something else, by the name Claude Code gives it.
+    /// Something else, by the name its agent gives it.
     Other(String),
 }
 
@@ -86,9 +86,35 @@ struct Entry {
 }
 
 impl Entry {
-    fn busy(&self) -> bool {
-        self.status.as_deref() == Some("busy")
+    fn seen(&self) -> Seen {
+        let name = self.name.clone().filter(|n| !n.trim().is_empty());
+        Seen {
+            id: self.session_id.clone(),
+            pid: self.pid,
+            name,
+            cwd: self.cwd.clone(),
+            source: Source::from_entrypoint(self.entrypoint.as_deref().unwrap_or("")),
+            busy: self.status.as_deref() == Some("busy"),
+            changed: self.status_updated_at,
+            started: self.started_at,
+        }
     }
+}
+
+/// A session as one reading finds it, whichever agent it is of.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Seen {
+    pub id: String,
+    /// Its process, or 0 if it has none of its own.
+    pub pid: i32,
+    /// Its name, if it has one; else it goes by its folder.
+    pub name: Option<String>,
+    pub cwd: String,
+    pub source: Source,
+    pub busy: bool,
+    /// When it started or stopped working last, and when it started, in Unix milliseconds.
+    pub changed: Option<i64>,
+    pub started: Option<i64>,
 }
 
 pub fn now_ms() -> i64 {
@@ -156,7 +182,7 @@ impl Tracker {
         Self::at(sessions_dir())
     }
 
-    fn at(dir: Option<PathBuf>) -> Self {
+    pub(crate) fn at(dir: Option<PathBuf>) -> Self {
         Self { dir, files: HashMap::new(), known: HashMap::new(), sessions: Vec::new(), own: None }
     }
 
@@ -192,41 +218,43 @@ impl Tracker {
         }
         self.files.retain(|p, _| seen.contains(p));
         let files = std::mem::take(&mut self.files);
-        let entries: Vec<&Entry> = files
+        let seen: Vec<Seen> = files
             .values()
             .filter_map(|(_, e)| e.as_ref())
             .filter(|e| e.kind.as_deref().is_none_or(|k| k == "interactive") && Some(e.pid) != self.own && alive(e.pid))
+            .map(Entry::seen)
             .collect();
-        let replied = self.update(now_ms(), entries);
+        let replied = self.update(now_ms(), seen);
         self.files = files;
         replied
     }
 
-    fn update(&mut self, now: i64, entries: Vec<&Entry>) -> Vec<Session> {
+    /// Takes the sessions as a reading at `now` found them. Returns those that replied since the last.
+    pub(crate) fn update(&mut self, now: i64, seen: Vec<Seen>) -> Vec<Session> {
         let mut replied = Vec::new();
         let mut known = HashMap::new();
         let mut sessions = Vec::new();
-        for e in entries {
-            let busy = e.busy();
-            let unread = match self.known.get(&e.session_id) {
+        for e in seen {
+            let busy = e.busy;
+            let unread = match self.known.get(&e.id) {
                 _ if busy => None,
                 Some(&(_, Some(at))) => Some(at),
                 // A reply: it was working and now is not.
-                Some(&(true, None)) => Some(e.status_updated_at.unwrap_or(now)),
+                Some(&(true, None)) => Some(e.changed.unwrap_or(now)),
                 // Not seen working: whatever it said before is not new.
                 _ => None,
             }
             .filter(|at| now - at < NEW_FOR);
-            known.insert(e.session_id.clone(), (busy, unread));
+            known.insert(e.id.clone(), (busy, unread));
             let unread = unread.is_some();
-            let name = e.name.clone().filter(|n| !n.trim().is_empty());
             let folder = e.cwd.trim_end_matches('/').rsplit('/').next().unwrap_or("").to_string();
+            let was_unread = self.known.get(&e.id).is_some_and(|k| k.1.is_some());
             let session = Session {
-                id: e.session_id.clone(),
+                id: e.id,
                 pid: e.pid,
-                name: name.unwrap_or(folder),
-                cwd: e.cwd.clone(),
-                source: Source::from_entrypoint(e.entrypoint.as_deref().unwrap_or("")),
+                name: e.name.unwrap_or(folder),
+                cwd: e.cwd,
+                source: e.source,
                 state: if busy {
                     State::Working
                 } else if unread {
@@ -234,9 +262,8 @@ impl Tracker {
                 } else {
                     State::Idle
                 },
-                since: e.status_updated_at.or(e.started_at).unwrap_or(0),
+                since: e.changed.or(e.started).unwrap_or(0),
             };
-            let was_unread = self.known.get(&e.session_id).is_some_and(|k| k.1.is_some());
             if unread && !was_unread {
                 replied.push(session.clone());
             }
@@ -292,28 +319,28 @@ mod tests {
     fn a_session_that_stops_working_has_replied() {
         let mut t = Tracker::at(None);
         // Idle when first seen: nothing new.
-        assert!(t.update(NOW, vec![&entry("a", "idle", 1), &entry("b", "busy", 2)]).is_empty());
+        assert!(t.update(NOW, vec![entry("a", "idle", 1).seen(), entry("b", "busy", 2).seen()]).is_empty());
         assert_eq!(t.sessions()[0].state, State::Working);
         // b finishes: one reply, shown first.
-        let replied = t.update(NOW, vec![&entry("a", "idle", 1), &entry("b", "idle", 5)]);
+        let replied = t.update(NOW, vec![entry("a", "idle", 1).seen(), entry("b", "idle", 5).seen()]);
         assert_eq!(replied.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["b"]);
         assert_eq!((t.sessions()[0].id.as_str(), t.sessions()[0].state), ("b", State::Replied));
         // Still unread at the next reading, but not a new reply.
-        assert!(t.update(NOW, vec![&entry("a", "idle", 1), &entry("b", "idle", 5)]).is_empty());
+        assert!(t.update(NOW, vec![entry("a", "idle", 1).seen(), entry("b", "idle", 5).seen()]).is_empty());
         assert_eq!(t.sessions()[0].state, State::Replied);
         // Writing to it again clears it.
-        t.update(NOW, vec![&entry("a", "idle", 1), &entry("b", "busy", 9)]);
+        t.update(NOW, vec![entry("a", "idle", 1).seen(), entry("b", "busy", 9).seen()]);
         assert_eq!(t.sessions()[0].state, State::Working);
     }
 
     #[test]
     fn a_dismissed_reply_is_read() {
         let mut t = Tracker::at(None);
-        t.update(NOW, vec![&entry("a", "busy", 1)]);
-        t.update(NOW, vec![&entry("a", "idle", 2)]);
+        t.update(NOW, vec![entry("a", "busy", 1).seen()]);
+        t.update(NOW, vec![entry("a", "idle", 2).seen()]);
         t.dismiss("a");
         assert_eq!(t.sessions()[0].state, State::Idle);
-        assert!(t.update(NOW, vec![&entry("a", "idle", 2)]).is_empty());
+        assert!(t.update(NOW, vec![entry("a", "idle", 2).seen()]).is_empty());
         assert_eq!(t.sessions()[0].state, State::Idle);
     }
 
@@ -321,16 +348,16 @@ mod tests {
     fn a_reply_is_new_for_half_an_hour() {
         let mut t = Tracker::at(None);
         let at = 1_000_000;
-        t.update(at, vec![&entry("a", "busy", at - 60_000)]);
-        assert_eq!(t.update(at + 1, vec![&entry("a", "idle", at)]).len(), 1);
-        assert_eq!(t.update(at + NEW_FOR - 1, vec![&entry("a", "idle", at)]).len(), 0);
+        t.update(at, vec![entry("a", "busy", at - 60_000).seen()]);
+        assert_eq!(t.update(at + 1, vec![entry("a", "idle", at).seen()]).len(), 1);
+        assert_eq!(t.update(at + NEW_FOR - 1, vec![entry("a", "idle", at).seen()]).len(), 0);
         assert_eq!(t.sessions()[0].state, State::Replied);
         // Half an hour after it came, it is no longer new.
-        t.update(at + NEW_FOR, vec![&entry("a", "idle", at)]);
+        t.update(at + NEW_FOR, vec![entry("a", "idle", at).seen()]);
         assert_eq!(t.sessions()[0].state, State::Idle);
         // A reply that came that long ago when first seen is not new at all.
-        t.update(at, vec![&entry("b", "busy", at - 60_000)]);
-        assert!(t.update(at + NEW_FOR + 5, vec![&entry("b", "idle", at)]).is_empty());
+        t.update(at, vec![entry("b", "busy", at - 60_000).seen()]);
+        assert!(t.update(at + NEW_FOR + 5, vec![entry("b", "idle", at).seen()]).is_empty());
         assert_eq!(t.sessions()[0].state, State::Idle);
     }
 
@@ -344,7 +371,7 @@ mod tests {
         let mut e = entry("x", "idle", 1);
         e.name = None;
         e.cwd = "/Users/me/api-server/".into();
-        t.update(NOW, vec![&e]);
+        t.update(NOW, vec![e.seen()]);
         assert_eq!((t.sessions()[0].name.as_str(), t.sessions()[0].folder()), ("api-server", "api-server"));
     }
 

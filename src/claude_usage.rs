@@ -23,13 +23,25 @@ pub enum Window {
     Week,
     /// The week of one model, by the name Claude Code gives it.
     WeekOf(String),
+    /// A window of another length, in minutes, such as Codex's 30 days.
+    Span(u32),
 }
 
 impl Window {
     pub fn seconds(&self) -> i64 {
         match self {
             Window::Session => 5 * 3600,
+            Window::Span(minutes) => *minutes as i64 * 60,
             _ => 7 * 86_400,
+        }
+    }
+
+    /// The window of this many minutes: the 5-hour window or the week if it is one of them.
+    pub fn of_minutes(minutes: u32) -> Window {
+        match minutes {
+            300 => Window::Session,
+            10_080 => Window::Week,
+            m => Window::Span(m),
         }
     }
 }
@@ -117,7 +129,7 @@ impl Usage {
         limits.sort_by_key(|l| match l.window {
             Window::Session => 0,
             Window::Week => 1,
-            Window::WeekOf(_) => 2,
+            _ => 2,
         });
         let meter = |k: &str, or: f64| utilization.get("meter").and_then(|m| m.get(k)).and_then(Value::as_f64).unwrap_or(or);
         Some(Usage { limits, fetched, warning: meter("warning", 75.0), critical: meter("critical", 90.0) })
@@ -203,8 +215,8 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 /// Why there is no usage to show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Problem {
-    /// No `claude` program was found.
-    NoClaude,
+    /// The agent's program was not found.
+    NotFound,
     /// Claude Code is not signed in.
     SignedOut,
     /// Signed in another way than with a Claude plan, such as with an API key: there are no limits to show.
@@ -334,7 +346,7 @@ impl Watcher {
         self.worked = false;
         self.claude = find_claude(sessions);
         if self.claude.is_none() {
-            self.reading.problem = Some(Problem::NoClaude);
+            self.reading.problem = Some(Problem::NotFound);
             return;
         }
         let args = ["-p", "/usage", "--output-format", "json", "--no-session-persistence", "--settings", r#"{"disableAllHooks":true}"#];
@@ -445,7 +457,7 @@ fn find_claude(sessions: &[i32]) -> Option<PathBuf> {
 
 /// The name of the user this runs as, from the system's user database.
 #[cfg(unix)]
-fn user_name() -> Option<String> {
+pub(crate) fn user_name() -> Option<String> {
     // SAFETY: getpwuid returns a pointer into static storage, or null; it is read at once.
     unsafe {
         let pw = libc::getpwuid(libc::getuid());
@@ -457,11 +469,11 @@ fn user_name() -> Option<String> {
 }
 
 #[cfg(not(unix))]
-fn user_name() -> Option<String> {
+pub(crate) fn user_name() -> Option<String> {
     None
 }
 
-fn runnable(p: &Path) -> bool {
+pub(crate) fn runnable(p: &Path) -> bool {
     let Ok(m) = std::fs::metadata(p) else { return false };
     #[cfg(unix)]
     {

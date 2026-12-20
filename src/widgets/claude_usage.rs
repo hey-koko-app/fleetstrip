@@ -34,10 +34,12 @@ fn name(t: &Strings, w: &Window) -> String {
         Window::Session => t.usage_session.into(),
         Window::Week => t.usage_week.into(),
         Window::WeekOf(model) => (t.usage_week_of)(model),
+        Window::Span(minutes) => (t.usage_span)(*minutes),
     }
 }
 
-/// When the window starts again: the time of day, and the weekday if not today.
+/// When the window starts again: the time of day, and the weekday if not
+/// today; the date if not within the week.
 fn resets(t: &Strings, l: &Limit, now: i64) -> String {
     let Some(at) = l.resets_at else { return String::new() };
     if l.reset(now) {
@@ -46,8 +48,10 @@ fn resets(t: &Strings, l: &Limit, now: i64) -> String {
     let (when, today) = (LocalTime::at(at), LocalTime::at(now));
     let time = if l.window == Window::Session || (when.month, when.day) == (today.month, today.day) {
         when.clock()
-    } else {
+    } else if at - now < 6 * 86_400 {
         format!("{} {}", (t.weekday_short)(when.weekday), when.clock())
+    } else {
+        (t.date)(&when)
     };
     (t.usage_resets)(&time)
 }
@@ -216,7 +220,7 @@ fn nothing_yet(c: &mut Canvas, t: &Strings, problem: Option<Problem>, r: Rect) {
     let th = c.theme();
     let why = match problem {
         None => t.usage_waiting,
-        Some(Problem::NoClaude) => t.usage_no_claude,
+        Some(Problem::NotFound) => t.usage_no_claude,
         Some(Problem::SignedOut) => t.usage_signed_out,
         Some(Problem::NoPlan) => t.usage_no_plan,
         Some(Problem::Failed) => t.usage_failed,
@@ -253,5 +257,8 @@ mod tests {
         let day = (t.weekday_short)(LocalTime::at(now + 3 * 86_400).weekday);
         assert!(resets(t, &week, now).contains(day));
         assert_eq!(resets(t, &week, now + 4 * 86_400), "renewed");
+        // Further than a week: the date.
+        let month = Limit { window: Window::Span(43_200), percent: 0.0, resets_at: Some(now + 20 * 86_400) };
+        assert_eq!(resets(t, &month, now), format!("resets {}", (t.date)(&LocalTime::at(now + 20 * 86_400))));
     }
 }

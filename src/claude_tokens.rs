@@ -197,13 +197,13 @@ fn projects_dir() -> Option<PathBuf> {
 }
 
 /// The start of today, here, in Unix seconds.
-fn today_start(now: i64) -> i64 {
+pub(crate) fn today_start(now: i64) -> i64 {
     let t = LocalTime::at(now);
     now - t.hour as i64 * 3600 - t.minute as i64 * 60 - now.rem_euclid(60)
 }
 
 /// How many days before today `at` is: 0 for today.
-fn day(at: i64, today: i64) -> usize {
+pub(crate) fn day(at: i64, today: i64) -> usize {
     if at >= today { 0 } else { ((today - at - 1) / 86_400 + 1) as usize }
 }
 
@@ -403,6 +403,21 @@ pub fn count_now() -> Stats {
     Scan::new().step(crate::claude::now_ms() / 1000)
 }
 
+/// Reads what was added to an agent's files since the last step, and counts.
+pub trait Step {
+    fn step(&mut self, now: i64) -> Stats;
+}
+
+impl Step for Scan {
+    fn step(&mut self, now: i64) -> Stats {
+        Scan::step(self, now)
+    }
+}
+
+fn claude_scan() -> Box<dyn Step> {
+    Box::new(Scan::new())
+}
+
 #[derive(Default)]
 struct Shared {
     wanted: bool,
@@ -414,6 +429,9 @@ pub struct Counter {
     shared: Arc<Mutex<Shared>>,
     bell: Bell,
     started: bool,
+    /// The thread's name, and what it counts with.
+    name: &'static str,
+    scan: fn() -> Box<dyn Step>,
 }
 
 impl Default for Counter {
@@ -423,8 +441,14 @@ impl Default for Counter {
 }
 
 impl Counter {
+    /// Counts Claude Code's tokens.
     pub fn new() -> Self {
-        Self { shared: Arc::default(), bell: Bell::default(), started: false }
+        Self::with("claude-tokens", claude_scan)
+    }
+
+    /// Counts with what `scan` makes, on a thread named `name`.
+    pub fn with(name: &'static str, scan: fn() -> Box<dyn Step>) -> Self {
+        Self { shared: Arc::default(), bell: Bell::default(), started: false, name, scan }
     }
 
     pub fn set(&mut self, wanted: bool) {
@@ -437,8 +461,8 @@ impl Counter {
         }
         if wanted && !self.started {
             self.started = true;
-            let (shared, bell) = (self.shared.clone(), self.bell.clone());
-            let _ = std::thread::Builder::new().name("claude-tokens".into()).spawn(move || run(shared, bell));
+            let (shared, bell, scan) = (self.shared.clone(), self.bell.clone(), self.scan);
+            let _ = std::thread::Builder::new().name(self.name.into()).spawn(move || run(shared, bell, scan));
         }
         self.bell.ring();
     }
@@ -449,17 +473,17 @@ impl Counter {
     }
 }
 
-fn run(shared: Arc<Mutex<Shared>>, bell: Bell) {
+fn run(shared: Arc<Mutex<Shared>>, bell: Bell, make: fn() -> Box<dyn Step>) {
     #[cfg(target_os = "macos")]
     // SAFETY: lowers this thread's own priority for CPU and disk; nothing is passed in.
     unsafe {
         libc::setpriority(libc::PRIO_DARWIN_THREAD, 0, libc::PRIO_DARWIN_BG);
     }
-    let mut scan: Option<Scan> = None;
+    let mut scan: Option<Box<dyn Step>> = None;
     loop {
         let wanted = shared.lock().map(|s| s.wanted).unwrap_or(false);
         if wanted {
-            let stats = scan.get_or_insert_with(Scan::new).step(crate::claude::now_ms() / 1000);
+            let stats = scan.get_or_insert_with(make).step(crate::claude::now_ms() / 1000);
             if let Ok(mut s) = shared.lock() {
                 s.stats = Some(Arc::new(stats));
             }

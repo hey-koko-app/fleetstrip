@@ -157,6 +157,8 @@ pub struct Strings {
     pub usage_failed: &'static str,
     /// What the mark across a bar shows.
     pub usage_mark: &'static str,
+    /// A window of another length, from its minutes.
+    pub usage_span: fn(u32) -> String,
 
     // Panel: LLM serving
     pub llm_serving: &'static str,
@@ -491,6 +493,12 @@ pub static EN: Strings = Strings {
     usage_no_plan: "For Pro and Max plans",
     usage_failed: "Cannot read usage",
     usage_mark: "How much of the window has gone by",
+    usage_span: |m| match m {
+        1440 => "Day".into(),
+        m if m % 1440 == 0 => format!("{} days", m / 1440),
+        m if m % 60 == 0 => format!("{}-hour", m / 60),
+        m => format!("{m} min"),
+    },
 
     llm_serving: "LLM Serving",
     llm_none: "No LLM server answering",
@@ -853,6 +861,11 @@ pub static ZH_HANS: Strings = Strings {
     usage_no_plan: "仅限 Pro 和 Max 套餐",
     usage_failed: "读不到用量",
     usage_mark: "这个时段已过去多少",
+    usage_span: |m| match m {
+        m if m % 1440 == 0 => format!("{} 天", m / 1440),
+        m if m % 60 == 0 => format!("{} 小时", m / 60),
+        m => format!("{m} 分钟"),
+    },
 
     llm_serving: "LLM 推理",
     llm_none: "没有 LLM 服务在响应",
