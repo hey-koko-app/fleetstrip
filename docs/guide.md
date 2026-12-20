@@ -168,6 +168,7 @@ widgets never overlap. Each desktop has its own layout of each picture.
 | Widget | Sizes (columns × rows) |
 |---|---|
 | Clock | 2×1, 2×2, 4×2, 4×4 |
+| Analog Clock: the time on a dial, with a second hand | 2×2, 3×3, 4×2, 4×4 |
 | CPU | 2×2, 4×2, 3×4, 4×4, 5×4, 4×5 |
 | GPU | 2×2, 4×2, 4×3, 3×4, 4×4 |
 | Memory | 2×2, 4×2, 3×4, 4×4 |

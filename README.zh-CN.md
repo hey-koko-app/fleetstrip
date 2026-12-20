@@ -41,15 +41,19 @@
 <br>时钟
 </td>
 <td width="33%" valign="top">
+<img src="docs/images/widgets/analog-clock.webp" alt="圆盘时钟" width="36%">
+<br>圆盘时钟
+</td>
+<td width="33%" valign="top">
 <img src="docs/images/widgets/cpu.webp" alt="CPU" width="75%">
 <br>CPU
 </td>
+</tr>
+<tr>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/gpu.webp" alt="GPU" width="75%">
 <br>GPU
 </td>
-</tr>
-<tr>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/memory.webp" alt="内存" width="75%">
 <br>内存
@@ -58,12 +62,12 @@
 <img src="docs/images/widgets/sensors.webp" alt="温度与功耗" width="75%">
 <br>温度与功耗
 </td>
+</tr>
+<tr>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/network.webp" alt="网络" width="75%">
 <br>网络
 </td>
-</tr>
-<tr>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/this-mac.webp" alt="本机" width="75%">
 <br>本机
@@ -72,7 +76,6 @@
 <img src="docs/images/widgets/disk.webp" alt="磁盘" width="36%">
 <br>磁盘
 </td>
-<td width="33%"></td>
 </tr>
 <tr><th colspan="3" align="left">机群</th></tr>
 <tr>
@@ -144,7 +147,7 @@
 
 | 小组件 | 显示什么 |
 |---|---|
-| **本机** | 时钟、CPU、GPU、内存、温度和功耗、网络、磁盘，可以各占一张卡，也可以合在一张里 |
+| **本机** | 时钟（数字或圆盘）、CPU、GPU、内存、温度和功耗、网络、磁盘，可以各占一张卡，也可以合在一张里 |
 | **机群** | 机群概况、按名字指定的一台机器，或者其余所有机器，放不下时轮流显示 |
 | **LLM 推理** | 你的模型服务：每秒生成多少 token、正在处理和排队的请求、首字延迟、缓存命中 |
 | **天气** | 任意城市的天气预报，来自 Open-Meteo |

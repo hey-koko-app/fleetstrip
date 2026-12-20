@@ -48,15 +48,19 @@ Every widget on its own:
 <br>Clock
 </td>
 <td width="33%" valign="top">
+<img src="docs/images/widgets/analog-clock.webp" alt="Analog Clock" width="36%">
+<br>Analog Clock
+</td>
+<td width="33%" valign="top">
 <img src="docs/images/widgets/cpu.webp" alt="CPU" width="75%">
 <br>CPU
 </td>
+</tr>
+<tr>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/gpu.webp" alt="GPU" width="75%">
 <br>GPU
 </td>
-</tr>
-<tr>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/memory.webp" alt="Memory" width="75%">
 <br>Memory
@@ -65,12 +69,12 @@ Every widget on its own:
 <img src="docs/images/widgets/sensors.webp" alt="Temperature &amp; Power" width="75%">
 <br>Temperature &amp; Power
 </td>
+</tr>
+<tr>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/network.webp" alt="Network" width="75%">
 <br>Network
 </td>
-</tr>
-<tr>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/this-mac.webp" alt="This Mac" width="75%">
 <br>This Mac
@@ -79,7 +83,6 @@ Every widget on its own:
 <img src="docs/images/widgets/disk.webp" alt="Disk" width="36%">
 <br>Disk
 </td>
-<td width="33%"></td>
 </tr>
 <tr><th colspan="3" align="left">Fleet</th></tr>
 <tr>
@@ -151,7 +154,7 @@ Every widget on its own:
 
 | Widget | What it shows |
 |---|---|
-| **This Mac** | The clock, CPU, GPU, memory, temperature and power, network and disk, each on a card of its own or all in one |
+| **This Mac** | The clock (in figures or on a dial), CPU, GPU, memory, temperature and power, network and disk, each on a card of its own or all in one |
 | **Fleet** | A summary line, one machine by name, or all the others, taking turns when they do not fit |
 | **LLM Serving** | Your model servers: tokens per second, running and queued requests, time to first token, cache hits |
 | **Weather** | The forecast for any city, from Open-Meteo |
