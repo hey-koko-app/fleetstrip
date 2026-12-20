@@ -269,15 +269,25 @@ fn locate(city: &str, lang: Lang) -> Result<Option<Place>, String> {
         #[serde(default)]
         timezone: Option<String>,
     }
-    let language = match lang {
-        Lang::ZhHans => "zh",
-        Lang::En => "en",
-    };
     // The geocoder knows places by their own name: "Springfield, IL" is looked up as "Springfield".
     let query = name.split(',').next().unwrap_or(&name).trim();
-    let url = format!("https://geocoding-api.open-meteo.com/v1/search?name={}&count=1&language={language}&format=json", encode(query));
-    let reply: Reply = serde_json::from_slice(&get(&url, TIMEOUT)?).map_err(|e| e.to_string())?;
-    Ok(reply.results.into_iter().next().map(|f| Place { name: f.name, latitude: f.latitude, longitude: f.longitude, zone: f.timezone }))
+    // It finds names only in the language asked for and English: a name written
+    // in Chinese is looked for in Chinese too, whatever the language shown.
+    let mut languages = vec![match lang {
+        Lang::ZhHans => "zh",
+        Lang::En => "en",
+    }];
+    if !query.is_ascii() && lang != Lang::ZhHans {
+        languages.push("zh");
+    }
+    for language in languages {
+        let url = format!("https://geocoding-api.open-meteo.com/v1/search?name={}&count=1&language={language}&format=json", encode(query));
+        let reply: Reply = serde_json::from_slice(&get(&url, TIMEOUT)?).map_err(|e| e.to_string())?;
+        if let Some(f) = reply.results.into_iter().next() {
+            return Ok(Some(Place { name: f.name, latitude: f.latitude, longitude: f.longitude, zone: f.timezone }));
+        }
+    }
+    Ok(None)
 }
 
 /// A city's name as the geocoder gives it in `lang`, and its time zone.
