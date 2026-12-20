@@ -713,6 +713,8 @@ pub static EN: Strings = Strings {
 # os         linux (default) or windows
 # head       true for the head node of a cluster
 # llm_ports  ports of LLM servers on that machine, for example [8000]
+# via        the name of another machine here to read this one through, such as a cluster's head
+#            node (Linux); ssh is then written as that machine reaches this one
 #
 # [display]
 # orientation    horizontal (default), or vertical for a panel standing on its end
@@ -1091,6 +1093,8 @@ pub static ZH_HANS: Strings = Strings {
 # os         linux（默认）或 windows
 # head       集群的主节点设为 true
 # llm_ports  这台机器上 LLM 服务的端口，例如 [8000]
+# via        经由这里的哪台机器读取这台（填它的 name），比如集群的主节点（仅 Linux）；
+#            这时 ssh 写那台机器连到这台的写法
 #
 # [display]
 # orientation    horizontal（横向，默认），屏幕竖着放时设为 vertical（竖向）

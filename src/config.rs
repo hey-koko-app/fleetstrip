@@ -149,7 +149,7 @@ impl Os {
 }
 
 /// One machine read over SSH.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MachineSettings {
     /// Shown on the strip; the host name when left out.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -165,6 +165,11 @@ pub struct MachineSettings {
     /// Ports of LLM servers on that machine whose Prometheus /metrics to read.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub llm_ports: Vec<u16>,
+    /// The name of another listed machine to read this one through, such as a
+    /// cluster's head node: `ssh` is then run there, so it is written as that
+    /// machine reaches this one. Linux only.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub via: String,
 }
 
 impl MachineSettings {
@@ -456,8 +461,10 @@ mod tests {
                     os: Os::Linux,
                     head: true,
                     llm_ports: vec![8000],
+                    via: String::new(),
                 },
-                MachineSettings { name: String::new(), ssh: "pc".into(), os: Os::Windows, head: false, llm_ports: vec![] },
+                MachineSettings { name: "DGX-Spark1".into(), ssh: "DGX-Spark1".into(), via: "DGX-Spark0".into(), ..Default::default() },
+                MachineSettings { ssh: "pc".into(), os: Os::Windows, ..Default::default() },
             ],
             weather: WeatherSettings { unit: TemperatureUnit::Celsius },
             stocks: StocksSettings { rising: Rising::Red },
@@ -523,7 +530,7 @@ mod tests {
 
     #[test]
     fn machine_destinations() {
-        let m = |ssh: &str| MachineSettings { name: String::new(), ssh: ssh.into(), os: Os::Linux, head: false, llm_ports: vec![] };
+        let m = |ssh: &str| MachineSettings { ssh: ssh.into(), ..Default::default() };
         assert!(m("sts@DGX-Spark0").is_valid());
         assert!(!m("-oProxyCommand=x").is_valid());
         assert!(!m("a b").is_valid());
