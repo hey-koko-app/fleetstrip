@@ -132,6 +132,11 @@ pub enum Widget {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         symbols: Vec<String>,
     },
+    /// When the sun rises and sets where `city` is; left empty, where this Mac's time zone is.
+    Sun {
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        city: String,
+    },
     /// The Claude Code sessions on this Mac, and which have replied.
     Claude,
     /// How much of the Claude plan's limits is used, as Claude Code's /usage shows it.
@@ -324,6 +329,7 @@ pub enum Kind {
     Machines,
     Llm,
     Weather,
+    Sun,
     Stocks,
     Claude,
     ClaudeUsage,
@@ -383,7 +389,7 @@ impl Kind {
         Kind::ThisMac,
     ];
     pub const FLEET: [Kind; 4] = [Kind::Fleet, Kind::Machine, Kind::Machines, Kind::Llm];
-    pub const OTHER: [Kind; 10] = [
+    pub const OTHER: [Kind; 11] = [
         Kind::Claude,
         Kind::ClaudeUsage,
         Kind::ClaudeTokens,
@@ -391,6 +397,7 @@ impl Kind {
         Kind::CodexUsage,
         Kind::CodexTokens,
         Kind::Weather,
+        Kind::Sun,
         Kind::Stocks,
         Kind::Countdown,
         Kind::Media,
@@ -417,6 +424,7 @@ impl Kind {
             },
             Kind::Llm => List(&[[4, 1], [2, 2], [4, 2], [4, 3], [4, 4]]),
             Kind::Weather => List(&[[2, 2], [4, 2], [4, 4]]),
+            Kind::Sun => List(&[[2, 1], [4, 1], [2, 2], [4, 2], [4, 4]]),
             Kind::Stocks => List(&[[2, 1], [4, 1], [2, 2], [4, 2], [4, 3], [4, 4]]),
             Kind::Claude | Kind::Codex => List(&[[4, 1], [2, 2], [4, 2], [4, 3], [4, 4], [4, 6], [8, 2], [8, 3], [8, 4]]),
             Kind::ClaudeUsage | Kind::CodexUsage => List(&[[2, 1], [4, 1], [2, 2], [4, 2], [4, 3], [4, 4]]),
@@ -447,6 +455,7 @@ impl Kind {
             Kind::Machines => Widget::Machines,
             Kind::Llm => Widget::Llm,
             Kind::Weather => Widget::Weather { city: String::new() },
+            Kind::Sun => Widget::Sun { city: String::new() },
             Kind::Stocks => Widget::Stocks { symbols: DEFAULT_SYMBOLS.iter().map(|s| s.to_string()).collect() },
             Kind::Claude => Widget::Claude,
             Kind::ClaudeUsage => Widget::ClaudeUsage,
@@ -494,6 +503,7 @@ impl Widget {
             Widget::Machines => Kind::Machines,
             Widget::Llm => Kind::Llm,
             Widget::Weather { .. } => Kind::Weather,
+            Widget::Sun { .. } => Kind::Sun,
             Widget::Stocks { .. } => Kind::Stocks,
             Widget::Claude => Kind::Claude,
             Widget::ClaudeUsage => Kind::ClaudeUsage,

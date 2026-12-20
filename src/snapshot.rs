@@ -26,7 +26,7 @@
 
 use crate::config::{Appearance, Language, Orientation, Store};
 use crate::feeds::stocks::{self, Quote};
-use crate::feeds::weather::{self, Day, Forecast, Hour, Report, Sky};
+use crate::feeds::weather::{self, Day, Forecast, Hour, Report, Sky, Sun};
 use crate::fleet::{Alert, Fleet, Llm, Unit, ssh};
 use crate::layout::{Board, DEFAULT_SYMBOLS, Kind, MARGIN, Placed, Preset, Widget};
 use crate::metrics::{CoreGroup, CoreKind, History, LocalSnapshot, Sampler};
@@ -751,7 +751,7 @@ fn fetch_feeds(items: &[Placed], lang: crate::i18n::Lang) -> (weather::Book, sto
     let (mut cities, mut symbols) = (Vec::new(), Vec::new());
     for p in items {
         match &p.widget {
-            Widget::Weather { city } => cities.push(city.trim().to_string()),
+            Widget::Weather { city } | Widget::Sun { city } => cities.push(city.trim().to_string()),
             Widget::Stocks { symbols: s } if s.is_empty() => symbols.extend(DEFAULT_SYMBOLS.iter().map(|s| s.to_string())),
             Widget::Stocks { symbols: s } => symbols.extend(s.iter().cloned()),
             _ => {}
@@ -835,13 +835,22 @@ fn demo_generation(now: f64) -> Vec<f64> {
 fn demo_forecast(chinese: bool) -> Forecast {
     let hours = [(14, -1.0, Sky::PartlyCloudy), (15, -0.6, Sky::PartlyCloudy), (16, -1.4, Sky::Overcast), (17, -2.2, Sky::Overcast), (18, -2.9, Sky::Snow), (19, -3.3, Sky::Snow)];
     let days = [(4, 1.4, -2.0, Sky::PartlyCloudy), (5, 4.5, -3.0, Sky::Snow), (6, 6.5, 0.0, Sky::Overcast), (0, 6.7, 2.6, Sky::Rain), (1, 12.7, 6.5, Sky::Clear), (2, 12.0, 0.8, Sky::Thunder)];
+    // Chicago in the middle of December: the days still shortening by a few seconds.
+    let december_17 = crate::timefmt::days_from_civil(2026, 12, 17);
+    let suns = [(7 * 60 + 14, 16 * 60 + 21, 32_826.0), (7 * 60 + 15, 16 * 60 + 21, 32_814.0), (7 * 60 + 15, 16 * 60 + 22, 32_806.0)];
     Forecast {
         place: if chinese { "芝加哥" } else { "Chicago" }.into(),
+        offset: -6 * 3600,
         temp: -1.0,
         sky: Sky::PartlyCloudy,
         day: true,
         hours: hours.iter().map(|&(hour, temp, sky)| Hour { hour, temp, sky, day: hour < 17 }).collect(),
         days: days.iter().map(|&(weekday, high, low, sky)| Day { weekday, high, low, sky }).collect(),
+        suns: suns
+            .iter()
+            .enumerate()
+            .map(|(i, &(rise, set, daylight))| Sun { day: december_17 + i as i64, rise: Some(rise * 60), set: Some(set * 60), daylight })
+            .collect(),
     }
 }
 

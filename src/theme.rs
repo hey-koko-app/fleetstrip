@@ -69,6 +69,8 @@ pub struct Theme {
     pub llm: Rgba,
     /// A clock's second hand, and what counts down the days.
     pub accent: Rgba,
+    /// The sun, and the day it lights.
+    pub sun: Rgba,
     /// Warning and critical marks (borders, dots); `*_text` for words in that state.
     pub warning: Rgba,
     pub warning_text: Rgba,
@@ -101,6 +103,7 @@ pub static DARK: Theme = Theme {
     codex: Rgba::hex(0xDCE1E8),
     llm: Rgba::hex(0xA585F5),
     accent: Rgba::hex(0xFF6A3D),
+    sun: Rgba::hex(0xFFC24D),
     warning: Rgba::hex(0xFBB315),
     warning_text: Rgba::hex(0xFBB315),
     critical: Rgba::hex(0xEB6263),
@@ -131,6 +134,7 @@ pub static LIGHT: Theme = Theme {
     codex: Rgba::hex(0x2E3238),
     llm: Rgba::hex(0x7B5BE0),
     accent: Rgba::hex(0xE8502A),
+    sun: Rgba::hex(0xF0A30A),
     warning: Rgba::hex(0xFBB315),
     warning_text: Rgba::hex(0x8A5A00),
     critical: Rgba::hex(0xDC3C3D),

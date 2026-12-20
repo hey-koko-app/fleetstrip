@@ -10,6 +10,7 @@ mod llm;
 mod media;
 mod local;
 mod stocks;
+mod sun;
 mod time;
 mod weather;
 
@@ -100,6 +101,7 @@ pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, w: &Widget, pinned: &[&str], 
         Widget::Machines => fleet::machines(c, t, d, pinned, r),
         Widget::Llm => llm::draw(c, t, d, r),
         Widget::Weather { city } => weather::draw(c, t, d, city, r),
+        Widget::Sun { city } => sun::draw(c, t, d, city, r),
         Widget::Stocks { symbols } => stocks::draw(c, t, d, symbols, r),
         Widget::Claude => claude::draw(c, t, d, r),
         Widget::ClaudeUsage => claude_usage::draw(c, t, d, r),

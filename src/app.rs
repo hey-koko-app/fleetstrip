@@ -546,7 +546,7 @@ fn edit_menu(t: &Strings, e: &Editor, target: Target, units: &[String], desktops
                     }
                     let _ = menu.append(&machines);
                 }
-                Widget::Weather { .. } | Widget::AnalogClock { .. } => {
+                Widget::Weather { .. } | Widget::Sun { .. } | Widget::AnalogClock { .. } => {
                     let _ = menu.append(&item(t.set_city, true, Action::City(i)));
                 }
                 Widget::WorldClock { .. } => {
@@ -641,6 +641,14 @@ fn edit_menu(t: &Strings, e: &Editor, target: Target, units: &[String], desktops
 }
 
 /// Symbols typed as "AAPL, nvda ^GSPC", each as Yahoo takes it.
+/// Asks for the city of the widget at `i`; `make` makes the widget again with the answer. Returns whether it changed.
+fn ask_city(t: &Strings, ed: &mut Editing, i: usize, title: &str, message: &str, current: &str, make: impl FnOnce(String) -> Widget) -> bool {
+    match platform::ask_text(title, message, current, t.ok, t.cancel) {
+        Some(city) => ed.editor.set_widget(i, make(city.trim().to_string())),
+        None => false,
+    }
+}
+
 /// Cities written one after another, separated by commas or semicolons, in English or Chinese.
 fn parse_cities(text: &str) -> Vec<String> {
     text.split([',', ';', '，', '；', '、']).map(str::trim).filter(|c| !c.is_empty()).map(str::to_string).collect()
@@ -816,15 +824,13 @@ pub fn run() -> ! {
                         Action::Remove(i) => ed.editor.remove(i),
                         Action::Machine(i, name) => ed.editor.set_widget(i, Widget::Machine { name }),
                         Action::City(i) => match ed.editor.items.get(i).map(|p| p.widget.clone()) {
-                            Some(Widget::Weather { city }) => match platform::ask_text(t.city_title, t.city_message, &city, t.ok, t.cancel) {
-                                Some(city) => ed.editor.set_widget(i, Widget::Weather { city: city.trim().to_string() }),
-                                None => false,
-                            },
+                            Some(Widget::Weather { city }) => ask_city(t, ed, i, t.city_title, t.city_message, &city, |city| Widget::Weather { city }),
+                            Some(Widget::Sun { city }) => {
+                                let title = (t.city_for)((t.widget_name)(Kind::Sun));
+                                ask_city(t, ed, i, &title, t.city_message, &city, |city| Widget::Sun { city })
+                            }
                             Some(Widget::AnalogClock { city }) => {
-                                match platform::ask_text(t.clock_city_title, t.clock_city_message, &city, t.ok, t.cancel) {
-                                    Some(city) => ed.editor.set_widget(i, Widget::AnalogClock { city: city.trim().to_string() }),
-                                    None => false,
-                                }
+                                ask_city(t, ed, i, t.clock_city_title, t.clock_city_message, &city, |city| Widget::AnalogClock { city })
                             }
                             _ => false,
                         },

@@ -1,0 +1,193 @@
+//! Sunrise and sunset: the sun's way through the day as a curve over the
+//! horizon, the sun where it is now, and when it next rises or sets. The times
+//! come with the weather's forecast for the place.
+
+use super::{Data, NARROW, ONE_ROW, TWO_ROWS, fit, heading, s};
+use crate::feeds::weather::{Forecast, Report, Sun};
+use crate::i18n::Strings;
+use crate::render::{Canvas, Rect, Weight};
+use std::f32::consts::{PI, TAU};
+
+const DAY: f32 = 86_400.0;
+
+pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, city: &str, r: Rect) {
+    c.plain_card(r);
+    let city = city.trim();
+    match d.weather.get(city) {
+        Some(Report::Ready(f)) if !f.suns.is_empty() => sun(c, t, d, f, r),
+        Some(Report::Ready(_) | Report::Failed) => message(c, t, city, t.weather_unavailable, r),
+        Some(Report::NotFound) => message(c, t, city, &(t.city_not_found)(city), r),
+        _ => message(c, t, city, t.weather_loading, r),
+    }
+}
+
+/// The card's title and a word about why there is no sun to show.
+fn message(c: &mut Canvas, t: &Strings, city: &str, words: &str, r: Rect) {
+    let th = c.theme();
+    let title = if city.is_empty() { (t.widget_name)(crate::layout::Kind::Sun) } else { city };
+    if r.h < ONE_ROW {
+        c.text_max(title, r.x + 20.0, r.y + 32.0, s(17.0).semibold().color(th.ink2), r.w - 40.0);
+        c.text_max(words, r.x + 20.0, r.y + 60.0, s(16.0).color(th.ink3), r.w - 40.0);
+        return;
+    }
+    c.text_max(title, r.x + 20.0, r.y + 34.0, s(20.0).semibold().color(th.ink2), r.w - 40.0);
+    c.text_max(words, r.mid_x(), r.mid_y() + 16.0, s(18.0).color(th.ink3).center(), r.w - 32.0);
+}
+
+/// "07:31" for seconds after midnight.
+fn clock(seconds: i64) -> String {
+    let m = seconds.rem_euclid(86_400) / 60;
+    format!("{:02}:{:02}", m / 60, m % 60)
+}
+
+/// The next sunrise or sunset after `now` (seconds since 1970-01-01 as the
+/// place's clocks read): whether it is a sunrise, and when. None while the sun
+/// stays up or down for all the days known.
+fn next(suns: &[Sun], now: i64) -> Option<(bool, i64)> {
+    let events = suns.iter().flat_map(|s| [s.rise.map(|r| (true, s.day * 86_400 + r)), s.set.map(|v| (false, s.day * 86_400 + v))]);
+    events.flatten().filter(|&(_, at)| at > now).min_by_key(|&(_, at)| at)
+}
+
+fn sun(c: &mut Canvas, t: &Strings, d: &Data, f: &Forecast, r: Rect) {
+    let th = c.theme();
+    let here = d.now.elsewhere(f.offset);
+    let now = here.wall_seconds();
+    let today_number = here.day_number();
+    let today = *f.suns.iter().find(|s| s.day == today_number).unwrap_or(&f.suns[0]);
+    let tomorrow = f.suns.iter().find(|s| s.day == today_number + 1);
+    let since_midnight = (now - today_number * 86_400) as f32;
+    // The words for what comes next: its name and time, and how long until then; or, for a day the sun stays up or down, that.
+    let coming = next(&f.suns, now);
+    let (event, at, until) = match coming {
+        Some((rise, at)) => ((if rise { t.sunrise } else { t.sunset }), clock(at), (t.in_duration)(at - now)),
+        None => ((if today.daylight > 0.0 { t.midnight_sun } else { t.polar_night }), String::new(), String::new()),
+    };
+    let rise = today.rise.map(clock).unwrap_or_else(|| "—".into());
+    let set = today.set.map(clock).unwrap_or_else(|| "—".into());
+    let (l, right) = (r.x + 20.0, r.max_x() - 20.0);
+    if r.h < ONE_ROW {
+        if r.w < NARROW {
+            let first = if at.is_empty() { f.place.clone() } else { format!("{event} · {until}") };
+            c.text_max(&first, l, r.y + 30.0, s(15.0).color(th.ink2), r.w - 40.0);
+            let big = if at.is_empty() { event } else { &at };
+            c.text_max(big, l - 1.0, r.y + 66.0, s(32.0).bold(), r.w - 40.0);
+            return;
+        }
+        c.text(t.sunrise, l, r.y + 32.0, s(15.0).color(th.ink2));
+        c.text(&rise, l, r.y + 63.0, s(26.0).semibold());
+        c.text(t.sunset, right, r.y + 32.0, s(15.0).color(th.ink2).right());
+        c.text(&set, right, r.y + 63.0, s(26.0).semibold().right());
+        curve(c, &today, since_midnight, Rect::new(l + 92.0, r.y + 14.0, r.w - 224.0, r.h - 28.0));
+        return;
+    }
+    if r.w < NARROW {
+        heading(c, r, 20.0, th.sun, &f.place);
+        c.text_max(event, l, r.y + 70.0, s(17.0).color(th.ink2), r.w - 40.0);
+        if !at.is_empty() {
+            c.text(&at, l - 1.0, r.y + 108.0, s(40.0).bold());
+        }
+        curve(c, &today, since_midnight, Rect::new(l, r.y + 122.0, r.w - 40.0, r.h - 140.0));
+        return;
+    }
+    let length = (t.duration)(today.daylight.round() as i64);
+    // While the sun stays up or down, that is said instead of the day's length and times.
+    let up_and_down = today.rise.is_some() && today.set.is_some();
+    if r.h < TWO_ROWS {
+        let note = if up_and_down { format!("{} {length}", t.daylight) } else { event.to_string() };
+        let width = c.text_width(&note, 16.0, Weight::Medium);
+        c.text(&note, right, r.y + 38.0, s(16.0).color(th.ink2).right());
+        title(c, r, &f.place, r.w - 40.0 - width - 16.0);
+        curve(c, &today, since_midnight, Rect::new(l, r.y + 54.0, r.w - 40.0, 84.0));
+        if up_and_down {
+            c.text(&format!("{} {rise}", t.sunrise), l, r.max_y() - 18.0, s(17.0).semibold());
+            c.text(&format!("{} {set}", t.sunset), right, r.max_y() - 18.0, s(17.0).semibold().right());
+        }
+        return;
+    }
+    // A full card: what comes next, large; the day's curve; and the day in figures.
+    heading(c, r, 20.0, th.sun, &f.place);
+    if at.is_empty() {
+        c.text_max(event, l - 1.0, r.y + 118.0, s(44.0).bold(), r.w - 40.0);
+    } else {
+        c.text_max(event, l, r.y + 76.0, s(18.0).color(th.ink2), r.w - 40.0);
+        c.text(&at, l - 2.0, r.y + 128.0, s(56.0).bold());
+        c.text_max(&until, right, r.y + 128.0, s(18.0).color(th.ink2).right(), r.w - 220.0);
+    }
+    curve(c, &today, since_midnight, Rect::new(l, r.y + 148.0, r.w - 40.0, 110.0));
+    let w = (r.w - 40.0) / 3.0;
+    for (i, (label, value)) in [(t.sunrise, rise), (t.sunset, set), (t.daylight, length)].into_iter().enumerate() {
+        let x = l + w * i as f32;
+        c.text_max(label, x, r.y + 292.0, s(15.0).color(th.ink2), w - 8.0);
+        let size = fit(c, &value, &[21.0, 19.0, 17.0, 15.0], Weight::Semibold, w - 8.0);
+        c.text_max(&value, x, r.y + 320.0, s(size).semibold(), w - 8.0);
+    }
+    if let Some(next_day) = tomorrow.filter(|_| up_and_down) {
+        let change = (next_day.daylight - today.daylight).round() as i64;
+        c.text_max(&(t.daylight_change)(change), l, r.max_y() - 16.0, s(15.0).color(th.ink3), r.w - 40.0);
+    }
+}
+
+/// The place's name with the sun's dot, as `heading` writes a title, in no more than `room`.
+fn title(c: &mut Canvas, r: Rect, place: &str, room: f32) {
+    let th = c.theme();
+    c.dot(r.x + 26.0, r.y + 30.0, 6.0, th.sun, false);
+    c.text_max(place, r.x + 42.0, r.y + 38.0, s(24.0).semibold().color(th.ink2), room - 22.0);
+}
+
+/// The sun's way through the day in `area`: a curve over the whole day, above
+/// the horizon from sunrise to sunset and below it at night, the day under it
+/// lit, and the sun where it is `now` seconds after midnight.
+fn curve(c: &mut Canvas, sun: &Sun, now: f32, area: Rect) {
+    let th = c.theme();
+    let (noon, length) = match (sun.rise, sun.set) {
+        (Some(rise), Some(set)) if set > rise => ((rise + set) as f32 / 2.0, (set - rise) as f32),
+        _ => (DAY / 2.0, (sun.daylight as f32).clamp(0.0, DAY)),
+    };
+    // How high the sun stands, from 1 at noon to -1 at midnight, shifted so that it is 0 at sunrise and sunset.
+    let cut = (PI * length / DAY).cos();
+    let height = |time: f32| (TAU * (time - noon) / DAY).cos() - cut;
+    let x = |time: f32| area.x + area.w * time / DAY;
+    let y = |time: f32| area.y + (1.0 - cut - height(time)) / 2.0 * area.h;
+    let horizon = area.y + (1.0 - cut) / 2.0 * area.h;
+    const STEPS: usize = 96;
+    let points: Vec<(f32, f32, bool)> = (0..=STEPS)
+        .map(|i| {
+            let time = DAY * i as f32 / STEPS as f32;
+            (x(time), y(time), height(time) >= 0.0)
+        })
+        .collect();
+    // The day, lit between the curve and the horizon.
+    let mut lit: Vec<(f32, f32)> = points.iter().map(|&(px, py, _)| (px, py.min(horizon))).collect();
+    lit.push((area.max_x(), horizon));
+    lit.push((area.x, horizon));
+    c.polygon(&lit, th.sun.alpha(0.16));
+    c.fill_rect(Rect::new(area.x, horizon - 0.75, area.w, 1.5), th.ink3.alpha(0.45));
+    for pair in points.windows(2) {
+        let ((x0, y0, up0), (x1, y1, up1)) = (pair[0], pair[1]);
+        let (color, width) = if up0 && up1 { (th.sun, 2.5) } else { (th.ink3.alpha(0.55), 1.5) };
+        c.line(x0, y0, x1, y1, width, color);
+    }
+    let (sx, sy) = (x(now), y(now));
+    if height(now) >= 0.0 {
+        c.dot(sx, sy, 7.0, th.sun, true);
+    } else {
+        c.dot(sx, sy, 5.0, th.ink3, false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_next_sunrise_or_sunset() {
+        let day = |n: i64, rise: i64, set: i64| Sun { day: n, rise: Some(rise), set: Some(set), daylight: (set - rise) as f64 };
+        let suns = [day(10, 7 * 3600, 17 * 3600), day(11, 7 * 3600 + 60, 17 * 3600 - 60)];
+        assert_eq!(next(&suns, 10 * 86_400 + 3600), Some((true, 10 * 86_400 + 7 * 3600)));
+        assert_eq!(next(&suns, 10 * 86_400 + 12 * 3600), Some((false, 10 * 86_400 + 17 * 3600)));
+        assert_eq!(next(&suns, 10 * 86_400 + 20 * 3600), Some((true, 11 * 86_400 + 7 * 3600 + 60)));
+        let night = Sun { day: 10, rise: None, set: None, daylight: 0.0 };
+        assert_eq!(next(&[night], 10 * 86_400), None);
+        assert_eq!(clock(7 * 3600 + 31 * 60), "07:31");
+    }
+}

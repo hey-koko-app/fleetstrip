@@ -67,16 +67,32 @@ pub struct Day {
     pub sky: Sky,
 }
 
+/// When the sun rises and sets on a day, in seconds after the day's midnight
+/// where it is; None for both on a day it does not rise or does not set.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sun {
+    /// Days since 1970-01-01 of the day.
+    pub day: i64,
+    pub rise: Option<i64>,
+    pub set: Option<i64>,
+    /// How long the sun is up, in seconds: 0 all night, 86 400 all day.
+    pub daylight: f64,
+}
+
 /// The weather at one place: now, the coming hours from this one on, and the days from today on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Forecast {
     /// The place as the geocoder names it, in the language asked for.
     pub place: String,
+    /// How many seconds the place's clocks are ahead of UTC.
+    pub offset: i32,
     pub temp: f64,
     pub sky: Sky,
     pub day: bool,
     pub hours: Vec<Hour>,
     pub days: Vec<Day>,
+    /// Sunrise and sunset, from today on.
+    pub suns: Vec<Sun>,
 }
 
 /// What a weather widget can show.
@@ -105,12 +121,12 @@ pub fn zone_city() -> Option<String> {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-struct Place {
-    name: String,
-    latitude: f64,
-    longitude: f64,
+pub(crate) struct Place {
+    pub name: String,
+    pub latitude: f64,
+    pub longitude: f64,
     /// Its time zone, such as Asia/Shanghai, when the geocoder says.
-    zone: Option<String>,
+    pub zone: Option<String>,
 }
 
 struct Entry {
@@ -248,7 +264,7 @@ fn coordinates(s: &str) -> Option<(f64, f64)> {
 
 /// Finds a place by name, or by coordinates written as "latitude, longitude".
 /// Ok(None) when there is no such place.
-fn locate(city: &str, lang: Lang) -> Result<Option<Place>, String> {
+pub(crate) fn locate(city: &str, lang: Lang) -> Result<Option<Place>, String> {
     let name = match city.trim() {
         "" => zone_city().ok_or("no city given, and the time zone names none")?,
         c => c.to_string(),
@@ -296,16 +312,39 @@ pub fn find_zone(city: &str, lang: Lang) -> Result<Option<(String, String)>, Str
     Ok(locate(city, lang)?.and_then(|p| Some((p.name, p.zone?))))
 }
 
-/// Days since 1970-01-01 of a date written "YYYY-MM-DD", for its weekday.
-fn weekday(date: &str) -> Option<u32> {
+/// Days since 1970-01-01 of a date written "YYYY-MM-DD".
+fn day_number(date: &str) -> Option<i64> {
     let mut parts = date.get(..10)?.split('-').map(|p| p.parse::<u32>().ok());
     let (y, m, d) = (parts.next()??, parts.next()??, parts.next()??);
-    Some((crate::timefmt::days_from_civil(y as i32, m, d) + 4).rem_euclid(7) as u32)
+    Some(crate::timefmt::days_from_civil(y as i32, m, d))
+}
+
+/// The weekday (0 = Sunday) of a date written "YYYY-MM-DD".
+fn weekday(date: &str) -> Option<u32> {
+    Some((day_number(date)? + 4).rem_euclid(7) as u32)
+}
+
+/// Seconds since 1970-01-01 00:00, as clocks where it is read, of a time written "YYYY-MM-DDTHH:MM".
+pub(crate) fn wall_seconds(time: &str) -> Option<i64> {
+    let (h, m) = (time.get(11..13)?.parse::<i64>().ok()?, time.get(14..16)?.parse::<i64>().ok()?);
+    Some(day_number(time)? * 86_400 + h * 3600 + m * 60)
+}
+
+/// The day's sunrise and sunset as Open-Meteo writes them, in the place's own time.
+fn sun(date: &str, rise: Option<&str>, set: Option<&str>, daylight: Option<f64>) -> Option<Sun> {
+    let day = day_number(date)?;
+    let daylight = daylight.unwrap_or(0.0);
+    // On a day the sun stays up or down, both are written as the day's midnight.
+    let up_and_down = daylight > 0.0 && daylight < 86_399.0;
+    let at = |t: Option<&str>| t.and_then(wall_seconds).map(|w| w - day * 86_400).filter(|_| up_and_down);
+    Some(Sun { day, rise: at(rise), set: at(set), daylight })
 }
 
 fn forecast(place: &Place) -> Result<Forecast, String> {
     #[derive(Deserialize)]
     struct Reply {
+        #[serde(default)]
+        utc_offset_seconds: i32,
         current: Current,
         hourly: Hourly,
         daily: Daily,
@@ -329,11 +368,18 @@ fn forecast(place: &Place) -> Result<Forecast, String> {
         weather_code: Vec<Option<u8>>,
         temperature_2m_max: Vec<Option<f64>>,
         temperature_2m_min: Vec<Option<f64>>,
+        #[serde(default)]
+        sunrise: Vec<Option<String>>,
+        #[serde(default)]
+        sunset: Vec<Option<String>>,
+        #[serde(default)]
+        daylight_duration: Vec<Option<f64>>,
     }
     let url = format!(
         "https://api.open-meteo.com/v1/forecast?latitude={:.4}&longitude={:.4}\
          &current=temperature_2m,weather_code,is_day&hourly=temperature_2m,weather_code,is_day\
-         &daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=7&forecast_hours=25",
+         &daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,daylight_duration\
+         &timezone=auto&forecast_days=7&forecast_hours=25",
         place.latitude, place.longitude
     );
     let r: Reply = serde_json::from_slice(&get(&url, TIMEOUT)?).map_err(|e| e.to_string())?;
@@ -359,13 +405,22 @@ fn forecast(place: &Place) -> Result<Forecast, String> {
             })
         })
         .collect();
+    let text = |v: &[Option<String>], i: usize| v.get(i).cloned().flatten();
+    let suns = (0..d.time.len())
+        .filter_map(|i| {
+            let (rise, set) = (text(&d.sunrise, i), text(&d.sunset, i));
+            sun(&d.time[i], rise.as_deref(), set.as_deref(), d.daylight_duration.get(i).copied().flatten())
+        })
+        .collect();
     Ok(Forecast {
         place: place.name.clone(),
+        offset: r.utc_offset_seconds,
         temp: r.current.temperature_2m,
         sky: Sky::from_code(r.current.weather_code),
         day: r.current.is_day == 1,
         hours,
         days,
+        suns,
     })
 }
 
@@ -379,6 +434,16 @@ mod tests {
         assert_eq!(weekday("2026-12-18"), Some(5));
         assert_eq!(weekday("2000-02-29"), Some(2));
         assert_eq!(weekday("2026-1"), None);
+    }
+
+    #[test]
+    fn sunrise_and_sunset_are_read() {
+        let day = crate::timefmt::days_from_civil(2026, 12, 20);
+        let beijing = sun("2026-12-20", Some("2026-12-20T07:31"), Some("2026-12-20T16:52"), Some(33_620.0));
+        assert_eq!(beijing, Some(Sun { day, rise: Some(7 * 3600 + 31 * 60), set: Some(16 * 3600 + 52 * 60), daylight: 33_620.0 }));
+        let polar = sun("2026-12-20", Some("2026-12-20T00:00"), Some("2026-12-20T00:00"), Some(0.0));
+        assert_eq!(polar, Some(Sun { day, rise: None, set: None, daylight: 0.0 }));
+        assert_eq!(wall_seconds("1970-01-02T01:30"), Some(86_400 + 5400));
     }
 
     #[test]
