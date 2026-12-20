@@ -52,11 +52,15 @@ Every widget on its own:
 <br>Analog Clock
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/cpu.webp" alt="CPU" width="75%">
-<br>CPU
+<img src="docs/images/widgets/world-clock.webp" alt="World Clock" width="75%">
+<br>World Clock
 </td>
 </tr>
 <tr>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/cpu.webp" alt="CPU" width="75%">
+<br>CPU
+</td>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/gpu.webp" alt="GPU" width="75%">
 <br>GPU
@@ -65,12 +69,12 @@ Every widget on its own:
 <img src="docs/images/widgets/memory.webp" alt="Memory" width="75%">
 <br>Memory
 </td>
+</tr>
+<tr>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/sensors.webp" alt="Temperature &amp; Power" width="75%">
 <br>Temperature &amp; Power
 </td>
-</tr>
-<tr>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/network.webp" alt="Network" width="75%">
 <br>Network
@@ -79,10 +83,14 @@ Every widget on its own:
 <img src="docs/images/widgets/this-mac.webp" alt="This Mac" width="75%">
 <br>This Mac
 </td>
+</tr>
+<tr>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/disk.webp" alt="Disk" width="36%">
 <br>Disk
 </td>
+<td width="33%"></td>
+<td width="33%"></td>
 </tr>
 <tr><th colspan="3" align="left">Fleet</th></tr>
 <tr>
@@ -146,19 +154,28 @@ Every widget on its own:
 <br>Stocks
 </td>
 <td width="33%" valign="top">
+<img src="docs/images/widgets/countdown.webp" alt="Countdown" width="75%">
+<br>Countdown
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
 <img src="docs/images/widgets/media.webp" alt="Pictures &amp; Videos" width="75%">
 <br>Pictures &amp; Videos
 </td>
+<td width="33%"></td>
+<td width="33%"></td>
 </tr>
 </table>
 
 | Widget | What it shows |
 |---|---|
-| **This Mac** | The clock (in figures or on a dial), CPU, GPU, memory, temperature and power, network and disk, each on a card of its own or all in one |
+| **This Mac** | The clock (in figures, on a dial, or for a few cities at once), CPU, GPU, memory, temperature and power, network and disk, each on a card of its own or all in one |
 | **Fleet** | A summary line, one machine by name, or all the others, taking turns when they do not fit |
 | **LLM Serving** | Your model servers: tokens per second, running and queued requests, time to first token, cache hits |
 | **Weather** | The forecast for any city, from Open-Meteo |
 | **Stocks** | Quotes for any symbols, from Yahoo Finance |
+| **Countdown** | The days until New Year's Day or a date of your own, to the second on the last day |
 | **Claude Code** | The Claude Code sessions on this Mac, lighting up when one replies, with a notification or sound if you like |
 | **Claude Usage** | How much of your Claude plan's 5-hour and weekly limits is used, and when they reset |
 | **Claude Tokens** | The tokens Claude Code used today and this week, and what they would cost at API prices |

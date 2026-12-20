@@ -10,9 +10,9 @@ how to install it, see the [README](../README.md).
 - [The fleet](#the-fleet)
 - [Desktops](#desktops)
 - [Widgets and layouts](#widgets-and-layouts)
-- [Each widget](#each-widget): [LLM Serving](#llm-serving),
-  [Pictures & Videos](#pictures--videos), [Weather](#weather),
-  [Stocks](#stocks), [Claude Code](#claude-code),
+- [Each widget](#each-widget): [World Clock](#world-clock),
+  [LLM Serving](#llm-serving), [Pictures & Videos](#pictures--videos),
+  [Weather](#weather), [Stocks](#stocks), [Countdown](#countdown), [Claude Code](#claude-code),
   [Claude Usage](#claude-usage), [Claude Tokens](#claude-tokens),
   [Codex](#codex), [Codex Usage](#codex-usage), [Codex Tokens](#codex-tokens)
 
@@ -179,7 +179,8 @@ widgets never overlap. Each desktop has its own layout of each picture.
 | Widget | Sizes (columns × rows) |
 |---|---|
 | Clock | 2×1, 2×2, 4×2, 4×4 |
-| Analog Clock: the time on a dial, with a second hand | 2×2, 3×3, 4×2, 4×4 |
+| Analog Clock: the time on a dial, with a second hand, here or in another city | 2×2, 3×3, 4×2, 4×4 |
+| World Clock: up to four cities, a dial each | 4×1, 6×1, 8×1, 4×2, 6×2, 8×2, 4×4 |
 | CPU | 2×2, 4×2, 3×4, 4×4, 5×4, 4×5 |
 | GPU | 2×2, 4×2, 4×3, 3×4, 4×4 |
 | Memory | 2×2, 4×2, 3×4, 4×4 |
@@ -193,6 +194,7 @@ widgets never overlap. Each desktop has its own layout of each picture.
 | LLM Serving | 4×1, 2×2, 4×2, 4×3, 4×4 |
 | Weather | 2×2, 4×2, 4×4 |
 | Stocks | 2×1, 4×1, 2×2, 4×2, 4×3, 4×4 |
+| Countdown | 2×1, 4×1, 2×2, 4×2 |
 | Claude Code | 4×1, 2×2, 4×2, 4×3, 4×4, 4×6, 8×2, 8×3, 8×4 |
 | Claude Usage | 2×1, 4×1, 2×2, 4×2, 4×3, 4×4 |
 | Claude Tokens | 2×1, 4×1, 2×2, 4×2, 4×3, 4×4 |
@@ -210,15 +212,17 @@ square), and the panel follows each change:
 - Drag a widget to move it; drag the dot at its bottom-right corner to resize it.
 - Click the × in the top-right corner of the widget under the mouse to remove it.
 - Right-click a free cell to add a widget there, or a widget for its size, its
-  options (which machine, the city, the symbols, the pictures) or to remove it.
+  options (which machine, the city or cities, the symbols, the date, the
+  pictures) or to remove it.
 - The same menu switches to another desktop or picture, manages the desktops,
   puts the picture back to the Fleet or This Mac layout or empties it, and ends
   editing.
 
 ### What is read, and when
 
-What a widget needs (weather, quotes, Claude's usage and tokens, the Claude
-Code sessions, Codex's threads, usage and tokens, pictures and videos) is read
+What a widget needs (weather, quotes, the time zones of clocks' cities,
+Claude's usage and tokens, the Claude Code sessions, Codex's threads, usage and
+tokens, pictures and videos) is read
 only while it is on show: on the
 desktop shown, in the panel's picture while a panel is connected and in the
 floating window's while the window is open, or in the layout being edited. A
@@ -259,6 +263,33 @@ Layouts written by earlier versions (`[[layout.strip.fleet]]`) are moved into
 the Fleet and This Mac desktops the first time the new version runs.
 
 ## Each widget
+
+### World Clock
+
+<img src="images/widgets/world-clock.webp" alt="World Clock" width="400">
+
+Up to four cities side by side, each on a dial that is light by day (from 6 in
+the morning to 6 in the evening there) and dark by night, with how its day and
+time differ from here. While editing, right-click it and choose **Cities…** to
+write them, separated by commas; this Mac's own time is shown as its time
+zone's city.
+
+A city's time zone is found without the network when it is a well-known city,
+in English or Chinese (Beijing, 北京), a city a time zone is named after
+(Tokyo, New York), or a time zone written as such (`Asia/Tokyo`, `UTC`); any
+other city is looked up once with Open-Meteo's geocoding. The time there then
+follows macOS's own time zone rules, summer time included.
+
+The Analog Clock shows another city's time the same way, its name on the dial:
+**City…** in its menu.
+
+```toml
+[[desktops.strip]]
+widget = "world-clock"
+cities = ["", "Beijing", "London", "America/New_York"]  # "" is this Mac's time
+at = [0, 0]
+size = [8, 2]
+```
 
 ### LLM Serving
 
@@ -356,6 +387,23 @@ rising = "auto"  # the colour of a rise: auto (red in Chinese, as markets in Chi
 
 Weather and quotes are read over https with the system's `curl`, and only while
 such a widget is on show.
+
+### Countdown
+
+<img src="images/widgets/countdown.webp" alt="Countdown" width="400">
+
+The days until a date: the next New Year's Day unless you choose another, with
+how much of the year has gone on a wide card. On the last day it counts down
+the hours, minutes and seconds, on the day it says so, and after a date that
+comes once it counts the days since. While editing, right-click it for
+**Name…** and **Date…**: a date such as `2027-02-06`, or a month and day such
+as `12-25` to count down to every year.
+
+```toml
+widget = "countdown"
+title = "Spring Festival"  # left out: New Year, or Countdown for another date
+date = "2027-02-06"        # left out: New Year's Day
+```
 
 ### Claude Code
 

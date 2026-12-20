@@ -45,11 +45,15 @@
 <br>圆盘时钟
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/cpu.webp" alt="CPU" width="75%">
-<br>CPU
+<img src="docs/images/widgets/world-clock.webp" alt="世界时钟" width="75%">
+<br>世界时钟
 </td>
 </tr>
 <tr>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/cpu.webp" alt="CPU" width="75%">
+<br>CPU
+</td>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/gpu.webp" alt="GPU" width="75%">
 <br>GPU
@@ -58,12 +62,12 @@
 <img src="docs/images/widgets/memory.webp" alt="内存" width="75%">
 <br>内存
 </td>
+</tr>
+<tr>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/sensors.webp" alt="温度与功耗" width="75%">
 <br>温度与功耗
 </td>
-</tr>
-<tr>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/network.webp" alt="网络" width="75%">
 <br>网络
@@ -72,10 +76,14 @@
 <img src="docs/images/widgets/this-mac.webp" alt="本机" width="75%">
 <br>本机
 </td>
+</tr>
+<tr>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/disk.webp" alt="磁盘" width="36%">
 <br>磁盘
 </td>
+<td width="33%"></td>
+<td width="33%"></td>
 </tr>
 <tr><th colspan="3" align="left">机群</th></tr>
 <tr>
@@ -139,19 +147,28 @@
 <br>股票
 </td>
 <td width="33%" valign="top">
+<img src="docs/images/widgets/countdown.webp" alt="倒计时" width="75%">
+<br>倒计时
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
 <img src="docs/images/widgets/media.webp" alt="图片和视频" width="75%">
 <br>图片和视频
 </td>
+<td width="33%"></td>
+<td width="33%"></td>
 </tr>
 </table>
 
 | 小组件 | 显示什么 |
 |---|---|
-| **本机** | 时钟（数字或圆盘）、CPU、GPU、内存、温度和功耗、网络、磁盘，可以各占一张卡，也可以合在一张里 |
+| **本机** | 时钟（数字、圆盘，或几个城市一起看）、CPU、GPU、内存、温度和功耗、网络、磁盘，可以各占一张卡，也可以合在一张里 |
 | **机群** | 机群概况、按名字指定的一台机器，或者其余所有机器，放不下时轮流显示 |
 | **LLM 推理** | 你的模型服务：每秒生成多少 token、正在处理和排队的请求、首字延迟、缓存命中 |
 | **天气** | 任意城市的天气预报，来自 Open-Meteo |
 | **股票** | 任意代码的行情，来自 Yahoo 财经 |
+| **倒计时** | 距离新年或你定的日期还有几天，最后一天精确到秒 |
 | **Claude Code** | 本机的 Claude Code 会话，有会话回复时亮起，可选系统通知或提示音 |
 | **Claude 用量** | Claude 套餐的 5 小时和每周上限用了多少，什么时候重置 |
 | **Claude Token 数** | Claude Code 今天和这一周用了多少 token，按 API 价格算值多少钱 |

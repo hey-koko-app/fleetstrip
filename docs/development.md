@@ -82,6 +82,7 @@ to the gallery in both READMEs, in the group its menu puts it in.
 | `src/screens.rs` | A layout's widgets on a picture, the editor's marks, the calibration picture |
 | `src/editor.rs` | What dragging and the editing menu do to a layout |
 | `src/feeds/` | Weather (Open-Meteo) and quotes (Yahoo Finance) |
+| `src/zones.rs` | Cities' time zones for the clocks, found by name and, failing that, with Open-Meteo's geocoding |
 | `src/claude.rs` | The Claude Code sessions on this Mac, and which have replied |
 | `src/claude_usage.rs` | How much of the Claude plan's limits is used, as Claude Code's `/usage` hears it |
 | `src/claude_tokens.rs` | The tokens Claude Code used on this Mac, counted from its conversations |
