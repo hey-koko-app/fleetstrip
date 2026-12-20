@@ -162,6 +162,8 @@ pub enum Widget {
         #[serde(default, skip_serializing_if = "String::is_empty")]
         date: String,
     },
+    /// Today in the Chinese calendar: the lunar date, the coming solar term and festivals.
+    Lunar,
     /// Pictures and videos from a folder, taking turns, or one file.
     Media {
         #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -344,6 +346,7 @@ pub enum Kind {
     CodexUsage,
     CodexTokens,
     Countdown,
+    Lunar,
     Media,
 }
 
@@ -395,7 +398,7 @@ impl Kind {
         Kind::ThisMac,
     ];
     pub const FLEET: [Kind; 4] = [Kind::Fleet, Kind::Machine, Kind::Machines, Kind::Llm];
-    pub const OTHER: [Kind; 12] = [
+    pub const OTHER: [Kind; 13] = [
         Kind::Claude,
         Kind::ClaudeUsage,
         Kind::ClaudeTokens,
@@ -407,6 +410,7 @@ impl Kind {
         Kind::AirQuality,
         Kind::Stocks,
         Kind::Countdown,
+        Kind::Lunar,
         Kind::Media,
     ];
 
@@ -437,6 +441,7 @@ impl Kind {
             Kind::ClaudeUsage | Kind::CodexUsage => List(&[[2, 1], [4, 1], [2, 2], [4, 2], [4, 3], [4, 4]]),
             Kind::ClaudeTokens | Kind::CodexTokens => List(&[[2, 1], [4, 1], [2, 2], [4, 2], [4, 3], [4, 4]]),
             Kind::Countdown => List(&[[2, 1], [4, 1], [2, 2], [4, 2]]),
+            Kind::Lunar => List(&[[2, 1], [4, 1], [2, 2], [4, 2], [4, 4]]),
             Kind::Media => Sizes::AtLeast {
                 min: [2, 2],
                 presets: &[[2, 2], [3, 2], [4, 2], [4, 3], [4, 4], [6, 4], [8, 4], [10, 4], [20, 4], [4, 6], [4, 8]],
@@ -472,6 +477,7 @@ impl Kind {
             Kind::CodexUsage => Widget::CodexUsage,
             Kind::CodexTokens => Widget::CodexTokens,
             Kind::Countdown => Widget::Countdown { title: String::new(), date: String::new() },
+            Kind::Lunar => Widget::Lunar,
             Kind::Media => Widget::media(String::new()),
         }
     }
@@ -521,6 +527,7 @@ impl Widget {
             Widget::CodexUsage => Kind::CodexUsage,
             Widget::CodexTokens => Kind::CodexTokens,
             Widget::Countdown { .. } => Kind::Countdown,
+            Widget::Lunar => Kind::Lunar,
             Widget::Media { .. } => Kind::Media,
         }
     }

@@ -8,6 +8,7 @@ mod claude_tokens;
 mod claude_usage;
 mod fleet;
 mod llm;
+mod lunar;
 mod media;
 mod local;
 mod stocks;
@@ -91,6 +92,7 @@ pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, w: &Widget, pinned: &[&str], 
         Widget::AnalogClock { city } => time::analog_clock(c, t, d, city, r),
         Widget::WorldClock { cities } => time::world_clock(c, t, d, cities, r),
         Widget::Countdown { title, date } => time::countdown(c, t, d, title, date, r),
+        Widget::Lunar => lunar::draw(c, t, d, r),
         Widget::Cpu => local::cpu(c, t, m, r),
         Widget::Gpu => local::gpu(c, t, m, r),
         Widget::Memory => local::memory(c, t, m, r),

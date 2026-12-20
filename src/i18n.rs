@@ -7,6 +7,7 @@
 use crate::claude::Source;
 use crate::feeds::weather::Sky;
 use crate::layout::{Board, Fit, Kind, Preset, Speed};
+use crate::lunar::{Festival, LunarDate};
 use crate::metrics::CoreKind;
 use crate::timefmt::LocalTime;
 
@@ -110,6 +111,20 @@ pub struct Strings {
     /// How much of a year has gone, in percent.
     pub year_gone: fn(i32, f64) -> String,
     pub bad_date: fn(&str) -> String,
+
+    // Chinese calendar
+    /// A lunar date: "冬月十二", "11th Month, Day 12"; and its month and its day alone.
+    pub lunar_date: fn(&LunarDate) -> String,
+    pub lunar_month: fn(&LunarDate) -> String,
+    pub lunar_day: fn(u32) -> String,
+    /// A lunar year by its stem, branch and animal: "丙午马年", "Year of the Horse".
+    pub lunar_year: fn(i32) -> String,
+    /// The 24 solar terms, from Minor Cold (in January) to the Winter Solstice.
+    pub solar_term: fn(usize) -> &'static str,
+    pub festival: fn(Festival) -> &'static str,
+    /// When something comes, in days from today: "Today", "Tomorrow", "in 3 days".
+    pub days_away: fn(i64) -> String,
+    pub lunar_beyond: &'static str,
     pub uptime: fn(f64) -> String,
 
     // Panel: the fleet
@@ -498,6 +513,64 @@ pub static EN: Strings = Strings {
     days_ago_unit: |n| if n == 1 { "day ago" } else { "days ago" },
     year_gone: |y, p| format!("{p:.0}% of {y} gone"),
     bad_date: |d| format!("Can't read the date {d}"),
+    lunar_date: |d| format!("{}, {}", (EN.lunar_month)(d), (EN.lunar_day)(d.day)),
+    lunar_month: |d| {
+        let n = d.month;
+        let suffix = match n {
+            1 => "st",
+            2 => "nd",
+            3 => "rd",
+            _ => "th",
+        };
+        format!("{}{n}{suffix} Month", if d.leap { "Leap " } else { "" })
+    },
+    lunar_day: |n| format!("Day {n}"),
+    lunar_year: |y| format!("Year of the {}", ["Rat", "Ox", "Tiger", "Rabbit", "Dragon", "Snake", "Horse", "Goat", "Monkey", "Rooster", "Dog", "Pig"][crate::lunar::stem_and_branch(y).1]),
+    solar_term: |k| {
+        [
+            "Minor Cold",
+            "Major Cold",
+            "Start of Spring",
+            "Rain Water",
+            "Awakening of Insects",
+            "Spring Equinox",
+            "Pure Brightness",
+            "Grain Rain",
+            "Start of Summer",
+            "Grain Buds",
+            "Grain in Ear",
+            "Summer Solstice",
+            "Minor Heat",
+            "Major Heat",
+            "Start of Autumn",
+            "End of Heat",
+            "White Dew",
+            "Autumn Equinox",
+            "Cold Dew",
+            "Frost's Descent",
+            "Start of Winter",
+            "Minor Snow",
+            "Major Snow",
+            "Winter Solstice",
+        ][k % 24]
+    },
+    festival: |f| match f {
+        Festival::NewYearsEve => "New Year's Eve",
+        Festival::SpringFestival => "Spring Festival",
+        Festival::Lantern => "Lantern Festival",
+        Festival::Qingming => "Qingming",
+        Festival::DragonBoat => "Dragon Boat Festival",
+        Festival::Qixi => "Qixi",
+        Festival::MidAutumn => "Mid-Autumn Festival",
+        Festival::DoubleNinth => "Double Ninth",
+        Festival::Laba => "Laba",
+    },
+    days_away: |n| match n {
+        0 => "Today".into(),
+        1 => "Tomorrow".into(),
+        n => format!("in {n} days"),
+    },
+    lunar_beyond: "Beyond the lunar tables",
     uptime: |s| match split(s) {
         (0, 0, m) => format!("Up {m} min"),
         (0, h, m) => format!("Up {}, {m} min", plural(h, "hour", "hours")),
@@ -733,6 +806,7 @@ pub static EN: Strings = Strings {
         Kind::CodexUsage => "Codex Usage",
         Kind::CodexTokens => "Codex Tokens",
         Kind::Countdown => "Countdown",
+        Kind::Lunar => "Chinese Calendar",
         Kind::Media => "Pictures & Videos",
     },
     widgets_this_mac: "This Mac",
@@ -878,8 +952,8 @@ pub static EN: Strings = Strings {
 #   Pictures: strip (the panel lying, 20 x 4 cells), standing (on its end, 4 x 20),
 #   square (the square window, 4 x 4). Delete a picture's tables to get its preset's layout back.
 # widget    clock, analog-clock, world-clock, cpu, gpu, memory, sensors, network, disk, this-mac,
-#           fleet, machine, machines, llm, weather, sun, air-quality, stocks, countdown, claude,
-#           claude-usage, claude-tokens, codex, codex-usage, codex-tokens or media
+#           fleet, machine, machines, llm, weather, sun, air-quality, stocks, countdown, lunar,
+#           claude, claude-usage, claude-tokens, codex, codex-usage, codex-tokens or media
 # at        its top-left cell, [column, row] from [0, 0]
 # size      [columns, rows]
 # name      machine: the name of the machine to show
@@ -958,6 +1032,51 @@ pub static ZH_HANS: Strings = Strings {
     days_ago_unit: |_| "天前",
     year_gone: |y, p| format!("{y} 年已过去 {p:.0}%"),
     bad_date: |d| format!("无法识别日期“{d}”"),
+    lunar_date: |d| format!("{}{}", (ZH_HANS.lunar_month)(d), (ZH_HANS.lunar_day)(d.day)),
+    lunar_month: |d| {
+        const MONTHS: [&str; 12] = ["正", "二", "三", "四", "五", "六", "七", "八", "九", "十", "冬", "腊"];
+        format!("{}{}月", if d.leap { "闰" } else { "" }, MONTHS[(d.month as usize + 11) % 12])
+    },
+    lunar_day: |n| {
+        const DIGITS: [&str; 10] = ["", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
+        match n {
+            10 => "初十".to_string(),
+            20 => "二十".to_string(),
+            30 => "三十".to_string(),
+            n => format!("{}{}", ["初", "十", "廿"][(n / 10) as usize % 3], DIGITS[(n % 10) as usize]),
+        }
+    },
+    lunar_year: |y| {
+        let (stem, branch) = crate::lunar::stem_and_branch(y);
+        let stems = ["甲", "乙", "丙", "丁", "戊", "己", "庚", "辛", "壬", "癸"];
+        let branches = ["子", "丑", "寅", "卯", "辰", "巳", "午", "未", "申", "酉", "戌", "亥"];
+        let animals = ["鼠", "牛", "虎", "兔", "龙", "蛇", "马", "羊", "猴", "鸡", "狗", "猪"];
+        format!("{}{}{}年", stems[stem], branches[branch], animals[branch])
+    },
+    solar_term: |k| {
+        [
+            "小寒", "大寒", "立春", "雨水", "惊蛰", "春分", "清明", "谷雨", "立夏", "小满", "芒种", "夏至", "小暑", "大暑", "立秋", "处暑",
+            "白露", "秋分", "寒露", "霜降", "立冬", "小雪", "大雪", "冬至",
+        ][k % 24]
+    },
+    festival: |f| match f {
+        Festival::NewYearsEve => "除夕",
+        Festival::SpringFestival => "春节",
+        Festival::Lantern => "元宵",
+        Festival::Qingming => "清明",
+        Festival::DragonBoat => "端午",
+        Festival::Qixi => "七夕",
+        Festival::MidAutumn => "中秋",
+        Festival::DoubleNinth => "重阳",
+        Festival::Laba => "腊八",
+    },
+    days_away: |n| match n {
+        0 => "今天".into(),
+        1 => "明天".into(),
+        2 => "后天".into(),
+        n => format!("{n} 天后"),
+    },
+    lunar_beyond: "超出农历表的范围",
     uptime: |s| match split(s) {
         (0, 0, m) => format!("已运行 {m} 分钟"),
         (0, h, m) => format!("已运行 {h} 小时 {m} 分"),
@@ -1186,6 +1305,7 @@ pub static ZH_HANS: Strings = Strings {
         Kind::CodexUsage => "Codex 用量",
         Kind::CodexTokens => "Codex Token 数",
         Kind::Countdown => "倒计时",
+        Kind::Lunar => "农历",
         Kind::Media => "图片和视频",
     },
     widgets_this_mac: "本机",
@@ -1328,8 +1448,8 @@ pub static ZH_HANS: Strings = Strings {
 #   画面：strip（横放的屏幕，20 x 4 格）、standing（竖放，4 x 20）、square（方块悬浮窗，4 x 4）。
 #   删掉某个画面的各段，即恢复成 preset 的布局。
 # widget    clock、analog-clock、world-clock、cpu、gpu、memory、sensors、network、disk、this-mac、
-#           fleet、machine、machines、llm、weather、sun、air-quality、stocks、countdown、claude、
-#           claude-usage、claude-tokens、codex、codex-usage、codex-tokens 或 media
+#           fleet、machine、machines、llm、weather、sun、air-quality、stocks、countdown、lunar、
+#           claude、claude-usage、claude-tokens、codex、codex-usage、codex-tokens 或 media
 # at        左上角所在的格子，[列, 行]，从 [0, 0] 算起
 # size      [列数, 行数]
 # name      machine：要显示的机器名
@@ -1397,6 +1517,14 @@ mod tests {
         assert_eq!((ZH_HANS.time_difference)(-1, -60), "昨天 −1 小时");
         assert_eq!((ZH_HANS.time_difference)(0, 0), "今天 时间相同");
         assert_eq!((EN.hours_difference)(345), "+5:45");
+        let date = |month, leap, day| crate::lunar::LunarDate { year: 2026, month, leap, day };
+        assert_eq!((ZH_HANS.lunar_date)(&date(11, false, 12)), "冬月十二");
+        assert_eq!((ZH_HANS.lunar_date)(&date(1, false, 1)), "正月初一");
+        assert_eq!((ZH_HANS.lunar_date)(&date(2, true, 21)), "闰二月廿一");
+        assert_eq!((ZH_HANS.lunar_date)(&date(12, false, 30)), "腊月三十");
+        assert_eq!((EN.lunar_date)(&date(2, true, 21)), "Leap 2nd Month, Day 21");
+        assert_eq!((ZH_HANS.lunar_year)(2026), "丙午马年");
+        assert_eq!((EN.lunar_year)(2027), "Year of the Goat");
         assert_eq!((ZH_HANS.weekday)(&t), "星期四");
         assert_eq!(t.clock(), "09:05");
     }
