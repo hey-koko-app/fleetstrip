@@ -246,6 +246,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 (w, still)
             })
             .collect();
+        let zones = if demo { demo_zones(zh) } else { real_zones(&items, lang) };
         let data = Data {
             local: &local,
             fleet: fleet.as_ref(),
@@ -264,6 +265,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             codex_usage: &codex_usage,
             codex_tokens: Some(&codex_tokens),
             media: &media,
+            zones: &zones,
         };
         // Editing: the first widget selected, the mouse over the first free cell (else the second widget).
         let view = edit.then(|| {
@@ -715,6 +717,33 @@ fn demo_picture((w, h): (u32, u32)) -> Option<tiny_skia::Pixmap> {
         pixmap.fill_path(&pb.finish()?, &shaded(tiny_skia::Shader::SolidColor(rgb(color))), FillRule::Winding, Transform::identity(), None);
     }
     Some(pixmap)
+}
+
+/// Where the made-up time is 14:32 in Chicago: here, and the other places clocks name in the pictures.
+fn demo_zones(chinese: bool) -> crate::zones::Book {
+    use crate::zones::{Place, Report};
+    let at = |en: &str, zh: &str, hours: i32| Report::Ready(Place { name: (if chinese { zh } else { en }).into(), offset: hours * 3600 });
+    crate::zones::Book::from([
+        (String::new(), at("Chicago", "芝加哥", -6)),
+        ("London".into(), at("London", "伦敦", 0)),
+        ("Tokyo".into(), at("Tokyo", "东京", 9)),
+        ("Beijing".into(), at("Beijing", "北京", 8)),
+        ("New York".into(), at("New York", "纽约", -5)),
+    ])
+}
+
+/// The real time in the places the clocks of `items` name, waiting up to 8 seconds for those looked up.
+fn real_zones(items: &[Placed], lang: crate::i18n::Lang) -> crate::zones::Book {
+    let places: Vec<String> = items.iter().flat_map(|p| p.widget.places()).collect();
+    let client = crate::zones::Client::new();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        let book = client.book(&places, lang, LocalTime::now().unix);
+        if Instant::now() >= deadline || !book.values().any(|r| *r == crate::zones::Report::Looking) {
+            return book;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
 }
 
 /// Real weather and quotes for the widgets of `items`, waiting up to 15 seconds for them.

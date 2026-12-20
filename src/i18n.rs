@@ -84,6 +84,19 @@ pub struct Strings {
     pub date: fn(&LocalTime) -> String,
     pub weekday: fn(&LocalTime) -> &'static str,
     pub date_and_weekday: fn(&LocalTime) -> String,
+
+    // Clocks of other places
+    /// The name of this Mac's place when its time zone names no city.
+    pub here: &'static str,
+    /// Under this Mac's own clock in a world clock.
+    pub local_time: &'static str,
+    /// How a place's day and time differ from here: days ahead (-1, 0, 1), minutes ahead.
+    pub time_difference: fn(i64, i32) -> String,
+    /// The same, shorter: the minutes ahead alone.
+    pub hours_difference: fn(i32) -> String,
+    pub zone_looking: &'static str,
+    pub zone_failed: fn(&str) -> String,
+
     pub uptime: fn(f64) -> String,
 
     // Panel: the fleet
@@ -281,6 +294,11 @@ pub struct Strings {
     pub reset_to: fn(Option<Preset>) -> &'static str,
     pub city_title: &'static str,
     pub city_message: &'static str,
+    pub clock_city_title: &'static str,
+    pub clock_city_message: &'static str,
+    pub set_cities: &'static str,
+    pub cities_title: &'static str,
+    pub cities_message: &'static str,
     pub symbols_title: &'static str,
     pub symbols_message: &'static str,
     pub ok: &'static str,
@@ -370,6 +388,13 @@ fn short_count(n: u64, units: &[(f64, &'static str)]) -> (String, &'static str) 
 }
 
 /// (days, hours, minutes) of a duration in seconds.
+/// Hours ahead, written "+14h" with `unit` "h", or "+5:45" for a part of an hour.
+fn hours_ahead(minutes: i32, unit: &str) -> String {
+    let sign = if minutes < 0 { "−" } else { "+" };
+    let m = minutes.unsigned_abs();
+    if m % 60 == 0 { format!("{sign}{}{unit}", m / 60) } else { format!("{sign}{}:{:02}", m / 60, m % 60) }
+}
+
 fn split(seconds: f64) -> (u64, u64, u64) {
     let m = (seconds.max(0.0) as u64) / 60;
     (m / 1440, m / 60 % 24, m % 60)
@@ -412,6 +437,19 @@ pub static EN: Strings = Strings {
     date: |t| format!("{} {}", MONTHS[(t.month as usize + 11) % 12], t.day),
     weekday: |t| WEEKDAYS_EN[t.weekday as usize % 7],
     date_and_weekday: |t| format!("{}, {} {}", WEEKDAYS_EN[t.weekday as usize % 7], MONTHS[(t.month as usize + 11) % 12], t.day),
+    here: "Here",
+    local_time: "Local time",
+    time_difference: |days, minutes| {
+        let day = match days {
+            d if d < 0 => "Yesterday",
+            0 => "Today",
+            _ => "Tomorrow",
+        };
+        if minutes == 0 { format!("{day}, same time") } else { format!("{day}, {}", hours_ahead(minutes, "h")) }
+    },
+    hours_difference: |minutes| if minutes == 0 { "Same time".into() } else { hours_ahead(minutes, "h") },
+    zone_looking: "Looking up…",
+    zone_failed: |c| format!("Can't look up {c}"),
     uptime: |s| match split(s) {
         (0, 0, m) => format!("Up {m} min"),
         (0, h, m) => format!("Up {}, {m} min", plural(h, "hour", "hours")),
@@ -597,6 +635,7 @@ pub static EN: Strings = Strings {
     widget_name: |k| match k {
         Kind::Clock => "Clock",
         Kind::AnalogClock => "Analog Clock",
+        Kind::WorldClock => "World Clock",
         Kind::Cpu => "CPU",
         Kind::Gpu => "GPU",
         Kind::Memory => "Memory",
@@ -658,6 +697,11 @@ pub static EN: Strings = Strings {
     },
     city_title: "City for the Weather",
     city_message: "A city's name, or its latitude and longitude such as 41.88, -87.63. Leave empty for the city of this Mac's time zone.",
+    clock_city_title: "City for the Clock",
+    clock_city_message: "A city's name, or a time zone such as Asia/Tokyo. Leave empty for this Mac's time.",
+    set_cities: "Cities…",
+    cities_title: "Cities for the World Clock",
+    cities_message: "Cities or time zones, separated by commas, for example: Chicago, Beijing, London, Asia/Tokyo. Up to four are shown.",
     symbols_title: "Stock Symbols",
     symbols_message: "Symbols as Yahoo Finance writes them, separated by commas, for example: AAPL, NVDA, ^GSPC, 600519.SS, 0700.HK, BTC-USD",
     ok: "OK",
@@ -748,12 +792,15 @@ pub static EN: Strings = Strings {
 # [[desktops.strip]]  one table per widget of a picture of the desktop above.
 #   Pictures: strip (the panel lying, 20 x 4 cells), standing (on its end, 4 x 20),
 #   square (the square window, 4 x 4). Delete a picture's tables to get its preset's layout back.
-# widget    clock, cpu, gpu, memory, sensors, network, disk, this-mac, fleet, machine, machines, llm,
-#           weather, stocks, claude, claude-usage, claude-tokens or media
+# widget    clock, analog-clock, world-clock, cpu, gpu, memory, sensors, network, disk, this-mac,
+#           fleet, machine, machines, llm, weather, stocks, claude, claude-usage, claude-tokens,
+#           codex, codex-usage, codex-tokens or media
 # at        its top-left cell, [column, row] from [0, 0]
 # size      [columns, rows]
 # name      machine: the name of the machine to show
 # city      weather: a city, or \"latitude, longitude\"; left out, the city of this Mac's time zone
+#           analog-clock: a city, or a time zone such as \"Asia/Tokyo\"; left out, this Mac's time
+# cities    world-clock: cities or time zones, up to four, \"\" for this Mac's
 # symbols   stocks: as Yahoo Finance writes them, for example [\"AAPL\", \"^GSPC\", \"600519.SS\"]
 # path      media: a folder of pictures and videos, which take turns, or one file
 # seconds   media: how long each picture shows, 10 if left out; a video plays to its end
@@ -802,6 +849,19 @@ pub static ZH_HANS: Strings = Strings {
     date: |t| format!("{}月{}日", t.month, t.day),
     weekday: |t| WEEKDAYS_ZH[t.weekday as usize % 7],
     date_and_weekday: |t| format!("{}月{}日  {}", t.month, t.day, WEEKDAYS_ZH[t.weekday as usize % 7]),
+    here: "本地",
+    local_time: "本地时间",
+    time_difference: |days, minutes| {
+        let day = match days {
+            d if d < 0 => "昨天",
+            0 => "今天",
+            _ => "明天",
+        };
+        if minutes == 0 { format!("{day} 时间相同") } else { format!("{day} {}", hours_ahead(minutes, " 小时")) }
+    },
+    hours_difference: |minutes| if minutes == 0 { "时间相同".into() } else { hours_ahead(minutes, " 小时") },
+    zone_looking: "正在查找…",
+    zone_failed: |c| format!("无法查找“{c}”"),
     uptime: |s| match split(s) {
         (0, 0, m) => format!("已运行 {m} 分钟"),
         (0, h, m) => format!("已运行 {h} 小时 {m} 分"),
@@ -980,6 +1040,7 @@ pub static ZH_HANS: Strings = Strings {
     widget_name: |k| match k {
         Kind::Clock => "时钟",
         Kind::AnalogClock => "圆盘时钟",
+        Kind::WorldClock => "世界时钟",
         Kind::Cpu => "CPU",
         Kind::Gpu => "GPU",
         Kind::Memory => "内存",
@@ -1038,6 +1099,11 @@ pub static ZH_HANS: Strings = Strings {
     },
     city_title: "天气的城市",
     city_message: "城市名，或经纬度，例如 31.23, 121.47。留空则用本机时区所在的城市。",
+    clock_city_title: "时钟的城市",
+    clock_city_message: "城市名，或时区名，例如 Asia/Tokyo。留空则显示本机时间。",
+    set_cities: "城市…",
+    cities_title: "世界时钟的城市",
+    cities_message: "城市名或时区名，用逗号分隔，例如：芝加哥, 北京, London, Asia/Tokyo。最多显示四个。",
     symbols_title: "股票代码",
     symbols_message: "按 Yahoo 财经的写法，用逗号分隔，例如：AAPL, NVDA, ^GSPC, 600519.SS, 0700.HK, BTC-USD",
     ok: "好",
@@ -1128,12 +1194,15 @@ pub static ZH_HANS: Strings = Strings {
 # [[desktops.strip]]  上面那个桌面的某个画面上的小组件，每个一段。
 #   画面：strip（横放的屏幕，20 x 4 格）、standing（竖放，4 x 20）、square（方块悬浮窗，4 x 4）。
 #   删掉某个画面的各段，即恢复成 preset 的布局。
-# widget    clock、cpu、gpu、memory、sensors、network、disk、this-mac、fleet、machine、machines、llm、
-#           weather、stocks、claude、claude-usage、claude-tokens 或 media
+# widget    clock、analog-clock、world-clock、cpu、gpu、memory、sensors、network、disk、this-mac、
+#           fleet、machine、machines、llm、weather、stocks、claude、claude-usage、claude-tokens、
+#           codex、codex-usage、codex-tokens 或 media
 # at        左上角所在的格子，[列, 行]，从 [0, 0] 算起
 # size      [列数, 行数]
 # name      machine：要显示的机器名
 # city      weather：城市，或\"纬度, 经度\"；不写则用本机时区所在的城市
+#           analog-clock：城市，或时区名如 \"Asia/Tokyo\"；不写则显示本机时间
+# cities    world-clock：城市或时区名，最多四个，\"\" 为本机
 # symbols   stocks：按 Yahoo 财经的写法，例如 [\"AAPL\", \"^GSPC\", \"600519.SS\"]
 # path      media：放图片和视频的文件夹（轮流显示），或者一个文件
 # seconds   media：每张图片显示几秒，不写则为 10；视频播完为止
@@ -1186,6 +1255,11 @@ mod tests {
         let t = LocalTime { unix: 0, year: 2026, month: 12, day: 17, hour: 9, minute: 5, second: 0, weekday: 4, offset: 0 };
         assert_eq!((EN.date_and_weekday)(&t), "Thursday, Dec 17");
         assert_eq!((ZH_HANS.date)(&t), "12月17日");
+        assert_eq!((EN.time_difference)(1, 15 * 60), "Tomorrow, +15h");
+        assert_eq!((EN.time_difference)(0, -330), "Today, −5:30");
+        assert_eq!((ZH_HANS.time_difference)(-1, -60), "昨天 −1 小时");
+        assert_eq!((ZH_HANS.time_difference)(0, 0), "今天 时间相同");
+        assert_eq!((EN.hours_difference)(345), "+5:45");
         assert_eq!((ZH_HANS.weekday)(&t), "星期四");
         assert_eq!(t.clock(), "09:05");
     }

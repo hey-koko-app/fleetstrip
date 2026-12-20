@@ -417,6 +417,7 @@ enum Action {
     Remove(usize),
     Machine(usize, String),
     City(usize),
+    Cities(usize),
     Symbols(usize),
     MediaChoose(usize),
     MediaSeconds(usize, u32),
@@ -543,8 +544,11 @@ fn edit_menu(t: &Strings, e: &Editor, target: Target, units: &[String], desktops
                     }
                     let _ = menu.append(&machines);
                 }
-                Widget::Weather { .. } => {
+                Widget::Weather { .. } | Widget::AnalogClock { .. } => {
                     let _ = menu.append(&item(t.set_city, true, Action::City(i)));
+                }
+                Widget::WorldClock { .. } => {
+                    let _ = menu.append(&item(t.set_cities, true, Action::Cities(i)));
                 }
                 Widget::Stocks { .. } => {
                     let _ = menu.append(&item(t.set_symbols, true, Action::Symbols(i)));
@@ -631,6 +635,11 @@ fn edit_menu(t: &Strings, e: &Editor, target: Target, units: &[String], desktops
 }
 
 /// Symbols typed as "AAPL, nvda ^GSPC", each as Yahoo takes it.
+/// Cities written one after another, separated by commas or semicolons, in English or Chinese.
+fn parse_cities(text: &str) -> Vec<String> {
+    text.split([',', ';', '，', '；', '、']).map(str::trim).filter(|c| !c.is_empty()).map(str::to_string).collect()
+}
+
 fn parse_symbols(text: &str) -> Vec<String> {
     text.split([',', ' ', ';', '，']).filter_map(stocks::clean).collect()
 }
@@ -800,16 +809,35 @@ pub fn run() -> ! {
                         Action::Size(i, size) => ed.editor.resize(i, size),
                         Action::Remove(i) => ed.editor.remove(i),
                         Action::Machine(i, name) => ed.editor.set_widget(i, Widget::Machine { name }),
-                        Action::City(i) => {
-                            let current = match ed.editor.items.get(i).map(|p| &p.widget) {
-                                Some(Widget::Weather { city }) => city.clone(),
-                                _ => String::new(),
-                            };
-                            match platform::ask_text(t.city_title, t.city_message, &current, t.ok, t.cancel) {
+                        Action::City(i) => match ed.editor.items.get(i).map(|p| p.widget.clone()) {
+                            Some(Widget::Weather { city }) => match platform::ask_text(t.city_title, t.city_message, &city, t.ok, t.cancel) {
                                 Some(city) => ed.editor.set_widget(i, Widget::Weather { city: city.trim().to_string() }),
                                 None => false,
+                            },
+                            Some(Widget::AnalogClock { city }) => {
+                                match platform::ask_text(t.clock_city_title, t.clock_city_message, &city, t.ok, t.cancel) {
+                                    Some(city) => ed.editor.set_widget(i, Widget::AnalogClock { city: city.trim().to_string() }),
+                                    None => false,
+                                }
                             }
-                        }
+                            _ => false,
+                        },
+                        Action::Cities(i) => match ed.editor.items.get(i).map(|p| p.widget.places()) {
+                            Some(current) if ed.editor.items[i].widget.kind() == Kind::WorldClock => {
+                                // This Mac's place, "" in the settings, is written as its city.
+                                let here = crate::feeds::weather::zone_city().unwrap_or_default();
+                                let text = current.iter().map(|c| if c.is_empty() { here.as_str() } else { c }).collect::<Vec<_>>().join(", ");
+                                match platform::ask_text(t.cities_title, t.cities_message, &text, t.ok, t.cancel) {
+                                    Some(text) => {
+                                        // Written back as "", so that it follows this Mac wherever it is.
+                                        let cities = parse_cities(&text).into_iter().map(|c| if c.eq_ignore_ascii_case(&here) { String::new() } else { c });
+                                        ed.editor.set_widget(i, Widget::WorldClock { cities: cities.collect() })
+                                    }
+                                    None => false,
+                                }
+                            }
+                            _ => false,
+                        },
                         Action::Symbols(i) => {
                             let current = match ed.editor.items.get(i).map(|p| &p.widget) {
                                 Some(Widget::Stocks { symbols }) if !symbols.is_empty() => symbols.join(", "),

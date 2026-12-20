@@ -10,6 +10,7 @@ mod llm;
 mod media;
 mod local;
 mod stocks;
+mod time;
 mod weather;
 
 use crate::feeds;
@@ -60,6 +61,8 @@ pub struct Data<'a> {
     pub codex_tokens: Option<&'a crate::claude_tokens::Stats>,
     /// What each media widget on show shows now.
     pub media: &'a crate::media::Book,
+    /// The time in the places clocks show, by the place each names.
+    pub zones: &'a crate::zones::Book,
 }
 
 /// Adds to `key` what, besides the layout, decides how a widget's cards look:
@@ -82,7 +85,8 @@ pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, w: &Widget, pinned: &[&str], 
     let m = d.local;
     match w {
         Widget::Clock => local::clock(c, t, m, d.now, r),
-        Widget::AnalogClock => local::analog_clock(c, t, d.now, r),
+        Widget::AnalogClock { city } => time::analog_clock(c, t, d, city, r),
+        Widget::WorldClock { cities } => time::world_clock(c, t, d, cities, r),
         Widget::Cpu => local::cpu(c, t, m, r),
         Widget::Gpu => local::gpu(c, t, m, r),
         Widget::Memory => local::memory(c, t, m, r),

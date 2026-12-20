@@ -267,6 +267,7 @@ mod tests {
             codex_usage: &crate::claude_usage::Reading::default(),
             codex_tokens: None,
             media: &crate::media::Book::new(),
+            zones: &crate::zones::Book::new(),
         };
         let t = crate::i18n::Lang::En.strings();
         let kinds = layout::Kind::LOCAL.iter().chain(&layout::Kind::FLEET).chain(&layout::Kind::OTHER);

@@ -92,8 +92,16 @@ pub enum Preset {
 #[serde(tag = "widget", rename_all = "kebab-case")]
 pub enum Widget {
     Clock,
-    /// The time on a dial, with hands.
-    AnalogClock,
+    /// The time on a dial, with hands: of this Mac, or of `city`, a city or a time zone such as Asia/Tokyo.
+    AnalogClock {
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        city: String,
+    },
+    /// The time in a few cities, a dial for each; "" is this Mac's.
+    WorldClock {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        cities: Vec<String>,
+    },
     Cpu,
     Gpu,
     Memory,
@@ -295,6 +303,7 @@ fn is_false(b: &bool) -> bool {
 pub enum Kind {
     Clock,
     AnalogClock,
+    WorldClock,
     Cpu,
     Gpu,
     Memory,
@@ -345,10 +354,17 @@ impl Sizes {
 /// Symbols a new stocks widget starts with.
 pub const DEFAULT_SYMBOLS: [&str; 4] = ["^GSPC", "^IXIC", "AAPL", "NVDA"];
 
+/// Cities a new world clock starts with: this Mac's, then two others.
+pub const DEFAULT_CITIES: [&str; 3] = ["", "London", "Tokyo"];
+
+/// The most cities a world clock shows.
+pub const MOST_CITIES: usize = 4;
+
 impl Kind {
-    pub const LOCAL: [Kind; 9] = [
+    pub const LOCAL: [Kind; 10] = [
         Kind::Clock,
         Kind::AnalogClock,
+        Kind::WorldClock,
         Kind::Cpu,
         Kind::Gpu,
         Kind::Memory,
@@ -375,6 +391,7 @@ impl Kind {
         match self {
             Kind::Clock => List(&[[2, 1], [2, 2], [4, 2], [4, 4]]),
             Kind::AnalogClock => List(&[[2, 2], [4, 2], [3, 3], [4, 4]]),
+            Kind::WorldClock => List(&[[4, 1], [6, 1], [8, 1], [4, 2], [6, 2], [8, 2], [4, 4]]),
             Kind::Cpu => List(&[[2, 2], [4, 2], [3, 4], [4, 4], [5, 4], [4, 5]]),
             Kind::Gpu => List(&[[2, 2], [4, 2], [4, 3], [3, 4], [4, 4]]),
             Kind::Memory => List(&[[2, 2], [4, 2], [3, 4], [4, 4]]),
@@ -405,7 +422,8 @@ impl Kind {
     pub fn widget(self) -> Widget {
         match self {
             Kind::Clock => Widget::Clock,
-            Kind::AnalogClock => Widget::AnalogClock,
+            Kind::AnalogClock => Widget::AnalogClock { city: String::new() },
+            Kind::WorldClock => Widget::WorldClock { cities: DEFAULT_CITIES.iter().map(|s| s.to_string()).collect() },
             Kind::Cpu => Widget::Cpu,
             Kind::Gpu => Widget::Gpu,
             Kind::Memory => Widget::Memory,
@@ -436,10 +454,22 @@ impl Widget {
         Widget::Media { path, seconds: MEDIA_SECONDS, fit: Fit::Fill, shuffle: false, speed: Speed::NORMAL }
     }
 
+    /// The places a clock tells the time of, as their names are written and
+    /// "" for this Mac; none for other widgets.
+    pub fn places(&self) -> Vec<String> {
+        match self {
+            Widget::AnalogClock { city } => vec![city.trim().to_string()],
+            Widget::WorldClock { cities } if cities.is_empty() => DEFAULT_CITIES.iter().map(|c| c.to_string()).collect(),
+            Widget::WorldClock { cities } => cities.iter().take(MOST_CITIES).map(|c| c.trim().to_string()).collect(),
+            _ => Vec::new(),
+        }
+    }
+
     pub fn kind(&self) -> Kind {
         match self {
             Widget::Clock => Kind::Clock,
-            Widget::AnalogClock => Kind::AnalogClock,
+            Widget::AnalogClock { .. } => Kind::AnalogClock,
+            Widget::WorldClock { .. } => Kind::WorldClock,
             Widget::Cpu => Kind::Cpu,
             Widget::Gpu => Kind::Gpu,
             Widget::Memory => Kind::Memory,
@@ -756,5 +786,16 @@ mod tests {
         let text = toml::to_string(&Placed::new(Widget::media("~/Movies".into()), [0, 0], [4, 4])).unwrap();
         assert!(!text.contains("fit") && !text.contains("speed"), "{text}");
         assert_eq!(Speed::CHOICES.map(|s| s.to_string()), ["2×", "1.5×", "1×", "0.5×", "0.25×"]);
+    }
+
+    #[test]
+    fn clocks_read_as_written() {
+        let read = |text: &str| toml::from_str::<Placed>(&format!("{text}\nat = [0, 0]\nsize = [2, 2]\n")).unwrap().widget;
+        // An analog clock written before it had a city tells this Mac's time.
+        assert_eq!(read("widget = \"analog-clock\""), Widget::AnalogClock { city: String::new() });
+        assert_eq!(read("widget = \"analog-clock\"\ncity = \"Tokyo\""), Widget::AnalogClock { city: "Tokyo".into() });
+        let world = read("widget = \"world-clock\"\ncities = [\"\", \" Beijing \", \"London\", \"Paris\", \"Lima\"]");
+        assert_eq!(world.places(), ["", "Beijing", "London", "Paris"]);
+        assert_eq!(read("widget = \"world-clock\"").places(), ["", "London", "Tokyo"]);
     }
 }

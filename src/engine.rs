@@ -412,6 +412,10 @@ struct Worker {
     codex_tokens_now: Option<std::sync::Arc<claude_tokens::Stats>>,
     media: media::Client,
     media_now: media::Book,
+    zones: crate::zones::Client,
+    /// The places clocks on show tell the time of, "" for this Mac.
+    zone_places: Vec<String>,
+    zones_now: crate::zones::Book,
     /// When the next picture between the seconds is due, while one moves.
     next_frame: Instant,
     /// The panel's picture is to be sent again at once, as soon as no command waits.
@@ -477,6 +481,9 @@ impl Worker {
             codex_tokens_now: None,
             media: media::Client::new(),
             media_now: media::Book::new(),
+            zones: crate::zones::Client::new(),
+            zone_places: Vec::new(),
+            zones_now: crate::zones::Book::new(),
             next_frame: Instant::now(),
             repaint: false,
             on_reply,
@@ -581,7 +588,7 @@ impl Worker {
         self.lingering.retain(|(until, _)| *until > now);
         let lingering = self.lingering.iter().flat_map(|(_, w)| w.iter().cloned());
         let widgets: Vec<Widget> = self.shown_widgets.iter().cloned().chain(lingering).collect();
-        let (mut cities, mut symbols) = (Vec::new(), Vec::new());
+        let (mut cities, mut symbols, mut places) = (Vec::new(), Vec::new(), Vec::new());
         let (c, x) = (self.store.current.claude, self.store.current.codex);
         self.claude_wanted = c.notify || c.sound;
         self.codex_wanted = x.notify || x.sound;
@@ -599,9 +606,15 @@ impl Worker {
                 Widget::Weather { city } => cities.push(city.trim().to_string()),
                 Widget::Stocks { symbols: s } if s.is_empty() => symbols.extend(DEFAULT_SYMBOLS.iter().map(|s| s.to_string())),
                 Widget::Stocks { symbols: s } => symbols.extend(s),
+                Widget::AnalogClock { .. } | Widget::WorldClock { .. } => places.extend(w.places()),
                 _ => {}
             }
         }
+        places.sort();
+        places.dedup();
+        self.zone_places = places;
+        let unix = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+        self.zones_now = self.zones.book(&self.zone_places, self.lang, unix);
         self.weather.set(cities, self.lang);
         self.stocks.set(symbols);
         self.tokens.set(tokens_wanted);
@@ -768,6 +781,8 @@ impl Worker {
             self.calibrate_until = None;
         }
 
+        let unix = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+        self.zones_now = self.zones.book(&self.zone_places, self.lang, unix);
         let sampled = Instant::now();
         self.media_now = self.media.book();
         self.present((sampled - started).as_secs_f64() * 1e3);
@@ -901,6 +916,7 @@ impl Worker {
             codex_usage: self.codex_usage.reading(),
             codex_tokens: self.codex_tokens_now.as_deref(),
             media: &self.media_now,
+            zones: &self.zones_now,
         };
         match edit {
             Some(v) => {
