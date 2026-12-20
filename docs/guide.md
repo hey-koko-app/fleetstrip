@@ -30,8 +30,8 @@ and offers:
   expects the panel turned a quarter clockwise from lying; turned the other
   way, also choose Rotate Picture 180°.
 - **Rotate Picture 180°**: for a panel mounted upside down.
-- **Brightness**: the panel's brightness, a slider from 10% to 100%; the
-  panel follows as it is dragged. The panel cannot dim its own
+- **Brightness**: the panel's brightness, a slider from 10% to 100% (90% at
+  first); the panel follows as it is dragged. The panel cannot dim its own
   backlight, so FleetStrip darkens the picture itself, as Thermalright's app
   does: black stays as black as the panel shows it, and the panel uses as
   much power.
@@ -73,7 +73,7 @@ address = "http://127.0.0.1:5555"
 orientation = "horizontal"   # horizontal, vertical
 rotate_180 = false
 output_height = 400          # other Trofeo Vision models may need another height
-brightness = 100             # 10 to 100 percent
+brightness = 90              # 10 to 100 percent
 smooth_video = true          # false: videos at 10 frames a second, colour kept sharp
 
 [window]

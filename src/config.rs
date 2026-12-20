@@ -288,7 +288,7 @@ impl Default for SparkDashSettings {
 
 impl Default for DisplaySettings {
     fn default() -> Self {
-        Self { orientation: Orientation::Horizontal, rotate_180: false, output_height: 400, brightness: 100, smooth_video: true }
+        Self { orientation: Orientation::Horizontal, rotate_180: false, output_height: 400, brightness: 90, smooth_video: true }
     }
 }
 
@@ -614,7 +614,7 @@ mod tests {
         assert_eq!(s.language, Language::Auto);
         assert_eq!(s.appearance, Appearance::Auto);
         assert_eq!(s.output_height(), 400);
-        assert_eq!(s.brightness(), 100);
+        assert_eq!(s.brightness(), 90);
         assert_eq!(s.sparkdash_address().as_deref(), Some(DEFAULT_SPARKDASH));
     }
 

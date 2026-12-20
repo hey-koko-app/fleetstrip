@@ -453,7 +453,7 @@ fn connected_line(t: &Strings, identity: Option<&Identity>) -> String {
 }
 
 /// The panel's brightness in percent where there is no slider, from the menu.
-const BRIGHTNESS_STEPS: [u32; 5] = [100, 80, 60, 40, 20];
+const BRIGHTNESS_STEPS: [u32; 5] = [100, 90, 70, 50, 30];
 
 /// How long a picture can be shown for, from the menu, in seconds.
 const MEDIA_SECONDS: [u32; 6] = [5, 10, 30, 60, 300, 1800];
