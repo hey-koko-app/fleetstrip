@@ -20,6 +20,8 @@ pub enum Source {
     Terminal,
     Desktop,
     JetBrains,
+    /// The Codex app.
+    CodexApp,
     /// Something else, by the name its agent gives it.
     Other(String),
 }

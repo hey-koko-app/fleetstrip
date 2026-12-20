@@ -1,5 +1,5 @@
-//! The Claude Code widget: the sessions on this Mac, which are working, and
-//! which have replied and wait for the user. A reply lights the card's border
+//! The Claude Code and Codex widgets: the sessions or threads on this Mac,
+//! which are working, and which have replied and wait for the user. A reply lights the card's border
 //! and its row for half an hour at most, blinking for its first ten seconds.
 //! A wave in the colour of work runs through the words of a session at work.
 
@@ -46,6 +46,10 @@ pub fn chrome(d: &Data, key: &mut String) {
     key.push(if replied(d.claude) > 0 { 'r' } else { '.' });
 }
 
+pub fn codex_chrome(d: &Data, key: &mut String) {
+    key.push(if replied(d.codex) > 0 { 'r' } else { '.' });
+}
+
 /// Minutes and seconds, or hours, minutes and seconds.
 fn elapsed(ms: i64) -> String {
     let s = (ms / 1000).max(0);
@@ -82,8 +86,16 @@ fn spinner(c: &mut Canvas, cx: f32, cy: f32, radius: f32, moment: i64) {
 }
 
 pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, r: Rect) {
+    draw_sessions(c, t, t.claude_code, d.claude, d, r);
+}
+
+pub fn draw_codex(c: &mut Canvas, t: &Strings, d: &Data, r: Rect) {
+    draw_sessions(c, t, t.codex, d.codex, d, r);
+}
+
+/// The card of an agent called `title`, with its `sessions`.
+fn draw_sessions(c: &mut Canvas, t: &Strings, title: &str, sessions: &[Session], d: &Data, r: Rect) {
     let th = c.theme();
-    let sessions = d.claude;
     let waiting = replied(sessions);
     let working = sessions.iter().filter(|s| s.state == State::Working).count();
     let lit = waiting > 0;
@@ -94,7 +106,7 @@ pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, r: Rect) {
 
     if r.h < ONE_ROW {
         // One row: the counts, and the newest reply.
-        c.text(t.claude_code, l, r.y + 30.0, s(18.0).semibold().color(th.ink2));
+        c.text(title, l, r.y + 30.0, s(18.0).semibold().color(th.ink2));
         c.text(&(t.claude_sessions)(sessions.len()), right, r.y + 30.0, s(15.0).color(th.ink3).right());
         let y = r.y + 64.0;
         let mut x = l;
@@ -120,7 +132,7 @@ pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, r: Rect) {
         // A tile: how many wait, big.
         let dot = if waiting > 0 { th.warning } else if working > 0 { th.cpu } else { th.ink3 };
         c.dot(l + 6.0, r.y + 30.0, 6.0, dot, waiting > 0);
-        c.text_max(t.claude_code, l + 20.0, r.y + 37.0, s(20.0).semibold().color(th.ink2), r.w - 52.0);
+        c.text_max(title, l + 20.0, r.y + 37.0, s(20.0).semibold().color(th.ink2), r.w - 52.0);
         let ink = if waiting > 0 { th.warning_text } else { th.ink3 };
         let nw = c.text(&waiting.to_string(), l - 2.0, r.y + 98.0, s(56.0).semibold().color(ink));
         // Beside the number if it fits, else under it.
@@ -143,7 +155,7 @@ pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, r: Rect) {
     }
 
     // A list: a line of counts, then a row per session.
-    c.text(t.claude_code, l, r.y + 32.0, s(19.0).semibold().color(th.ink2));
+    c.text(title, l, r.y + 32.0, s(19.0).semibold().color(th.ink2));
     let mut counts = Vec::new();
     if waiting > 0 {
         counts.push((t.claude_waiting)(waiting));
@@ -152,7 +164,7 @@ pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, r: Rect) {
         counts.push((t.claude_working)(working));
     }
     // The whole count too when some sessions are not listed, if it fits.
-    let room = right - l - c.text_width(t.claude_code, 19.0, Weight::Semibold) - 16.0;
+    let room = right - l - c.text_width(title, 19.0, Weight::Semibold) - 16.0;
     let mut line = counts.join(" · ");
     if counts.is_empty() || rows(sessions, r).len() < sessions.len() {
         counts.push((t.claude_sessions)(sessions.len()));

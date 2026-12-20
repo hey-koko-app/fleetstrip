@@ -263,6 +263,9 @@ mod tests {
             claude: &[],
             usage: &crate::claude_usage::Reading::default(),
             tokens: None,
+            codex: &[],
+            codex_usage: &crate::claude_usage::Reading::default(),
+            codex_tokens: None,
             media: &crate::media::Book::new(),
         };
         let t = crate::i18n::Lang::En.strings();
@@ -286,8 +289,12 @@ mod tests {
         use crate::claude_tokens::{Count, Stats};
         let day = Count { input: 10, output: 1_500_000, cache_write: 5_000_000, cache_read: 290_000_000, cost: 129.0, unpriced: 0 };
         let tokens = Stats { days: [day; crate::claude_tokens::DAYS], models: vec![("claude-opus-5-5".into(), day)] };
-        let d = Data { usage: &usage, tokens: Some(&tokens), ..d };
-        for kind in [layout::Kind::ClaudeUsage, layout::Kind::ClaudeTokens] {
+        // Codex's, with a window of 30 days.
+        let month = vec![Limit { window: Window::Span(43_200), percent: 3.0, resets_at: Some(86_400 * 20) }];
+        let codex_usage = Reading { usage: Some(Usage { limits: month, fetched: 0, warning: 75.0, critical: 90.0 }), problem: None };
+        let d = Data { usage: &usage, tokens: Some(&tokens), codex_usage: &codex_usage, codex_tokens: Some(&tokens), ..d };
+        use layout::Kind::{ClaudeTokens, ClaudeUsage, CodexTokens, CodexUsage};
+        for kind in [ClaudeUsage, ClaudeTokens, CodexUsage, CodexTokens] {
             for &size in kind.sizes().offered() {
                 draw(&mut c, t, &d, Board::Strip, &[Placed::new(kind.widget(), [0, 0], size)]);
             }

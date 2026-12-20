@@ -1,11 +1,12 @@
-//! The Claude usage widget: how much of the plan's limits is used, as Claude
-//! Code's /usage shows it. Each limit is a bar that fills as it is used; a thin
-//! mark across the bar shows how much of its window has gone by, so a bar
-//! that runs past its mark is using the limit faster than it renews. Near a
-//! limit its bar turns amber, then red, and the card's border with it.
+//! The Claude and Codex usage widgets: how much of the plan's limits is used,
+//! as Claude Code's /usage and Codex show it. Each limit is a bar that fills
+//! as it is used; a thin mark across the bar shows how much of its window has
+//! gone by, so a bar that runs past its mark is using the limit faster than it
+//! renews. Near a limit its bar turns amber, then red, and the card's border
+//! with it.
 
 use super::{Data, NARROW, ONE_ROW, fit, pct, s, two_lines};
-use crate::claude_usage::{Level, Limit, Problem, Usage, Window};
+use crate::claude_usage::{Level, Limit, Problem, Reading, Usage, Window};
 use crate::i18n::Strings;
 use crate::render::{Align, Canvas, Rect, Weight};
 use crate::theme::Rgba;
@@ -17,16 +18,55 @@ const ROW: f32 = 56.0;
 const OLD: i64 = 5 * 60;
 const STALE: i64 = 3600;
 
-fn level(d: &Data) -> Level {
-    d.usage.usage.as_ref().map_or(Level::Normal, |u| u.worst(d.now.unix))
+/// Whose usage a card shows, and how it says so.
+struct Look<'a> {
+    title: &'a str,
+    /// The colour of its bars and of its mark.
+    color: Rgba,
+    /// Why there is nothing to show: no program, signed out, or no plan with limits.
+    missing: &'a str,
+    signed_out: &'a str,
+    no_plan: &'a str,
 }
 
-pub fn chrome(d: &Data, key: &mut String) {
-    key.push(match level(d) {
+fn claude<'a>(c: &Canvas, t: &'a Strings) -> Look<'a> {
+    Look {
+        title: t.claude_usage,
+        color: c.theme().claude,
+        missing: t.usage_no_claude,
+        signed_out: t.usage_signed_out,
+        no_plan: t.usage_no_plan,
+    }
+}
+
+fn codex<'a>(c: &Canvas, t: &'a Strings) -> Look<'a> {
+    Look {
+        title: t.codex_usage,
+        color: c.theme().codex,
+        missing: t.usage_no_codex,
+        signed_out: t.usage_codex_signed_out,
+        no_plan: t.usage_codex_no_plan,
+    }
+}
+
+fn level(reading: &Reading, now: i64) -> Level {
+    reading.usage.as_ref().map_or(Level::Normal, |u| u.worst(now))
+}
+
+fn level_key(reading: &Reading, now: i64, key: &mut String) {
+    key.push(match level(reading, now) {
         Level::Critical => 'c',
         Level::Warning => 'w',
         Level::Normal => '.',
     });
+}
+
+pub fn chrome(d: &Data, key: &mut String) {
+    level_key(d.usage, d.now.unix, key);
+}
+
+pub fn codex_chrome(d: &Data, key: &mut String) {
+    level_key(d.codex_usage, d.now.unix, key);
 }
 
 fn name(t: &Strings, w: &Window) -> String {
@@ -57,10 +97,10 @@ fn resets(t: &Strings, l: &Limit, now: i64) -> String {
 }
 
 /// The colour of a limit's bar, and of its number.
-fn colors(c: &Canvas, u: &Usage, used: f64) -> (Rgba, Rgba) {
+fn colors(c: &Canvas, look: &Look, u: &Usage, used: f64) -> (Rgba, Rgba) {
     let th = c.theme();
     match u.level(used) {
-        Level::Normal => (th.claude, th.ink),
+        Level::Normal => (look.color, th.ink),
         Level::Warning => (th.warning, th.warning_text),
         Level::Critical => (th.critical, th.critical_text),
     }
@@ -76,46 +116,56 @@ fn bar(c: &mut Canvas, r: Rect, l: &Limit, now: i64, color: Rgba) {
 }
 
 pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, r: Rect) {
+    let look = claude(c, t);
+    draw_reading(c, t, &look, d.usage, d.now.unix, r);
+}
+
+pub fn draw_codex(c: &mut Canvas, t: &Strings, d: &Data, r: Rect) {
+    let look = codex(c, t);
+    draw_reading(c, t, &look, d.codex_usage, d.now.unix, r);
+}
+
+fn draw_reading(c: &mut Canvas, t: &Strings, look: &Look, reading: &Reading, now: i64, r: Rect) {
     let th = c.theme();
-    let (border, width) = match level(d) {
+    let (border, width) = match level(reading, now) {
         Level::Critical => (th.critical.alpha(0.8), 2.5),
         Level::Warning => (th.warning.alpha(0.8), 2.5),
         Level::Normal => (th.border, 1.5),
     };
     c.card(r, border, width);
     // Signed out, or without a plan, what was read before is not the user's usage now.
-    let gone = matches!(d.usage.problem, Some(Problem::SignedOut | Problem::NoPlan));
-    let Some(u) = d.usage.usage.as_ref().filter(|_| !gone) else {
-        nothing_yet(c, t, d.usage.problem, r);
+    let gone = matches!(reading.problem, Some(Problem::SignedOut | Problem::NoPlan));
+    let Some(u) = reading.usage.as_ref().filter(|_| !gone) else {
+        nothing_yet(c, t, look, reading.problem, r);
         return;
     };
-    let now = d.now.unix;
     if r.h < ONE_ROW {
         let (l, right) = (r.x + 18.0, r.max_x() - 18.0);
         if r.w < NARROW {
             // The 5-hour window and the week, one above the other, without their resets.
             for (i, limit) in u.limits.iter().take(2).enumerate() {
-                line(c, t, u, limit, now, l, right - l, r.y + 27.0 + 34.0 * i as f32);
+                line(c, t, look, u, limit, now, l, right - l, r.y + 27.0 + 34.0 * i as f32);
             }
         } else {
             let w = (right - l - 24.0) / 2.0;
             for (i, limit) in u.limits.iter().take(2).enumerate() {
-                cell(c, t, u, limit, now, l + (w + 24.0) * i as f32, w, r.y);
+                cell(c, t, look, u, limit, now, l + (w + 24.0) * i as f32, w, r.y);
             }
         }
     } else if r.w < NARROW {
-        tile(c, t, u, now, r);
+        tile(c, t, look, u, now, r);
     } else {
-        list(c, t, u, d.usage.problem, now, r);
+        list(c, t, look, u, reading.problem, now, r);
     }
 }
 
-/// A limit's name, with Claude's dot before the 5-hour window's so the card
+/// A limit's name, with the agent's dot before the first limit's so the card
 /// says whose limits these are. Returns where the name starts.
-fn label(c: &mut Canvas, t: &Strings, limit: &Limit, x: f32, y: f32, size: f32, max: f32) -> f32 {
+#[allow(clippy::too_many_arguments)]
+fn label(c: &mut Canvas, t: &Strings, look: &Look, first: bool, limit: &Limit, x: f32, y: f32, size: f32, max: f32) -> f32 {
     let th = c.theme();
-    let lx = if limit.window == Window::Session {
-        c.dot(x + 4.0, y - size * 0.36, 4.0, th.claude, false);
+    let lx = if first {
+        c.dot(x + 4.0, y - size * 0.36, 4.0, look.color, false);
         x + 14.0
     } else {
         x
@@ -126,37 +176,37 @@ fn label(c: &mut Canvas, t: &Strings, limit: &Limit, x: f32, y: f32, size: f32, 
 
 /// One limit in half a card one row high: its name and number, its bar, and when it resets.
 #[allow(clippy::too_many_arguments)]
-fn cell(c: &mut Canvas, t: &Strings, u: &Usage, limit: &Limit, now: i64, x: f32, w: f32, top: f32) {
+fn cell(c: &mut Canvas, t: &Strings, look: &Look, u: &Usage, limit: &Limit, now: i64, x: f32, w: f32, top: f32) {
     let th = c.theme();
     let used = limit.used(now);
-    let (fill, ink) = colors(c, u, used);
+    let (fill, ink) = colors(c, look, u, used);
     let vw = c.value(&pct(used), "%", x + w, top + 31.0, 24.0, 15.0, ink, Align::Right);
-    label(c, t, limit, x, top + 30.0, 17.0, w - vw - 8.0);
+    label(c, t, look, std::ptr::eq(limit, &u.limits[0]), limit, x, top + 30.0, 17.0, w - vw - 8.0);
     bar(c, Rect::new(x, top + 41.0, w, 8.0), limit, now, fill);
     c.text_max(&resets(t, limit, now), x, top + 70.0, s(15.0).color(th.ink3), w);
 }
 
 /// One limit on a line, its bar under it: for a small card.
 #[allow(clippy::too_many_arguments)]
-fn line(c: &mut Canvas, t: &Strings, u: &Usage, limit: &Limit, now: i64, x: f32, w: f32, y: f32) {
+fn line(c: &mut Canvas, t: &Strings, look: &Look, u: &Usage, limit: &Limit, now: i64, x: f32, w: f32, y: f32) {
     let used = limit.used(now);
-    let (fill, ink) = colors(c, u, used);
+    let (fill, ink) = colors(c, look, u, used);
     let vw = c.value(&pct(used), "%", x + w, y, 20.0, 13.0, ink, Align::Right);
-    label(c, t, limit, x, y - 1.0, 15.0, w - vw - 8.0);
+    label(c, t, look, std::ptr::eq(limit, &u.limits[0]), limit, x, y - 1.0, 15.0, w - vw - 8.0);
     bar(c, Rect::new(x, y + 6.0, w, 6.0), limit, now, fill);
 }
 
-/// A square card: the 5-hour window big, the week under it.
-fn tile(c: &mut Canvas, t: &Strings, u: &Usage, now: i64, r: Rect) {
+/// A square card: the first window big, the next under it.
+fn tile(c: &mut Canvas, t: &Strings, look: &Look, u: &Usage, now: i64, r: Rect) {
     let th = c.theme();
     let (l, right) = (r.x + 20.0, r.max_x() - 20.0);
     let w = right - l;
-    c.dot(l + 6.0, r.y + 30.0, 6.0, th.claude, false);
-    let size = fit(c, t.claude_usage, &[20.0, 18.0, 16.0], Weight::Semibold, w - 20.0);
-    c.text_max(t.claude_usage, l + 20.0, r.y + 37.0, s(size).semibold().color(th.ink2), w - 20.0);
+    c.dot(l + 6.0, r.y + 30.0, 6.0, look.color, false);
+    let size = fit(c, look.title, &[20.0, 18.0, 16.0], Weight::Semibold, w - 20.0);
+    c.text_max(look.title, l + 20.0, r.y + 37.0, s(size).semibold().color(th.ink2), w - 20.0);
     let session = &u.limits[0];
     let used = session.used(now);
-    let (fill, ink) = colors(c, u, used);
+    let (fill, ink) = colors(c, look, u, used);
     let nw = c.value_fit(&pct(used), "%", l - 2.0, r.y + 96.0, &[(52.0, 24.0), (44.0, 20.0)], w, ink, Align::Left);
     bar(c, Rect::new(l, r.y + 110.0, w, 10.0), session, now, fill);
     // Which window the number is of: with when it resets, or beside the number.
@@ -174,17 +224,18 @@ fn tile(c: &mut Canvas, t: &Strings, u: &Usage, now: i64, r: Rect) {
     c.text_max(&when, l, r.y + 141.0, s(size).color(when_ink), w);
     if let Some(week) = u.limits.get(1) {
         let used = week.used(now);
-        let ink = if u.level(used) == Level::Normal { th.ink2 } else { colors(c, u, used).1 };
+        let ink = if u.level(used) == Level::Normal { th.ink2 } else { colors(c, look, u, used).1 };
         c.text_max(&format!("{} {}%", name(t, &week.window), pct(used)), l, r.y + 165.0, s(16.0).semibold().color(ink), w);
     }
 }
 
 /// A wide card: a row per limit, as many as fit.
-fn list(c: &mut Canvas, t: &Strings, u: &Usage, problem: Option<Problem>, now: i64, r: Rect) {
+#[allow(clippy::too_many_arguments)]
+fn list(c: &mut Canvas, t: &Strings, look: &Look, u: &Usage, problem: Option<Problem>, now: i64, r: Rect) {
     let th = c.theme();
     let (l, right) = (r.x + 20.0, r.max_x() - 20.0);
-    c.dot(l + 5.0, r.y + 26.0, 5.0, th.claude, false);
-    let tw = c.text(t.claude_usage, l + 16.0, r.y + 32.0, s(19.0).semibold().color(th.ink2));
+    c.dot(l + 5.0, r.y + 26.0, 5.0, look.color, false);
+    let tw = c.text(look.title, l + 16.0, r.y + 32.0, s(19.0).semibold().color(th.ink2));
     let age = now - u.fetched / 1000;
     if age >= OLD || problem.is_some() {
         let ink = if age >= STALE { th.warning_text } else { th.ink3 };
@@ -199,7 +250,7 @@ fn list(c: &mut Canvas, t: &Strings, u: &Usage, problem: Option<Problem>, now: i
     for (i, limit) in shown.iter().enumerate() {
         let base = top + pitch * i as f32 + if big { 32.0 } else { 26.0 };
         let used = limit.used(now);
-        let (fill, ink) = colors(c, u, used);
+        let (fill, ink) = colors(c, look, u, used);
         let vw = c.value(&pct(used), "%", right, base + 2.0, number, unit, ink, Align::Right);
         let room = right - vw - 12.0;
         let nw = c.text_max(&name(t, &limit.window), l, base, s(label).semibold(), room - l);
@@ -216,18 +267,18 @@ fn list(c: &mut Canvas, t: &Strings, u: &Usage, problem: Option<Problem>, now: i
 }
 
 /// No usage to show: why, under the card's name.
-fn nothing_yet(c: &mut Canvas, t: &Strings, problem: Option<Problem>, r: Rect) {
+fn nothing_yet(c: &mut Canvas, t: &Strings, look: &Look, problem: Option<Problem>, r: Rect) {
     let th = c.theme();
     let why = match problem {
         None => t.usage_waiting,
-        Some(Problem::NotFound) => t.usage_no_claude,
-        Some(Problem::SignedOut) => t.usage_signed_out,
-        Some(Problem::NoPlan) => t.usage_no_plan,
+        Some(Problem::NotFound) => look.missing,
+        Some(Problem::SignedOut) => look.signed_out,
+        Some(Problem::NoPlan) => look.no_plan,
         Some(Problem::Failed) => t.usage_failed,
     };
     let (l, right) = (r.x + 20.0, r.max_x() - 20.0);
-    c.dot(l + 5.0, r.y + 26.0, 5.0, th.claude, false);
-    c.text_max(t.claude_usage, l + 16.0, r.y + 32.0, s(19.0).semibold().color(th.ink2), right - l - 16.0);
+    c.dot(l + 5.0, r.y + 26.0, 5.0, look.color, false);
+    c.text_max(look.title, l + 16.0, r.y + 32.0, s(19.0).semibold().color(th.ink2), right - l - 16.0);
     if r.h < ONE_ROW {
         let size = fit(c, why, &[16.0, 15.0, 14.0], Weight::Medium, right - l);
         c.text_max(why, l, r.y + 64.0, s(size).color(th.ink3), right - l);

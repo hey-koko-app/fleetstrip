@@ -54,6 +54,10 @@ pub struct Data<'a> {
     pub usage: &'a crate::claude_usage::Reading,
     /// The tokens Claude Code used on this Mac, once counted.
     pub tokens: Option<&'a crate::claude_tokens::Stats>,
+    /// The same of Codex: its threads, its plan's usage, its tokens.
+    pub codex: &'a [crate::claude::Session],
+    pub codex_usage: &'a crate::claude_usage::Reading,
+    pub codex_tokens: Option<&'a crate::claude_tokens::Stats>,
     /// What each media widget on show shows now.
     pub media: &'a crate::media::Book,
 }
@@ -68,6 +72,8 @@ pub fn chrome(w: &Widget, d: &Data, pinned: &[&str], r: Rect, key: &mut String) 
         Widget::Claude => claude::chrome(d, key),
         Widget::Llm => llm::chrome(d, key),
         Widget::ClaudeUsage => claude_usage::chrome(d, key),
+        Widget::Codex => claude::codex_chrome(d, key),
+        Widget::CodexUsage => claude_usage::codex_chrome(d, key),
         _ => {}
     }
 }
@@ -92,11 +98,14 @@ pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, w: &Widget, pinned: &[&str], 
         Widget::Claude => claude::draw(c, t, d, r),
         Widget::ClaudeUsage => claude_usage::draw(c, t, d, r),
         Widget::ClaudeTokens => claude_tokens::draw(c, t, d, r),
+        Widget::Codex => claude::draw_codex(c, t, d, r),
+        Widget::CodexUsage => claude_usage::draw_codex(c, t, d, r),
+        Widget::CodexTokens => claude_tokens::draw_codex(c, t, d, r),
         Widget::Media { .. } => media::draw(c, t, d, w, r),
     }
 }
 
-/// The Claude Code session a click at (x, y) is on, in a Claude Code widget drawn in `r`.
+/// The session a click at (x, y) is on, in a Claude Code or Codex widget drawn in `r`.
 pub fn claude_session_at<'a>(sessions: &'a [crate::claude::Session], r: Rect, x: f32, y: f32) -> Option<&'a crate::claude::Session> {
     claude::hit(sessions, r, x, y)
 }

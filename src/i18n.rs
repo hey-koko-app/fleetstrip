@@ -140,6 +140,9 @@ pub struct Strings {
     /// A notification's text, after the session's name as its title.
     pub claude_replied: fn(&str) -> String,
 
+    // Panel: Codex
+    pub codex: &'static str,
+
     // Panel: Claude usage
     pub claude_usage: &'static str,
     /// The 5-hour window, the week, and the week of one model.
@@ -159,6 +162,12 @@ pub struct Strings {
     pub usage_mark: &'static str,
     /// A window of another length, from its minutes.
     pub usage_span: fn(u32) -> String,
+
+    // Panel: Codex usage
+    pub codex_usage: &'static str,
+    pub usage_no_codex: &'static str,
+    pub usage_codex_signed_out: &'static str,
+    pub usage_codex_no_plan: &'static str,
 
     // Panel: LLM serving
     pub llm_serving: &'static str,
@@ -185,6 +194,7 @@ pub struct Strings {
 
     // Panel: Claude tokens
     pub claude_tokens: &'static str,
+    pub codex_tokens: &'static str,
     pub tokens_today: &'static str,
     pub tokens_week: &'static str,
     pub tokens_input: &'static str,
@@ -476,10 +486,13 @@ pub static EN: Strings = Strings {
         Source::VsCode => "VS Code".into(),
         Source::Terminal => "Terminal".into(),
         Source::Desktop => "Claude Desktop".into(),
+        Source::CodexApp => "Codex App".into(),
         Source::JetBrains => "JetBrains".into(),
         Source::Other(o) => o.clone(),
     },
     claude_replied: |folder| format!("Claude replied · {folder}"),
+
+    codex: "Codex",
 
     claude_usage: "Claude Usage",
     usage_session: "5-hour",
@@ -500,6 +513,11 @@ pub static EN: Strings = Strings {
         m => format!("{m} min"),
     },
 
+    codex_usage: "Codex Usage",
+    usage_no_codex: "Codex not found",
+    usage_codex_signed_out: "Codex is signed out",
+    usage_codex_no_plan: "For ChatGPT plans",
+
     llm_serving: "LLM Serving",
     llm_none: "No LLM server answering",
     llm_hint: "Set llm_ports in the settings",
@@ -519,6 +537,7 @@ pub static EN: Strings = Strings {
     media_unreadable: "Cannot read these files",
 
     claude_tokens: "Claude Tokens",
+    codex_tokens: "Codex Tokens",
     tokens_today: "Today",
     tokens_week: "7 days",
     tokens_input: "Input",
@@ -586,6 +605,9 @@ pub static EN: Strings = Strings {
         Kind::Claude => "Claude Code",
         Kind::ClaudeUsage => "Claude Usage",
         Kind::ClaudeTokens => "Claude Tokens",
+        Kind::Codex => "Codex",
+        Kind::CodexUsage => "Codex Usage",
+        Kind::CodexTokens => "Codex Tokens",
         Kind::Media => "Pictures & Videos",
     },
     widgets_this_mac: "This Mac",
@@ -844,10 +866,13 @@ pub static ZH_HANS: Strings = Strings {
         Source::VsCode => "VS Code".into(),
         Source::Terminal => "终端".into(),
         Source::Desktop => "Claude 桌面版".into(),
+        Source::CodexApp => "Codex 桌面版".into(),
         Source::JetBrains => "JetBrains".into(),
         Source::Other(o) => o.clone(),
     },
     claude_replied: |folder| format!("Claude 回复了 · {folder}"),
+
+    codex: "Codex",
 
     claude_usage: "Claude 用量",
     usage_session: "5 小时",
@@ -866,6 +891,11 @@ pub static ZH_HANS: Strings = Strings {
         m if m % 60 == 0 => format!("{} 小时", m / 60),
         m => format!("{m} 分钟"),
     },
+
+    codex_usage: "Codex 用量",
+    usage_no_codex: "找不到 Codex",
+    usage_codex_signed_out: "Codex 未登录",
+    usage_codex_no_plan: "仅限 ChatGPT 套餐",
 
     llm_serving: "LLM 推理",
     llm_none: "没有 LLM 服务在响应",
@@ -886,6 +916,7 @@ pub static ZH_HANS: Strings = Strings {
     media_unreadable: "读不出这些文件",
 
     claude_tokens: "Claude Token",
+    codex_tokens: "Codex Token",
     tokens_today: "今天",
     tokens_week: "近 7 天",
     tokens_input: "输入",
@@ -953,6 +984,9 @@ pub static ZH_HANS: Strings = Strings {
         Kind::Claude => "Claude Code",
         Kind::ClaudeUsage => "Claude 用量",
         Kind::ClaudeTokens => "Claude Token 数",
+        Kind::Codex => "Codex",
+        Kind::CodexUsage => "Codex 用量",
+        Kind::CodexTokens => "Codex Token 数",
         Kind::Media => "图片和视频",
     },
     widgets_this_mac: "本机",

@@ -215,6 +215,26 @@ pub fn run(args: &[String]) -> Result<(), String> {
         watcher.reading().clone()
     };
     let tokens = if demo { demo_tokens() } else { crate::claude_tokens::count_now() };
+    // Codex is asked only when the picture shows it: asking runs Codex.
+    let shows = |k: Kind| items.iter().any(|p| p.widget.kind() == k);
+    let zh = lang == crate::i18n::Lang::ZhHans;
+    let codex = if demo {
+        demo_threads(now.unix * 1000, zh)
+    } else if shows(Kind::Codex) {
+        let mut threads = crate::codex::Threads::new();
+        threads.poll();
+        threads.sessions().to_vec()
+    } else {
+        Vec::new()
+    };
+    let codex_usage = if demo {
+        demo_codex_usage(now.unix)
+    } else if shows(Kind::CodexUsage) {
+        crate::codex_usage::Watcher::ask_now()
+    } else {
+        crate::claude_usage::Reading::default()
+    };
+    let codex_tokens = if demo { demo_codex_tokens() } else { crate::codex_tokens::count_now() };
     // One picture of the board; or for "widget", one of each widget asked for, just large enough for it.
     let jobs = if mode == "widget" {
         widget_jobs(out, positional.get(2).copied(), size)?
@@ -251,6 +271,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
             claude: &sessions,
             usage: &usage,
             tokens: Some(&tokens),
+            codex: &codex,
+            codex_usage: &codex_usage,
+            codex_tokens: Some(&codex_tokens),
             media: &media,
         };
         // Editing: the first widget selected, the mouse over the first free cell (else the second widget).
@@ -856,6 +879,53 @@ fn demo_usage(now: i64) -> crate::claude_usage::Reading {
     Reading { usage: Some(Usage { limits, fetched: now * 1000 - 60_000, warning: 75.0, critical: 90.0 }), problem: None }
 }
 
+/// Sample Codex tokens: mostly read from the cache, as Codex's are.
+fn demo_codex_tokens() -> crate::claude_tokens::Stats {
+    use crate::claude_tokens::{Count, Stats};
+    let day = |k: f64| {
+        let (input, output, cache_read) = ((900_000.0 * k) as u64, (140_000.0 * k) as u64, (11_000_000.0 * k) as u64);
+        Count { input, output, cache_write: 0, cache_read, cost: 0.0, unpriced: input + output + cache_read }
+    };
+    let days = [day(1.3), day(0.6), day(1.0), day(0.0), day(0.4), day(1.5), day(0.8)];
+    let models = vec![("GPT-6-Luna".into(), day(1.1)), ("GPT-5.6-Terra".into(), day(0.2))];
+    Stats { days, models }
+}
+
+/// Sample Codex usage: a ChatGPT plan's 5-hour window and week.
+fn demo_codex_usage(now: i64) -> crate::claude_usage::Reading {
+    use crate::claude_usage::{Limit, Reading, Usage, Window};
+    let limits = vec![
+        Limit { window: Window::Session, percent: 22.0, resets_at: Some(now + 3 * 3600 + 10 * 60) },
+        Limit { window: Window::Week, percent: 47.0, resets_at: Some(now + 4 * 86_400 + 2 * 3600) },
+    ];
+    Reading { usage: Some(Usage { limits, fetched: now * 1000 - 60_000, warning: 75.0, critical: 90.0 }), problem: None }
+}
+
+/// Codex threads in several states, `now` in Unix milliseconds. Sample data only.
+fn demo_threads(now: i64, chinese: bool) -> Vec<crate::claude::Session> {
+    use crate::claude::{Session, Source, State};
+    let names: [&str; 4] = if chinese {
+        ["把解析器移植到 Rust", "给网站加深色模式", "写发布说明", "查一下内存泄漏"]
+    } else {
+        ["Port the parser to Rust", "Dark mode for the site", "Write the release notes", "Find the memory leak"]
+    };
+    let s = |i: usize, folder: &str, source: Source, state: State, ago: i64| Session {
+        id: i.to_string(),
+        pid: 0,
+        name: names[i].into(),
+        cwd: format!("/Users/me/Code/{folder}"),
+        source,
+        state,
+        since: now - ago * 1000,
+    };
+    vec![
+        s(0, "parser", Source::CodexApp, State::Replied, 90),
+        s(1, "website", Source::CodexApp, State::Working, 140),
+        s(3, "api-server", Source::Terminal, State::Working, 35),
+        s(2, "fleetstrip", Source::VsCode, State::Idle, 5400),
+    ]
+}
+
 /// Claude Code sessions in several states, `now` in Unix milliseconds. Sample data only.
 fn demo_sessions(now: i64, chinese: bool) -> Vec<crate::claude::Session> {
     use crate::claude::{Session, Source, State};
@@ -895,6 +965,7 @@ mod tests {
         files.dedup();
         assert_eq!(files.len(), jobs.len(), "{files:?}");
         assert!(files.contains(&"w/claude-usage.png") && files.contains(&"w/this-mac.png"), "{files:?}");
+        assert!(files.contains(&"w/codex.png") && files.contains(&"w/codex-tokens.png"), "{files:?}");
         // One widget, at the top left, at a size it is drawn at.
         for (_, items, _) in &jobs {
             assert_eq!(items.len(), 1);

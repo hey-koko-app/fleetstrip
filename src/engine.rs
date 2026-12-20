@@ -5,6 +5,7 @@
 use crate::claude::{self, Session};
 use crate::claude_tokens;
 use crate::claude_usage;
+use crate::codex;
 use crate::media;
 use crate::desktop::{self, Desktop};
 use crate::config::{Appearance, ClaudeSettings, FleetSource, Language, Orientation, Store, WindowKind, WindowSettings};
@@ -363,6 +364,13 @@ struct Worker {
     usage_wanted: bool,
     tokens: claude_tokens::Counter,
     tokens_now: Option<std::sync::Arc<claude_tokens::Stats>>,
+    /// The same of Codex.
+    codex: codex::Threads,
+    codex_wanted: bool,
+    codex_usage: crate::codex_usage::Watcher,
+    codex_usage_wanted: bool,
+    codex_tokens: claude_tokens::Counter,
+    codex_tokens_now: Option<std::sync::Arc<claude_tokens::Stats>>,
     media: media::Client,
     media_now: media::Book,
     /// When the next picture between the seconds is due, while one moves.
@@ -422,6 +430,12 @@ impl Worker {
             usage_wanted: false,
             tokens: claude_tokens::Counter::new(),
             tokens_now: None,
+            codex: codex::Threads::new(),
+            codex_wanted: false,
+            codex_usage: crate::codex_usage::Watcher::new(),
+            codex_usage_wanted: false,
+            codex_tokens: claude_tokens::Counter::with("codex-tokens", crate::codex_tokens::scan),
+            codex_tokens_now: None,
             media: media::Client::new(),
             media_now: media::Book::new(),
             next_frame: Instant::now(),
@@ -529,14 +543,18 @@ impl Worker {
         let (mut cities, mut symbols) = (Vec::new(), Vec::new());
         let c = self.store.current.claude;
         self.claude_wanted = c.notify || c.sound;
-        self.usage_wanted = false;
-        let mut tokens_wanted = false;
+        self.codex_wanted = false;
+        (self.usage_wanted, self.codex_usage_wanted) = (false, false);
+        let (mut tokens_wanted, mut codex_tokens_wanted) = (false, false);
         for w in widgets {
             match w {
                 Widget::Claude => self.claude_wanted = true,
                 // The sessions say when Claude is at work, and so when the usage changes.
                 Widget::ClaudeUsage => (self.usage_wanted, self.claude_wanted) = (true, true),
                 Widget::ClaudeTokens => tokens_wanted = true,
+                Widget::Codex => self.codex_wanted = true,
+                Widget::CodexUsage => (self.codex_usage_wanted, self.codex_wanted) = (true, true),
+                Widget::CodexTokens => codex_tokens_wanted = true,
                 Widget::Weather { city } => cities.push(city.trim().to_string()),
                 Widget::Stocks { symbols: s } if s.is_empty() => symbols.extend(DEFAULT_SYMBOLS.iter().map(|s| s.to_string())),
                 Widget::Stocks { symbols: s } => symbols.extend(s),
@@ -546,6 +564,7 @@ impl Worker {
         self.weather.set(cities, self.lang);
         self.stocks.set(symbols);
         self.tokens.set(tokens_wanted);
+        self.codex_tokens.set(codex_tokens_wanted);
         // Pictures and videos, only on show, are read at the size their widget is drawn.
         let mut media = Vec::new();
         for (board, items) in &layouts {
@@ -694,6 +713,12 @@ impl Worker {
                 (self.on_reply)(Replies { sessions: replied, notify: c.notify, sound: c.sound });
             }
         }
+        if self.codex_wanted {
+            self.codex.poll();
+        }
+        let codex_working = self.codex.sessions().iter().any(|s| s.state == claude::State::Working);
+        self.codex_usage.tick(self.codex_usage_wanted, codex_working);
+        self.codex_tokens_now = self.codex_tokens.stats();
         let sessions = self.claude.sessions();
         let working = sessions.iter().any(|s| s.state == claude::State::Working);
         let pids: Vec<i32> = sessions.iter().map(|s| s.pid).collect();
@@ -711,14 +736,15 @@ impl Worker {
     /// The time between pictures while one moves, or None: a video plays, a
     /// picture fades into the next or another desktop came on show, every
     /// `FRAME`; only a wave runs through a working session's words in the
-    /// Claude Code widget, every `WAVE_FRAME`.
+    /// Claude Code or Codex widget, every `WAVE_FRAME`.
     fn frame_gap(&self) -> Option<Duration> {
         let switching = self.switched.is_some_and(|t| t.elapsed() < TOAST + 2 * FRAME);
         if switching || self.media.animating(Instant::now()) {
             return Some(FRAME);
         }
-        let working = self.shown_widgets.contains(&Widget::Claude)
-            && self.claude.sessions().iter().any(|s| s.state == crate::claude::State::Working);
+        let busy = |sessions: &[Session]| sessions.iter().any(|s| s.state == claude::State::Working);
+        let working = (self.shown_widgets.contains(&Widget::Claude) && busy(self.claude.sessions()))
+            || (self.shown_widgets.contains(&Widget::Codex) && busy(self.codex.sessions()));
         working.then_some(WAVE_FRAME)
     }
 
@@ -808,6 +834,9 @@ impl Worker {
             claude: self.claude.sessions(),
             usage: self.usage.reading(),
             tokens: self.tokens_now.as_deref(),
+            codex: self.codex.sessions(),
+            codex_usage: self.codex_usage.reading(),
+            codex_tokens: self.codex_tokens_now.as_deref(),
             media: &self.media_now,
         };
         match edit {
@@ -913,13 +942,19 @@ impl Worker {
         let (w, h) = board.size();
         let (x, y) = (fx as f32 * w as f32, fy as f32 * h as f32);
         let items = self.items(board);
-        let hit = layout::arrange(board, &items)
-            .into_iter()
-            .filter(|(p, r)| p.widget == Widget::Claude && r.contains(x, y))
-            .find_map(|(_, r)| crate::widgets::claude_session_at(self.claude.sessions(), r, x, y).cloned());
-        let Some(session) = hit else { return false };
-        self.claude.dismiss(&session.id);
-        claude::bring_forward(&session);
+        let hit = layout::arrange(board, &items).into_iter().filter(|(_, r)| r.contains(x, y)).find_map(|(p, r)| match p.widget {
+            Widget::Claude => crate::widgets::claude_session_at(self.claude.sessions(), r, x, y).map(|s| (s.clone(), false)),
+            Widget::Codex => crate::widgets::claude_session_at(self.codex.sessions(), r, x, y).map(|s| (s.clone(), true)),
+            _ => None,
+        });
+        let Some((session, of_codex)) = hit else { return false };
+        if of_codex {
+            self.codex.dismiss(&session.id);
+            codex::bring_forward(&session);
+        } else {
+            self.claude.dismiss(&session.id);
+            claude::bring_forward(&session);
+        }
         true
     }
 

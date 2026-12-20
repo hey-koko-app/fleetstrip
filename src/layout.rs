@@ -128,6 +128,12 @@ pub enum Widget {
     ClaudeUsage,
     /// How many tokens Claude Code used on this Mac, today and this week.
     ClaudeTokens,
+    /// The Codex threads on this Mac, and which have replied.
+    Codex,
+    /// How much of the ChatGPT plan's Codex limits is used.
+    CodexUsage,
+    /// How many tokens Codex used on this Mac, today and this week.
+    CodexTokens,
     /// Pictures and videos from a folder, taking turns, or one file.
     Media {
         #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -302,6 +308,9 @@ pub enum Kind {
     Claude,
     ClaudeUsage,
     ClaudeTokens,
+    Codex,
+    CodexUsage,
+    CodexTokens,
     Media,
 }
 
@@ -337,7 +346,17 @@ impl Kind {
     pub const LOCAL: [Kind; 8] =
         [Kind::Clock, Kind::Cpu, Kind::Gpu, Kind::Memory, Kind::Sensors, Kind::Network, Kind::Disk, Kind::ThisMac];
     pub const FLEET: [Kind; 4] = [Kind::Fleet, Kind::Machine, Kind::Machines, Kind::Llm];
-    pub const OTHER: [Kind; 6] = [Kind::Claude, Kind::ClaudeUsage, Kind::ClaudeTokens, Kind::Weather, Kind::Stocks, Kind::Media];
+    pub const OTHER: [Kind; 9] = [
+        Kind::Claude,
+        Kind::ClaudeUsage,
+        Kind::ClaudeTokens,
+        Kind::Codex,
+        Kind::CodexUsage,
+        Kind::CodexTokens,
+        Kind::Weather,
+        Kind::Stocks,
+        Kind::Media,
+    ];
 
     pub fn sizes(self) -> Sizes {
         use Sizes::List;
@@ -359,9 +378,9 @@ impl Kind {
             Kind::Llm => List(&[[4, 1], [2, 2], [4, 2], [4, 3], [4, 4]]),
             Kind::Weather => List(&[[2, 2], [4, 2], [4, 4]]),
             Kind::Stocks => List(&[[2, 1], [4, 1], [2, 2], [4, 2], [4, 3], [4, 4]]),
-            Kind::Claude => List(&[[4, 1], [2, 2], [4, 2], [4, 3], [4, 4], [4, 6], [8, 2], [8, 3], [8, 4]]),
-            Kind::ClaudeUsage => List(&[[2, 1], [4, 1], [2, 2], [4, 2], [4, 3], [4, 4]]),
-            Kind::ClaudeTokens => List(&[[2, 1], [4, 1], [2, 2], [4, 2], [4, 3], [4, 4]]),
+            Kind::Claude | Kind::Codex => List(&[[4, 1], [2, 2], [4, 2], [4, 3], [4, 4], [4, 6], [8, 2], [8, 3], [8, 4]]),
+            Kind::ClaudeUsage | Kind::CodexUsage => List(&[[2, 1], [4, 1], [2, 2], [4, 2], [4, 3], [4, 4]]),
+            Kind::ClaudeTokens | Kind::CodexTokens => List(&[[2, 1], [4, 1], [2, 2], [4, 2], [4, 3], [4, 4]]),
             Kind::Media => Sizes::AtLeast {
                 min: [2, 2],
                 presets: &[[2, 2], [3, 2], [4, 2], [4, 3], [4, 4], [6, 4], [8, 4], [10, 4], [20, 4], [4, 6], [4, 8]],
@@ -389,6 +408,9 @@ impl Kind {
             Kind::Claude => Widget::Claude,
             Kind::ClaudeUsage => Widget::ClaudeUsage,
             Kind::ClaudeTokens => Widget::ClaudeTokens,
+            Kind::Codex => Widget::Codex,
+            Kind::CodexUsage => Widget::CodexUsage,
+            Kind::CodexTokens => Widget::CodexTokens,
             Kind::Media => Widget::media(String::new()),
         }
     }
@@ -419,6 +441,9 @@ impl Widget {
             Widget::Claude => Kind::Claude,
             Widget::ClaudeUsage => Kind::ClaudeUsage,
             Widget::ClaudeTokens => Kind::ClaudeTokens,
+            Widget::Codex => Kind::Codex,
+            Widget::CodexUsage => Kind::CodexUsage,
+            Widget::CodexTokens => Kind::CodexTokens,
             Widget::Media { .. } => Kind::Media,
         }
     }
