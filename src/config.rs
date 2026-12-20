@@ -18,8 +18,6 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::time::SystemTime;
 
-pub const DEFAULT_SPARKDASH: &str = "http://127.0.0.1:5555";
-
 /// The dimmest the panel's picture goes, in percent: darker, it would look switched off.
 pub const BRIGHTNESS_MIN: u32 = 10;
 
@@ -53,14 +51,13 @@ pub struct Settings {
     /// The desktop chosen, by name; the first when none has this name.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub current_desktop: String,
-    pub sparkdash: SparkDashSettings,
     pub display: DisplaySettings,
     pub window: WindowSettings,
     pub weather: WeatherSettings,
     pub stocks: StocksSettings,
     pub claude: ReplySettings,
     pub codex: ReplySettings,
-    /// Machines FleetStrip reads itself over SSH. When any are listed, sparkDash is not asked.
+    /// The other machines, read over SSH.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub machines: Vec<MachineSettings>,
     /// The desktops and their layouts. Empty until the user changes one: until
@@ -137,15 +134,6 @@ pub struct ReplySettings {
     pub sound: bool,
 }
 
-/// Where the other machines are read from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FleetSource {
-    Off,
-    SparkDash,
-    /// FleetStrip's own `[[machines]]`, read over SSH.
-    Machines,
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Os {
@@ -198,14 +186,6 @@ impl MachineSettings {
         let host = if uri { host.split([':', '/']).next().unwrap_or(host) } else { host };
         host.to_string()
     }
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct SparkDashSettings {
-    /// Read the machines from sparkDash at all.
-    pub enabled: bool,
-    pub address: String,
 }
 
 /// Which way the USB panel is mounted.
@@ -280,12 +260,6 @@ impl Default for WindowSettings {
     }
 }
 
-impl Default for SparkDashSettings {
-    fn default() -> Self {
-        Self { enabled: true, address: DEFAULT_SPARKDASH.into() }
-    }
-}
-
 impl Default for DisplaySettings {
     fn default() -> Self {
         Self { orientation: Orientation::Horizontal, rotate_180: false, output_height: 400, brightness: 90, smooth_video: true }
@@ -332,15 +306,6 @@ impl Settings {
         self.display.brightness.clamp(BRIGHTNESS_MIN, 100)
     }
 
-    /// The sparkDash base address without a trailing slash, or None if it is
-    /// switched off, not a plain http address, or not used because machines are listed.
-    pub fn sparkdash_address(&self) -> Option<String> {
-        if !self.sparkdash.enabled || !self.machines.is_empty() {
-            return None;
-        }
-        normalize_address(&self.sparkdash.address)
-    }
-
     /// The desktops: the user's, or FleetStrip's own two with the layouts an
     /// earlier version kept.
     pub fn desktops(&self) -> Vec<Desktop> {
@@ -364,33 +329,6 @@ impl Settings {
     pub fn has_old_layouts(&self) -> bool {
         !self.layout.is_empty()
     }
-
-    pub fn fleet_source(&self) -> FleetSource {
-        if !self.machines.is_empty() {
-            FleetSource::Machines
-        } else if self.sparkdash_address().is_some() {
-            FleetSource::SparkDash
-        } else {
-            FleetSource::Off
-        }
-    }
-}
-
-/// "127.0.0.1:5555/" -> "http://127.0.0.1:5555". Only http is supported.
-pub fn normalize_address(s: &str) -> Option<String> {
-    let mut s = s.trim().trim_end_matches('/').to_string();
-    if s.is_empty() {
-        return None;
-    }
-    if !s.contains("://") {
-        s = format!("http://{s}");
-    }
-    let rest = s.strip_prefix("http://")?;
-    let host = rest.split('/').next().unwrap_or("");
-    if host.is_empty() || host.contains(char::is_whitespace) {
-        return None;
-    }
-    Some(s)
 }
 
 fn home() -> Option<PathBuf> {
@@ -505,21 +443,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn addresses() {
-        assert_eq!(normalize_address(" 127.0.0.1:5555/ ").as_deref(), Some("http://127.0.0.1:5555"));
-        assert_eq!(normalize_address("http://spark0.local:5555").as_deref(), Some("http://spark0.local:5555"));
-        assert_eq!(normalize_address("https://example.com"), None);
-        assert_eq!(normalize_address(""), None);
-    }
-
-    #[test]
     fn round_trip_keeps_values() {
         let s = Settings {
             language: Language::ZhHans,
             appearance: Appearance::Dark,
             display: DisplaySettings { orientation: Orientation::Vertical, rotate_180: true, ..Default::default() },
             window: WindowSettings { show: WindowKind::Square, size: 25, position: Some((1200, -40)) },
-            sparkdash: SparkDashSettings { address: "http://10.0.0.2:5555".into(), ..Default::default() },
             machines: vec![
                 MachineSettings {
                     name: "DGX-Spark0".into(),
@@ -581,15 +510,13 @@ mod tests {
     }
 
     #[test]
-    fn listed_machines_replace_sparkdash() {
-        let mut s: Settings = toml::from_str("[[machines]]\nssh = \"spark0\"\nllm_ports = [8000]\n").unwrap();
+    fn machines_and_what_earlier_versions_wrote() {
+        let s: Settings = toml::from_str("[[machines]]\nssh = \"spark0\"\nllm_ports = [8000]\n").unwrap();
         assert_eq!(s.machines[0].os, Os::Linux);
-        assert_eq!(s.fleet_source(), FleetSource::Machines);
-        assert_eq!(s.sparkdash_address(), None);
-        s.machines.clear();
-        assert_eq!(s.fleet_source(), FleetSource::SparkDash);
-        s.sparkdash.enabled = false;
-        assert_eq!(s.fleet_source(), FleetSource::Off);
+        // The sparkDash table of earlier versions is passed over.
+        let old: Settings = toml::from_str("language = \"en\"\n[sparkdash]\nenabled = true\naddress = \"http://127.0.0.1:5555\"\n").unwrap();
+        assert_eq!(old.language, Language::En);
+        assert!(!render(&old).unwrap().contains("sparkdash"));
         // A machine without an ssh destination makes the file not understood, as any wrong value does.
         assert!(toml::from_str::<Settings>("[[machines]]\nname = \"x\"\n").is_err());
     }
@@ -615,7 +542,6 @@ mod tests {
         assert_eq!(s.appearance, Appearance::Auto);
         assert_eq!(s.output_height(), 400);
         assert_eq!(s.brightness(), 90);
-        assert_eq!(s.sparkdash_address().as_deref(), Some(DEFAULT_SPARKDASH));
     }
 
     #[test]

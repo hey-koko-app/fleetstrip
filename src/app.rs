@@ -1,7 +1,7 @@
 //! The menu bar app: an icon with a menu, the floating window, and the engine
 //! behind them; editing layouts and desktops in the floating window.
 
-use crate::config::{self, Appearance, ReplySettings, FleetSource, Language, Orientation, WindowKind, WindowSettings};
+use crate::config::{self, Appearance, ReplySettings, Language, Orientation, WindowKind, WindowSettings};
 use crate::desktop::{self, Desktop};
 use crate::editor::{Editor, Target};
 use crate::engine::{Engine, Frame, Move, PanelState, Replies, Status};
@@ -86,7 +86,7 @@ impl Items {
         }
         Self {
             panel_line: MenuItem::new(t.panel_searching, false, None),
-            fleet_line: MenuItem::new(t.fleet_connecting, false, None),
+            fleet_line: MenuItem::new(t.machines_connecting, false, None),
             calibrate: MenuItem::new(t.show_calibration, true, None),
             orientation: Submenu::new(t.orientation, true),
             orientations: vec![
@@ -272,13 +272,10 @@ impl Items {
                 PanelState::Problem(e) => (t.panel_problem)(&e.localized(t)),
             });
         }
-        if changed(|a, b| a.source == b.source && a.fleet == b.fleet && a.lang == b.lang) {
-            self.fleet_line.set_text(match (s.source, s.fleet) {
-                (FleetSource::Off, _) => t.fleet_off.to_string(),
-                (FleetSource::SparkDash, Some((online, total))) => (t.fleet_online)(online, total),
-                (FleetSource::SparkDash, None) => t.fleet_not_running.to_string(),
-                (FleetSource::Machines, Some((online, total))) => (t.machines_online)(online, total),
-                (FleetSource::Machines, None) => t.machines_connecting.to_string(),
+        if changed(|a, b| a.fleet == b.fleet && a.lang == b.lang) {
+            self.fleet_line.set_text(match s.fleet {
+                Some((online, total)) => (t.machines_online)(online, total),
+                None => t.machines_connecting.to_string(),
             });
         }
         if changed(|a, b| a.orientation == b.orientation) {

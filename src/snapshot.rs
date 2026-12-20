@@ -24,10 +24,10 @@
 //! "claude-usage"), at `--size` or the size the README shows it at. "all"
 //! draws every widget, each to OUT.png with `{}` in it standing for the name.
 
-use crate::config::{Appearance, FleetSource, Language, Orientation, Store};
+use crate::config::{Appearance, Language, Orientation, Store};
 use crate::feeds::stocks::{self, Quote};
 use crate::feeds::weather::{self, Day, Forecast, Hour, Report, Sky};
-use crate::fleet::{Alert, Fleet, Llm, Unit, sparkdash, ssh};
+use crate::fleet::{Alert, Fleet, Llm, Unit, ssh};
 use crate::layout::{Board, DEFAULT_SYMBOLS, Kind, MARGIN, Placed, Preset, Widget};
 use crate::metrics::{CoreGroup, CoreKind, History, LocalSnapshot, Sampler};
 use crate::platform;
@@ -109,7 +109,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
         "local" | "live" | "calibration" | "square" => {
             let machines = ssh::Client::new();
-            if mode == "live" && settings.fleet_source() == FleetSource::Machines {
+            if mode == "live" {
                 machines.set(&settings.machines);
             }
             let mut sampler = Sampler::new();
@@ -119,25 +119,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
             local = sampler.now().clone();
             if mode == "live" {
-                match settings.fleet_source() {
-                    FleetSource::Machines => {
-                        machines.wait(Duration::from_secs(12));
-                        for line in machines.report() {
-                            println!("{line}");
-                        }
-                        fleet = machines.fleet();
-                    }
-                    FleetSource::SparkDash => {
-                        let client = sparkdash::Client::idle(settings.sparkdash_address());
-                        client.refresh(&sparkdash::agent());
-                        fleet = client.fleet();
-                        match &fleet {
-                            Some(f) => println!("sparkDash: {}/{} online", f.online_count(), f.units.len()),
-                            None => println!("sparkDash: not running"),
-                        }
-                    }
-                    FleetSource::Off => println!("fleet: off"),
+                if settings.machines.is_empty() {
+                    println!("no machines listed");
                 }
+                machines.wait(Duration::from_secs(12));
+                for line in machines.report() {
+                    println!("{line}");
+                }
+                fleet = machines.fleet();
             }
         }
         "busy" | "many" | "few" => {
@@ -530,7 +519,7 @@ fn demo_local() -> LocalSnapshot {
 
 /// Four DGX Sparks serving a model and a PC with an RTX 5090, one of them hot.
 fn demo_fleet() -> Vec<Unit> {
-    // System power as sparkDash estimates it on a Spark: GPU + CPU + 20 W.
+    // Whole-machine power of a Spark, roughly: GPU + CPU + 20 W.
     let spark = |n: u32, role: &str, gpu: f64, temp: f64, power: f64, cpu: f64, mem: f64| Unit {
         id: format!("spark{n}"),
         name: format!("DGX-Spark{n}"),

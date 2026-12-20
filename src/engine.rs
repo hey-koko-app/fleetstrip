@@ -8,9 +8,9 @@ use crate::claude_usage;
 use crate::codex;
 use crate::media;
 use crate::desktop::{self, Desktop};
-use crate::config::{Appearance, ReplySettings, FleetSource, Language, Orientation, Store, WindowKind, WindowSettings};
+use crate::config::{Appearance, ReplySettings, Language, Orientation, Store, WindowKind, WindowSettings};
 use crate::feeds::{stocks, weather};
-use crate::fleet::{Fleet, sparkdash, ssh};
+use crate::fleet::{Fleet, ssh};
 use crate::floating;
 use crate::i18n::Lang;
 use crate::layout::{self, Board, DEFAULT_SYMBOLS, Placed, Widget};
@@ -42,9 +42,8 @@ pub struct Status {
     pub panel: PanelState,
     /// The panel connected, as it named itself.
     pub panel_identity: Option<Identity>,
-    /// (online, total) while sparkDash answers, or once the machines have been tried.
+    /// (online, total) once the machines have been tried; (0, 0) when none are listed.
     pub fleet: Option<(usize, usize)>,
-    pub source: FleetSource,
     pub orientation: Orientation,
     pub rotate_180: bool,
     /// The panel's brightness in percent.
@@ -357,7 +356,6 @@ fn on_show(panel: Option<Board>, window: WindowKind) -> Vec<Board> {
 
 struct Worker {
     store: Store,
-    sparkdash: sparkdash::Client,
     machines: ssh::Client,
     sampler: Sampler,
     canvas: Result<Canvas, String>,
@@ -431,14 +429,12 @@ struct Worker {
 impl Worker {
     fn new(on_frame: Box<dyn Fn(Frame) + Send>, on_reply: Box<dyn Fn(Replies) + Send>) -> Self {
         let store = Store::open();
-        let sparkdash = sparkdash::Client::start(store.current.sparkdash_address());
         let machines = ssh::Client::new();
         machines.set(&store.current.machines);
         let canvas = Err("not made yet".into());
         let lang = store.current.language.resolve();
         let mut w = Self {
             store,
-            sparkdash,
             machines,
             sampler: Sampler::new(),
             canvas,
@@ -664,7 +660,6 @@ impl Worker {
 
     fn settings_changed(&mut self) {
         self.media.set_fps(self.video_fps());
-        self.sparkdash.set_address(self.store.current.sparkdash_address());
         self.machines.set(&self.store.current.machines);
         self.lang = self.store.current.language.resolve();
         self.fahrenheit = self.store.current.weather.unit.fahrenheit();
@@ -684,7 +679,6 @@ impl Worker {
             panel: self.state.clone(),
             panel_identity: self.panel.as_ref().map(|p| p.identity.clone()),
             fleet: self.fleet,
-            source: s.fleet_source(),
             orientation: s.display.orientation,
             rotate_180: s.display.rotate_180,
             brightness: s.brightness(),
@@ -720,14 +714,7 @@ impl Worker {
             }
         }
         self.sampler.sample();
-        let (fleet, counts) = match self.store.current.fleet_source() {
-            FleetSource::Machines => (self.machines.fleet(), self.machines.counts()),
-            _ => {
-                let f = self.sparkdash.fleet();
-                let counts = f.as_ref().map(|f| (f.online_count(), f.units.len()));
-                (f, counts)
-            }
-        };
+        let (fleet, counts) = (self.machines.fleet(), self.machines.counts());
         if let Some(f) = &fleet {
             self.history.retain(|id, _| f.units.iter().any(|u| &u.id == id));
             for u in &f.units {

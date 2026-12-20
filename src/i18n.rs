@@ -223,10 +223,6 @@ pub struct Strings {
     pub panel_serial: fn(&str) -> String,
     pub panel_searching: &'static str,
     pub panel_problem: fn(&str) -> String,
-    pub fleet_connecting: &'static str,
-    pub fleet_off: &'static str,
-    pub fleet_not_running: &'static str,
-    pub fleet_online: fn(usize, usize) -> String,
     pub machines_connecting: &'static str,
     pub machines_online: fn(usize, usize) -> String,
     pub show_calibration: &'static str,
@@ -568,13 +564,10 @@ pub static EN: Strings = Strings {
     panel_serial: |s| format!("S/N {s}"),
     panel_searching: "Panel: not found, check the USB cable",
     panel_problem: |e| format!("Panel: {e}"),
-    fleet_connecting: "sparkDash: connecting…",
-    fleet_off: "sparkDash: off (showing this Mac only)",
-    fleet_not_running: "sparkDash: not running (showing this Mac only)",
-    fleet_online: |on, all| format!("sparkDash: {on}/{all} online"),
     machines_connecting: "Machines: connecting…",
-    machines_online: |on, all| match on {
-        0 => "Machines: none reachable (showing this Mac only)".to_string(),
+    machines_online: |on, all| match (on, all) {
+        (_, 0) => "Machines: none listed (showing this Mac only)".to_string(),
+        (0, _) => "Machines: none reachable (showing this Mac only)".to_string(),
         _ => format!("Machines: {on}/{all} online"),
     },
     show_calibration: "Show Calibration Picture (15 s)",
@@ -713,12 +706,7 @@ pub static EN: Strings = Strings {
 # appearance  auto (match the system), light, dark
 # current_desktop  the desktop shown, by name: chosen in the menu, or by swiping on the floating window
 #
-# [sparkdash]
-# enabled     read the machines listed in sparkDash
-# address     sparkDash address, default http://127.0.0.1:5555
-#
-# [[machines]]  read a machine directly over SSH, without sparkDash; one table per machine.
-#               When any are listed, sparkDash is not used.
+# [[machines]]  the other machines, read over SSH; one table per machine.
 # ssh        where to connect, as ssh takes it: a Host from ~/.ssh/config or user@host
 #            (key login, no password prompt)
 # name       name on the strip (default: the host name)
@@ -957,13 +945,10 @@ pub static ZH_HANS: Strings = Strings {
     panel_serial: |s| format!("序列号 {s}"),
     panel_searching: "屏幕：未找到，请检查 USB 线",
     panel_problem: |e| format!("屏幕：{e}"),
-    fleet_connecting: "sparkDash：正在连接…",
-    fleet_off: "sparkDash：已关闭（全屏显示本机）",
-    fleet_not_running: "sparkDash：未启动（全屏显示本机）",
-    fleet_online: |on, all| format!("sparkDash：{on}/{all} 台在线"),
     machines_connecting: "机器：正在连接…",
-    machines_online: |on, all| match on {
-        0 => "机器：都连不上（全屏显示本机）".to_string(),
+    machines_online: |on, all| match (on, all) {
+        (_, 0) => "机器：未设置（全屏显示本机）".to_string(),
+        (0, _) => "机器：都连不上（全屏显示本机）".to_string(),
         _ => format!("机器：{on}/{all} 台在线"),
     },
     show_calibration: "显示校准画面（15 秒）",
@@ -1099,12 +1084,7 @@ pub static ZH_HANS: Strings = Strings {
 # appearance  auto（跟随系统）、light、dark
 # current_desktop  显示的桌面的名字：在菜单里选，或者在悬浮窗上滑动切换
 #
-# [sparkdash]
-# enabled     是否读取 sparkDash 里的机器
-# address     sparkDash 的地址，默认 http://127.0.0.1:5555
-#
-# [[machines]]  不经 sparkDash，直接通过 SSH 读取一台机器；每台机器写一段。
-#               只要写了一台，就不再使用 sparkDash。
+# [[machines]]  其他机器，通过 SSH 读取；每台机器写一段。
 # ssh        连接目标，写法同 ssh 命令：~/.ssh/config 里的 Host，或 user@host
 #            （用密钥登录，不会询问密码）
 # name       屏幕上显示的名字（默认取主机名）
