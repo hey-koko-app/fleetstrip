@@ -338,6 +338,11 @@ impl Canvas {
 
     // MARK: Text
 
+    /// Whether the text that follows writes Chinese in a rounded design.
+    pub fn rounded_chinese(&mut self, on: bool) {
+        self.fonts.rounded = on;
+    }
+
     pub fn text_width(&mut self, s: &str, size: f32, weight: Weight) -> f32 {
         self.fonts.width(s, size, weight)
     }

@@ -16,7 +16,7 @@ pub fn font_set() -> FontSet {
         .map(PathBuf::from)
         .find(|p| p.exists())
         .map(|path| FaceSource { path, index: 0, weight: None });
-    FontSet { latin: [face.clone(), face.clone(), face.clone()], cjk: [face.clone(), face.clone(), face] }
+    FontSet { latin: [face.clone(), face.clone(), face.clone()], cjk: [face.clone(), face.clone(), face], rounded_cjk: Default::default() }
 }
 
 /// From LANGUAGE, LC_ALL or LANG, for example "zh_CN.UTF-8".

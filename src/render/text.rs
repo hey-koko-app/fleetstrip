@@ -1,4 +1,5 @@
-//! Text: picks a font per character (Latin face first, CJK face for the rest),
+//! Text: picks a font per character (Latin face first, CJK face for the rest,
+//! a rounded one while `rounded` is set and the system has one),
 //! shapes runs with rustybuzz (tabular digits), and draws glyphs from a cache of
 //! small coverage bitmaps so each one is rasterized only once.
 
@@ -56,10 +57,13 @@ struct GlyphKey {
 }
 
 pub struct Fonts {
-    /// Latin faces by weight, then CJK faces by weight.
+    /// Latin faces by weight, then CJK faces by weight, then rounded CJK
+    /// faces by weight if there are any.
     faces: Vec<Face<'static>>,
     units: Vec<f32>,
-    shaped: HashMap<(String, Weight), Rc<Shaped>>,
+    /// Whether Chinese is drawn in the rounded faces.
+    pub rounded: bool,
+    shaped: HashMap<(String, Weight, bool), Rc<Shaped>>,
     glyphs: HashMap<GlyphKey, Rc<Bitmap>>,
 }
 
@@ -74,31 +78,39 @@ fn load_face(src: &FaceSource) -> Option<Face<'static>> {
     Some(face)
 }
 
+/// A face for each weight, another weight of the set standing in for a missing one.
+/// None if the set has no usable face at all.
+fn by_weight(set: &[Option<FaceSource>; 3]) -> Option<Vec<Face<'static>>> {
+    (0..3).map(|w| set[w].as_ref().and_then(load_face).or_else(|| set.iter().flatten().find_map(load_face))).collect()
+}
+
 impl Fonts {
     /// Loads the faces this platform provides. Fails only if no usable font exists at all.
     pub fn load() -> Result<Self, String> {
         let set = platform::font_set();
         let mut faces = Vec::new();
         for group in [&set.latin, &set.cjk] {
-            for w in 0..3 {
-                let face = group[w].as_ref().and_then(load_face).or_else(|| group.iter().flatten().find_map(load_face));
-                match face {
-                    Some(f) => faces.push(f),
-                    None => return Err("no usable font found".into()),
-                }
-            }
+            faces.extend(by_weight(group).ok_or("no usable font found")?);
         }
+        faces.extend(by_weight(&set.rounded_cjk).unwrap_or_default());
         let units = faces.iter().map(|f| f.units_per_em() as f32).collect();
-        Ok(Self { faces, units, shaped: HashMap::new(), glyphs: HashMap::new() })
+        Ok(Self { faces, units, rounded: false, shaped: HashMap::new(), glyphs: HashMap::new() })
     }
 
     fn pick(&self, c: char, weight: Weight) -> u8 {
         let latin = weight.index();
-        if self.faces[latin].glyph_index(c).is_some() { latin as u8 } else { (3 + latin) as u8 }
+        if self.faces[latin].glyph_index(c).is_some() {
+            return latin as u8;
+        }
+        let round = 6 + latin;
+        if self.rounded && round < self.faces.len() && self.faces[round].glyph_index(c).is_some() {
+            return round as u8;
+        }
+        (3 + latin) as u8
     }
 
     fn shape(&mut self, text: &str, weight: Weight) -> Rc<Shaped> {
-        let key = (text.to_string(), weight);
+        let key = (text.to_string(), weight, self.rounded);
         if let Some(s) = self.shaped.get(&key) {
             return s.clone();
         }

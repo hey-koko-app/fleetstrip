@@ -14,11 +14,13 @@ pub struct FaceSource {
 }
 
 /// Faces for the three weights the screens use (medium, semibold, bold):
-/// one set for Latin text and digits, one for Chinese.
+/// one set for Latin text and digits, one for Chinese, and one for Chinese in
+/// a rounded design where the system has one.
 #[derive(Default)]
 pub struct FontSet {
     pub latin: [Option<FaceSource>; 3],
     pub cjk: [Option<FaceSource>; 3],
+    pub rounded_cjk: [Option<FaceSource>; 3],
 }
 
 /// Maps a font file once and keeps it for the life of the process. A CJK

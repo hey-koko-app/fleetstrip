@@ -59,7 +59,9 @@ fn named(postscript_names: [&str; 3]) -> [Option<FaceSource>; 3] {
 }
 
 /// SF Pro Rounded for Latin text and digits (the look of the system's rounded
-/// design), PingFang SC for Chinese. Both ship with macOS; nothing is bundled.
+/// design), PingFang SC for Chinese, Yuanti SC for rounded Chinese. All come
+/// with macOS; nothing is bundled. Yuanti is one of the fonts the system
+/// downloads, so it may be missing; then PingFang stands in for it.
 pub fn font_set() -> FontSet {
     let rounded = ["/System/Library/Fonts/SFNSRounded.ttf", "/System/Library/Fonts/SFNS.ttf"]
         .iter()
@@ -71,7 +73,8 @@ pub fn font_set() -> FontSet {
     if cjk.iter().all(Option::is_none) {
         cjk = named(["HiraginoSansGB-W3", "HiraginoSansGB-W6", "HiraginoSansGB-W6"]);
     }
-    FontSet { latin, cjk }
+    let rounded_cjk = named(["STYuanti-SC-Regular", "STYuanti-SC-Bold", "STYuanti-SC-Bold"]);
+    FontSet { latin, cjk, rounded_cjk }
 }
 
 /// The user's languages in order of preference, such as ["zh-Hans-CN", "en-US"].
