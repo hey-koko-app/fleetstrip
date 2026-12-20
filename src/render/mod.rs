@@ -490,6 +490,25 @@ impl Canvas {
         }
     }
 
+    /// A disc of `radius` shaded from its middle out: `stops` are (0 to 1 of the radius, colour).
+    pub fn shaded_dot(&mut self, x: f32, y: f32, radius: f32, stops: &[(f32, Rgba)]) {
+        let stops = stops.iter().map(|&(at, c)| GradientStop::new(at, c.color())).collect();
+        let center = Point::from_xy(x, y);
+        if let (Some(shader), Some(path)) = (
+            RadialGradient::new(center, 0.0, center, radius, stops, SpreadMode::Pad, Transform::identity()),
+            PathBuilder::from_circle(x, y, radius),
+        ) {
+            self.pixmap.fill_path(&path, &shaded(shader), FillRule::Winding, self.transform(), None);
+        }
+    }
+
+    /// A circle's line.
+    pub fn circle(&mut self, x: f32, y: f32, radius: f32, width: f32, c: Rgba) {
+        if let Some(path) = PathBuilder::from_circle(x, y, radius) {
+            self.stroke(&path, c, width, LineCap::Butt);
+        }
+    }
+
     pub fn dot(&mut self, x: f32, y: f32, radius: f32, c: Rgba, glow: bool) {
         if glow {
             self.glow(x, y, radius, c, self.theme.glow);
