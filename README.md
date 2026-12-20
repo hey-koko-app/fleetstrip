@@ -26,7 +26,9 @@ NVIDIA DGX Sparks.
 - **Light**: about 3% of one CPU core and 40 MB of memory on a Mac mini. No
   drivers, no admin rights.
 - **Read-only**: it only ever reads from your machines, and goes online only
-  for the weather, stocks, Claude Usage and Codex Usage widgets, once you add one.
+  for the widgets that need to, once you add one: weather, sunrise and sunset,
+  air quality, stocks, Claude and Codex usage, and a clock's city it does not
+  know.
 - **English and 简体中文, light and dark.**
 
 ## Widgets
