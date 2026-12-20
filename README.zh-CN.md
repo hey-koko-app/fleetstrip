@@ -143,6 +143,16 @@
 <br>天气
 </td>
 <td width="33%" valign="top">
+<img src="docs/images/widgets/sun.webp" alt="日出日落" width="75%">
+<br>日出日落
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/air-quality.webp" alt="空气质量" width="75%">
+<br>空气质量
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
 <img src="docs/images/widgets/stocks.webp" alt="股票" width="75%">
 <br>股票
 </td>
@@ -150,14 +160,10 @@
 <img src="docs/images/widgets/countdown.webp" alt="倒计时" width="75%">
 <br>倒计时
 </td>
-</tr>
-<tr>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/media.webp" alt="图片和视频" width="75%">
 <br>图片和视频
 </td>
-<td width="33%"></td>
-<td width="33%"></td>
 </tr>
 </table>
 
@@ -167,6 +173,8 @@
 | **机群** | 机群概况、按名字指定的一台机器，或者其余所有机器，放不下时轮流显示 |
 | **LLM 推理** | 你的模型服务：每秒生成多少 token、正在处理和排队的请求、首字延迟、缓存命中 |
 | **天气** | 任意城市的天气预报，来自 Open-Meteo |
+| **日出日落** | 任意城市的日出日落时间，以及太阳此刻的位置 |
+| **空气质量** | 任意城市的空气质量指数、颗粒物和气体，以及前后 24 小时的变化 |
 | **股票** | 任意代码的行情，来自 Yahoo 财经 |
 | **倒计时** | 距离新年或你定的日期还有几天，最后一天精确到秒 |
 | **Claude Code** | 本机的 Claude Code 会话，有会话回复时亮起，可选系统通知或提示音 |

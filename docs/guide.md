@@ -12,7 +12,8 @@ how to install it, see the [README](../README.md).
 - [Widgets and layouts](#widgets-and-layouts)
 - [Each widget](#each-widget): [World Clock](#world-clock),
   [LLM Serving](#llm-serving), [Pictures & Videos](#pictures--videos),
-  [Weather](#weather), [Stocks](#stocks), [Countdown](#countdown), [Claude Code](#claude-code),
+  [Weather](#weather), [Sunrise & Sunset](#sunrise--sunset), [Air Quality](#air-quality),
+  [Stocks](#stocks), [Countdown](#countdown), [Claude Code](#claude-code),
   [Claude Usage](#claude-usage), [Claude Tokens](#claude-tokens),
   [Codex](#codex), [Codex Usage](#codex-usage), [Codex Tokens](#codex-tokens)
 
@@ -193,6 +194,8 @@ widgets never overlap. Each desktop has its own layout of each picture.
 | Other Machines: the rest, taking turns when they do not fit | any, from 2×2 |
 | LLM Serving | 4×1, 2×2, 4×2, 4×3, 4×4 |
 | Weather | 2×2, 4×2, 4×4 |
+| Sunrise & Sunset | 2×1, 4×1, 2×2, 4×2, 4×4 |
+| Air Quality | 2×1, 4×1, 2×2, 4×2, 4×4 |
 | Stocks | 2×1, 4×1, 2×2, 4×2, 4×3, 4×4 |
 | Countdown | 2×1, 4×1, 2×2, 4×2 |
 | Claude Code | 4×1, 2×2, 4×2, 4×3, 4×4, 4×6, 8×2, 8×3, 8×4 |
@@ -220,7 +223,7 @@ square), and the panel follows each change:
 
 ### What is read, and when
 
-What a widget needs (weather, quotes, the time zones of clocks' cities,
+What a widget needs (weather, air quality, quotes, the time zones of clocks' cities,
 Claude's usage and tokens, the Claude Code sessions, Codex's threads, usage and
 tokens, pictures and videos) is read
 only while it is on show: on the
@@ -369,6 +372,31 @@ looked up by name, then its forecast is read every 15 minutes.
 unit = "auto"    # auto (as in Language & Region), celsius, fahrenheit
 ```
 
+### Sunrise & Sunset
+
+<img src="images/widgets/sun.webp" alt="Sunrise & Sunset" width="400">
+
+When the sun rises and sets, and the sun's way through the day: a curve over
+the horizon, lit while the sun is up, with the sun where it is now. A full card
+also tells when the sun next rises or sets, how long the day is, and how much
+longer or shorter tomorrow is. Where the sun does not rise or set (polar night,
+midnight sun) it says so. The times come with the weather's forecast for the
+same city, from Open-Meteo, so a weather widget for the city reads nothing more.
+
+### Air Quality
+
+<img src="images/widgets/air-quality.webp" alt="Air Quality" width="400">
+
+The air quality index now, in the colour and words of its band, on a gauge of
+the six bands; beside it PM2.5, PM10, ozone and nitrogen dioxide; and on a full
+card the index each hour from a day ago to a day ahead. From Open-Meteo's
+[air quality service](https://open-meteo.com/en/docs/air-quality-api), read
+every half hour. The index is the US EPA's AQI; China's index has the same six
+bands, whose Chinese names the widget uses.
+
+Both take a city as the weather does: **City…** while editing, or `city` in
+the settings file; left out, the city of this Mac's time zone.
+
 ### Stocks
 
 <img src="images/widgets/stocks.webp" alt="Stocks" width="400">
@@ -385,7 +413,7 @@ exchanges' quotes are delayed.
 rising = "auto"  # the colour of a rise: auto (red in Chinese, as markets in China show it, green otherwise), green, red
 ```
 
-Weather and quotes are read over https with the system's `curl`, and only while
+Weather, air quality and quotes are read over https with the system's `curl`, and only while
 such a widget is on show.
 
 ### Countdown

@@ -150,6 +150,16 @@ Every widget on its own:
 <br>Weather
 </td>
 <td width="33%" valign="top">
+<img src="docs/images/widgets/sun.webp" alt="Sunrise &amp; Sunset" width="75%">
+<br>Sunrise &amp; Sunset
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/air-quality.webp" alt="Air Quality" width="75%">
+<br>Air Quality
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
 <img src="docs/images/widgets/stocks.webp" alt="Stocks" width="75%">
 <br>Stocks
 </td>
@@ -157,14 +167,10 @@ Every widget on its own:
 <img src="docs/images/widgets/countdown.webp" alt="Countdown" width="75%">
 <br>Countdown
 </td>
-</tr>
-<tr>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/media.webp" alt="Pictures &amp; Videos" width="75%">
 <br>Pictures &amp; Videos
 </td>
-<td width="33%"></td>
-<td width="33%"></td>
 </tr>
 </table>
 
@@ -174,6 +180,8 @@ Every widget on its own:
 | **Fleet** | A summary line, one machine by name, or all the others, taking turns when they do not fit |
 | **LLM Serving** | Your model servers: tokens per second, running and queued requests, time to first token, cache hits |
 | **Weather** | The forecast for any city, from Open-Meteo |
+| **Sunrise & Sunset** | When the sun rises and sets in any city, and where it is now |
+| **Air Quality** | The air quality index of any city, its particles and gases, and the day before and after |
 | **Stocks** | Quotes for any symbols, from Yahoo Finance |
 | **Countdown** | The days until New Year's Day or a date of your own, to the second on the last day |
 | **Claude Code** | The Claude Code sessions on this Mac, lighting up when one replies, with a notification or sound if you like |
