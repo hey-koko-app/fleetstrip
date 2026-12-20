@@ -1,7 +1,7 @@
 //! The menu bar app: an icon with a menu, the floating window, and the engine
 //! behind them; editing layouts and desktops in the floating window.
 
-use crate::config::{self, Appearance, ReplySettings, Language, Orientation, WindowKind, WindowSettings};
+use crate::config::{self, Appearance, FontSettings, ReplySettings, Language, Orientation, WindowKind, WindowSettings};
 use crate::desktop::{self, Desktop};
 use crate::editor::{Editor, Target};
 use crate::engine::{Engine, Frame, Move, PanelState, Replies, Status};
@@ -62,6 +62,14 @@ struct Items {
     new_desktop: MenuItem,
     appearance: Submenu,
     appearances: Vec<(Appearance, CheckMenuItem)>,
+    /// The fonts: the Chinese ones offered and one of the user's own, then the same for letters and digits.
+    font: Submenu,
+    font_chinese: MenuItem,
+    chinese_fonts: Vec<(&'static str, CheckMenuItem)>,
+    chinese_other: CheckMenuItem,
+    font_latin: MenuItem,
+    latin_fonts: Vec<(&'static str, CheckMenuItem)>,
+    latin_other: CheckMenuItem,
     language: Submenu,
     languages: Vec<(Language, CheckMenuItem)>,
     settings: MenuItem,
@@ -123,6 +131,20 @@ impl Items {
                 (Appearance::Light, CheckMenuItem::new(t.light, true, false, None)),
                 (Appearance::Dark, CheckMenuItem::new(t.dark, true, false, None)),
             ],
+            font: Submenu::new(t.font, true),
+            font_chinese: MenuItem::new(t.font_chinese, false, None),
+            // A font this Mac does not have is shown, but cannot be chosen.
+            chinese_fonts: CHINESE_FONTS
+                .iter()
+                .map(|&(family, chinese)| (family, CheckMenuItem::new((t.named)(family, chinese), platform::font_family(family).is_some(), false, None)))
+                .collect(),
+            chinese_other: CheckMenuItem::new(t.font_other, true, false, None),
+            font_latin: MenuItem::new(t.font_latin, false, None),
+            latin_fonts: LATIN_FONTS
+                .iter()
+                .map(|&family| (family, CheckMenuItem::new(family, platform::font_family(family).is_some(), false, None)))
+                .collect(),
+            latin_other: CheckMenuItem::new(t.font_other, true, false, None),
             language: Submenu::new(t.language, true),
             languages,
             settings: MenuItem::new(t.edit_settings, true, None),
@@ -152,6 +174,15 @@ impl Items {
         for (_, item) in &self.appearances {
             let _ = self.appearance.append(item);
         }
+        let _ = self.font.append(&self.font_chinese);
+        for (_, item) in &self.chinese_fonts {
+            let _ = self.font.append(item);
+        }
+        let _ = self.font.append_items(&[&self.chinese_other, &PredefinedMenuItem::separator(), &self.font_latin]);
+        for (_, item) in &self.latin_fonts {
+            let _ = self.font.append(item);
+        }
+        let _ = self.font.append(&self.latin_other);
         let _ = self.language.append(&self.languages[0].1);
         let _ = self.language.append(&PredefinedMenuItem::separator());
         for (_, item) in &self.languages[1..] {
@@ -191,6 +222,7 @@ impl Items {
             &self.claude,
             &self.codex,
             &self.appearance,
+            &self.font,
             &self.language,
             &PredefinedMenuItem::separator(),
             &self.settings,
@@ -247,6 +279,12 @@ impl Items {
                 Appearance::Light => t.light,
                 Appearance::Dark => t.dark,
             });
+        }
+        self.font.set_text(t.font);
+        self.font_chinese.set_text(t.font_chinese);
+        self.font_latin.set_text(t.font_latin);
+        for (i, (family, item)) in self.chinese_fonts.iter().enumerate() {
+            item.set_text((t.named)(family, CHINESE_FONTS[i].1));
         }
         self.language.set_text(t.language);
         self.languages[0].1.set_text(t.match_system);
@@ -310,6 +348,44 @@ impl Items {
                 item.set_checked(*l == s.language);
             }
         }
+        if changed(|a, b| a.font == b.font && a.lang == b.lang) {
+            self.check_fonts(t, &s.font);
+        }
+    }
+
+    /// Checks the fonts in use: one listed, or the item for others, named.
+    fn check_fonts(&self, t: &Strings, font: &FontSettings) {
+        let check = |items: &[(&str, CheckMenuItem)], other: &CheckMenuItem, chosen: &str| {
+            let listed = items.iter().any(|(f, _)| f.eq_ignore_ascii_case(chosen));
+            for (f, item) in items {
+                item.set_checked(f.eq_ignore_ascii_case(chosen));
+            }
+            other.set_checked(!listed);
+            other.set_text(if listed { t.font_other.to_string() } else { (t.font_other_named)(chosen) });
+        };
+        check(&self.chinese_fonts, &self.chinese_other, &font.chinese);
+        check(&self.latin_fonts, &self.latin_other, &font.latin);
+    }
+
+    /// The fonts as they are, and as they would be with the font of item `id`
+    /// chosen; for an item of a font not listed, the name asked for.
+    fn font_for(&self, t: &Strings, id: &MenuId) -> Option<(FontSettings, Option<FontSettings>)> {
+        let now = self.shown.as_ref().map(|s| s.font.clone()).unwrap_or_default();
+        let mut chosen = now.clone();
+        if let Some((f, _)) = self.chinese_fonts.iter().find(|(_, i)| i.id() == id) {
+            chosen.chinese = f.to_string();
+        } else if let Some((f, _)) = self.latin_fonts.iter().find(|(_, i)| i.id() == id) {
+            chosen.latin = f.to_string();
+        } else if id == self.chinese_other.id() {
+            let name = ask_font(t, t.font_chinese_title, &now.chinese);
+            return Some((now.clone(), name.map(|chinese| FontSettings { chinese, ..now })));
+        } else if id == self.latin_other.id() {
+            let name = ask_font(t, t.font_latin_title, &now.latin);
+            return Some((now.clone(), name.map(|latin| FontSettings { latin, ..now })));
+        } else {
+            return None;
+        }
+        Some((now, Some(chosen)))
     }
 
     /// The desktops, the one chosen checked, and a line when its fallback is shown instead.
@@ -450,6 +526,38 @@ fn connected_line(t: &Strings, identity: Option<&Identity>) -> String {
         parts.extend(id.serial.as_deref().map(t.panel_serial));
     }
     parts.join(" · ")
+}
+
+/// The Chinese fonts the menu offers: their family names, and what they are called in Chinese.
+const CHINESE_FONTS: [(&str, &str); 8] = [
+    ("Yuanti SC", "圆体"),
+    ("PingFang SC", "苹方"),
+    ("Hiragino Sans GB", "冬青黑体"),
+    ("Lantinghei SC", "兰亭黑"),
+    ("Songti SC", "宋体"),
+    ("Kaiti SC", "楷体"),
+    ("Hannotate SC", "手札体"),
+    ("HanziPen SC", "翩翩体"),
+];
+
+/// The fonts for letters and digits the menu offers.
+const LATIN_FONTS: [&str; 5] = ["SF Pro Rounded", "New York", "Avenir Next", "Helvetica Neue", "SF Mono"];
+
+/// Asks for a font not in the menu by its family name, until one installed is
+/// named. Its name as the system writes it; None if cancelled.
+fn ask_font(t: &Strings, title: &str, current: &str) -> Option<String> {
+    let (mut message, mut text) = (t.font_message.to_string(), current.to_string());
+    loop {
+        let answer = platform::ask_text(title, &message, &text, t.ok, t.cancel)?;
+        let answer = answer.trim();
+        if answer.is_empty() {
+            return None;
+        }
+        match platform::font_family(answer) {
+            Some(family) => return Some(family),
+            None => (message, text) = ((t.font_not_found)(answer), answer.to_string()),
+        }
+    }
 }
 
 /// The panel's brightness in percent where there is no slider, from the menu.
@@ -1042,6 +1150,12 @@ pub fn run() -> ! {
                         item.set_checked(*other == a);
                     }
                     eng.set_appearance(a);
+                } else if let Some((now, chosen)) = items.font_for(lang.strings(), &e.id) {
+                    // A click toggles the item it is on: check what is chosen, or what was.
+                    items.check_fonts(lang.strings(), chosen.as_ref().unwrap_or(&now));
+                    if let Some(f) = chosen {
+                        eng.set_font(f);
+                    }
                 } else if let Some(l) = items.language_for(&e.id) {
                     for (other, item) in &items.languages {
                         item.set_checked(*other == l);

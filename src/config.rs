@@ -48,6 +48,7 @@ pub enum Appearance {
 pub struct Settings {
     pub language: Language,
     pub appearance: Appearance,
+    pub font: FontSettings,
     /// The desktop chosen, by name; the first when none has this name.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub current_desktop: String,
@@ -88,6 +89,28 @@ impl TemperatureUnit {
             TemperatureUnit::Celsius => false,
             TemperatureUnit::Fahrenheit => true,
         }
+    }
+}
+
+/// The fonts every widget writes in, by their family names as Font Book shows
+/// them. One missing from this Mac falls back to the default.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FontSettings {
+    /// For Chinese.
+    pub chinese: String,
+    /// For letters and digits.
+    pub latin: String,
+}
+
+impl FontSettings {
+    pub const CHINESE: &str = "Yuanti SC";
+    pub const LATIN: &str = "SF Pro Rounded";
+}
+
+impl Default for FontSettings {
+    fn default() -> Self {
+        Self { chinese: Self::CHINESE.into(), latin: Self::LATIN.into() }
     }
 }
 
@@ -452,6 +475,7 @@ mod tests {
         let s = Settings {
             language: Language::ZhHans,
             appearance: Appearance::Dark,
+            font: FontSettings { chinese: "Songti SC".into(), latin: "New York".into() },
             display: DisplaySettings { orientation: Orientation::Vertical, rotate_180: true, ..Default::default() },
             window: WindowSettings { show: WindowKind::Square, size: 25, position: Some((1200, -40)) },
             machines: vec![

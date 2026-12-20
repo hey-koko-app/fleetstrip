@@ -22,59 +22,138 @@ use std::path::{Path, PathBuf};
 #[link(name = "CoreText", kind = "framework")]
 unsafe extern "C" {
     static kCTFontURLAttribute: CFStringRef;
-    fn CTFontCreateWithName(name: CFStringRef, size: f64, matrix: *const c_void) -> CFTypeRef;
-    fn CTFontCopyPostScriptName(font: CFTypeRef) -> CFStringRef;
-    fn CTFontCopyAttribute(font: CFTypeRef, attribute: CFStringRef) -> CFTypeRef;
+    static kCTFontNameAttribute: CFStringRef;
+    static kCTFontFamilyNameAttribute: CFStringRef;
+    static kCTFontTraitsAttribute: CFStringRef;
+    fn CTFontManagerCopyAvailableFontFamilyNames() -> CFTypeRef;
+    fn CTFontDescriptorCreateWithAttributes(attributes: CFTypeRef) -> CFTypeRef;
+    fn CTFontDescriptorCreateMatchingFontDescriptors(descriptor: CFTypeRef, mandatory: CFTypeRef) -> CFTypeRef;
+    fn CTFontDescriptorCopyAttribute(descriptor: CFTypeRef, attribute: CFStringRef) -> CFTypeRef;
 }
 
 #[link(name = "ServiceManagement", kind = "framework")]
 unsafe extern "C" {}
 
-/// Where an installed font lives. None if CoreText would substitute another font.
-fn font_file(postscript_name: &str) -> Option<PathBuf> {
-    let name = cf::string(postscript_name);
-    // SAFETY: CoreText calls with valid arguments; results are owned by Cf.
-    unsafe {
-        let font = Cf::owned(CTFontCreateWithName(name.ptr() as CFStringRef, 12.0, std::ptr::null()))?;
-        let actual = Cf::owned(CTFontCopyPostScriptName(font.ptr()) as CFTypeRef)?;
-        if cf::to_string(actual.ptr()).as_deref() != Some(postscript_name) {
-            return None;
-        }
-        let url = Cf::owned(CTFontCopyAttribute(font.ptr(), kCTFontURLAttribute))?;
-        let mut buf = [0u8; 1024];
-        if CFURLGetFileSystemRepresentation(url.ptr() as CFURLRef, 1, buf.as_mut_ptr(), buf.len() as _) == 0 {
-            return None;
-        }
-        let end = buf.iter().position(|&b| b == 0)?;
-        Some(PathBuf::from(String::from_utf8_lossy(&buf[..end]).into_owned()))
+/// The file a CFURL points to.
+fn url_path(url: CFTypeRef) -> Option<PathBuf> {
+    let mut buf = [0u8; 1024];
+    // SAFETY: url is a CFURL; the buffer is as long as said.
+    if unsafe { CFURLGetFileSystemRepresentation(url as CFURLRef, 1, buf.as_mut_ptr(), buf.len() as _) } == 0 {
+        return None;
     }
+    let end = buf.iter().position(|&b| b == 0)?;
+    Some(PathBuf::from(String::from_utf8_lossy(&buf[..end]).into_owned()))
 }
 
-fn named(postscript_names: [&str; 3]) -> [Option<FaceSource>; 3] {
-    postscript_names.map(|n| {
-        let path = font_file(n)?;
-        let index = collection_index(&path, n)?;
-        Some(FaceSource { path, index, weight: None })
-    })
+/// The fonts of the system's own design, which it keeps out of its list of
+/// families: their file, and the weights to set on it for medium, semibold and
+/// bold. SF Pro itself is not among them: its letters are made in a form the
+/// text drawing here cannot read.
+const SYSTEM_FAMILIES: [(&str, &str, [f32; 3]); 3] = [
+    ("SF Pro Rounded", "/System/Library/Fonts/SFNSRounded.ttf", [508.0, 590.8, 700.0]),
+    ("New York", "/System/Library/Fonts/NewYork.ttf", [500.0, 600.0, 700.0]),
+    ("SF Mono", "/System/Library/Fonts/SFNSMono.ttf", [500.0, 600.0, 700.0]),
+];
+
+/// The installed font families, as the system names them; read again when `fresh`.
+fn families(fresh: bool) -> Vec<String> {
+    use std::sync::Mutex;
+    static LIST: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let Ok(mut list) = LIST.lock() else { return Vec::new() };
+    if fresh || list.is_empty() {
+        // SAFETY: the array returned is owned by Cf; its items are borrowed from it.
+        if let Some(names) = Cf::owned(unsafe { CTFontManagerCopyAvailableFontFamilyNames() }) {
+            *list = cf::items(names.ptr()).into_iter().filter_map(cf::to_string).collect();
+        }
+    }
+    list.clone()
 }
 
-/// SF Pro Rounded for Latin text and digits (the look of the system's rounded
-/// design), PingFang SC for Chinese, Yuanti SC for rounded Chinese. All come
-/// with macOS; nothing is bundled. Yuanti is one of the fonts the system
-/// downloads, so it may be missing; then PingFang stands in for it.
-pub fn font_set() -> FontSet {
-    let rounded = ["/System/Library/Fonts/SFNSRounded.ttf", "/System/Library/Fonts/SFNS.ttf"]
-        .iter()
-        .map(PathBuf::from)
-        .find(|p| p.exists());
-    // Medium, Semibold and Bold as named in the font.
-    let latin = [508.0, 590.8, 700.0].map(|w| rounded.clone().map(|path| FaceSource { path, index: 0, weight: Some(w) }));
-    let mut cjk = named(["PingFangSC-Medium", "PingFangSC-Semibold", "PingFangSC-Semibold"]);
-    if cjk.iter().all(Option::is_none) {
-        cjk = named(["HiraginoSansGB-W3", "HiraginoSansGB-W6", "HiraginoSansGB-W6"]);
+/// The family name of an installed font as the system writes it, for `name`
+/// written in any case. None if there is no such font.
+pub fn font_family(name: &str) -> Option<String> {
+    let name = name.trim();
+    if let Some((family, path, _)) = SYSTEM_FAMILIES.iter().find(|(f, _, _)| f.eq_ignore_ascii_case(name)) {
+        return Path::new(path).exists().then(|| family.to_string());
     }
-    let rounded_cjk = named(["STYuanti-SC-Regular", "STYuanti-SC-Bold", "STYuanti-SC-Bold"]);
-    FontSet { latin, cjk, rounded_cjk }
+    let find = |list: Vec<String>| list.into_iter().find(|f| f.eq_ignore_ascii_case(name));
+    // Asked of CoreText only for a family it lists: for a few other names it stalls.
+    find(families(false)).or_else(|| find(families(true)))
+}
+
+/// A font family's faces for medium, semibold and bold: of the weights it has,
+/// the nearest to each, a lighter one rather than a heavier. None if the
+/// family is not installed.
+fn family_faces(name: &str) -> Option<[Option<FaceSource>; 3]> {
+    use core_foundation_sys::base::kCFAllocatorDefault;
+    use core_foundation_sys::dictionary::{CFDictionaryCreate, kCFTypeDictionaryKeyCallBacks, kCFTypeDictionaryValueCallBacks};
+    let family = font_family(name)?;
+    if let Some((_, path, weights)) = SYSTEM_FAMILIES.iter().find(|(f, _, _)| *f == family) {
+        return Some(weights.map(|w| Some(FaceSource { path: PathBuf::from(path), index: 0, weight: Some(w) })));
+    }
+    let value = cf::string(&family);
+    // SAFETY: CoreText calls with valid arguments; results are owned by Cf, items borrowed from them.
+    let faces: Vec<(String, PathBuf, f64)> = unsafe {
+        let keys = [kCTFontFamilyNameAttribute as *const c_void];
+        let values = [value.ptr()];
+        let attributes = Cf::owned(CFDictionaryCreate(
+            kCFAllocatorDefault,
+            keys.as_ptr(),
+            values.as_ptr(),
+            1,
+            &kCFTypeDictionaryKeyCallBacks,
+            &kCFTypeDictionaryValueCallBacks,
+        ) as CFTypeRef)?;
+        let descriptor = Cf::owned(CTFontDescriptorCreateWithAttributes(attributes.ptr()))?;
+        let matches = Cf::owned(CTFontDescriptorCreateMatchingFontDescriptors(descriptor.ptr(), std::ptr::null()))?;
+        cf::items(matches.ptr())
+            .into_iter()
+            .filter_map(|d| {
+                let name = cf::to_string(Cf::owned(CTFontDescriptorCopyAttribute(d, kCTFontNameAttribute))?.ptr())?;
+                let path = url_path(Cf::owned(CTFontDescriptorCopyAttribute(d, kCTFontURLAttribute))?.ptr())?;
+                let traits = Cf::owned(CTFontDescriptorCopyAttribute(d, kCTFontTraitsAttribute))?;
+                let weight = cf::to_f64(cf::get(traits.ptr(), "NSCTFontWeightTrait")).unwrap_or(0.0);
+                // Italic, expanded and condensed faces left out.
+                let symbolic = cf::to_i64(cf::get(traits.ptr(), "NSCTFontSymbolicTrait")).unwrap_or(0);
+                (symbolic & (1 | 1 << 5 | 1 << 6) == 0).then_some((name, path, weight))
+            })
+            .collect()
+    };
+    // Medium, semibold and bold as CoreText weighs them, and as a variable font's axis does.
+    let wanted = [(0.23, 500.0), (0.30, 600.0), (0.40, 700.0)];
+    let off = |weight: f64, target: f64| if weight > target { (weight - target) * 1.5 } else { target - weight };
+    let chosen = wanted.map(|(target, axis)| {
+        let (name, path, _) = faces.iter().min_by(|a, b| off(a.2, target).total_cmp(&off(b.2, target)))?;
+        let collection = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ttc") || e.eq_ignore_ascii_case("otc"));
+        let index = collection_index(path, name).or((!collection).then_some(0))?;
+        Some(FaceSource { path: path.clone(), index, weight: Some(axis) })
+    });
+    chosen.iter().any(Option::is_some).then_some(chosen)
+}
+
+/// The fonts `fonts` names, each as the default where it is missing; and PingFang
+/// SC for the characters the Chinese font lacks. All come with macOS, or
+/// are installed by the user: nothing is bundled. Yuanti SC, the default for
+/// Chinese, is one of the fonts the system downloads, so it may be missing
+/// at first; PingFang stands in for it until then.
+pub fn font_set(fonts: &crate::config::FontSettings) -> FontSet {
+    use crate::config::FontSettings;
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    static FOUND: Mutex<Option<HashMap<FontSettings, FontSet>>> = Mutex::new(None);
+    if let Some(set) = FOUND.lock().ok().and_then(|f| f.as_ref()?.get(fonts).cloned()) {
+        return set;
+    }
+    let pingfang = || family_faces("PingFang SC").or_else(|| family_faces("Hiragino Sans GB"));
+    let set = FontSet {
+        latin: family_faces(&fonts.latin).or_else(|| family_faces(FontSettings::LATIN)).or_else(|| family_faces("Helvetica Neue")).unwrap_or_default(),
+        cjk: family_faces(&fonts.chinese).or_else(|| family_faces(FontSettings::CHINESE)).or_else(pingfang).unwrap_or_default(),
+        fallback: pingfang().unwrap_or_default(),
+    };
+    if let Ok(mut found) = FOUND.lock() {
+        found.get_or_insert_with(HashMap::new).insert(fonts.clone(), set.clone());
+    }
+    set
 }
 
 /// The user's languages in order of preference, such as ["zh-Hans-CN", "en-US"].

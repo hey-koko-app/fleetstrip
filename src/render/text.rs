@@ -1,8 +1,9 @@
-//! Text: picks a font per character (Latin face first, CJK face for the rest,
-//! a rounded one while `rounded` is set and the system has one),
+//! Text: picks a font per character (the Latin face first, the Chinese face
+//! for the rest, and a fallback for what that lacks),
 //! shapes runs with rustybuzz (tabular digits), and draws glyphs from a cache of
 //! small coverage bitmaps so each one is rasterized only once.
 
+use crate::config::FontSettings;
 use crate::theme::Rgba;
 use crate::platform::{self, FaceSource};
 use rustybuzz::ttf_parser::{GlyphId, OutlineBuilder, Tag};
@@ -57,16 +58,18 @@ struct GlyphKey {
 }
 
 pub struct Fonts {
-    /// Latin faces by weight, then CJK faces by weight, then rounded CJK
-    /// faces by weight if there are any.
+    /// The fonts asked for.
+    pub chosen: FontSettings,
+    /// Latin faces by weight, then Chinese faces by weight, then fallback
+    /// faces by weight if the Chinese font is not the fallback itself.
     faces: Vec<Face<'static>>,
     units: Vec<f32>,
-    /// Whether Chinese is drawn in the rounded faces.
-    pub rounded: bool,
-    shaped: HashMap<(String, Weight, bool), Rc<Shaped>>,
+    shaped: HashMap<(String, Weight), Rc<Shaped>>,
     glyphs: HashMap<GlyphKey, Rc<Bitmap>>,
 }
 
+/// A face of a font file, at its weight; None if its letters cannot be read,
+/// as for a font made in a form this reader does not know.
 fn load_face(src: &FaceSource) -> Option<Face<'static>> {
     let data = platform::map_file(&src.path)?;
     let mut face = Face::from_slice(data, src.index)?;
@@ -75,6 +78,8 @@ fn load_face(src: &FaceSource) -> Option<Face<'static>> {
             face.set_variations(&[Variation { tag: Tag::from_bytes(b"wght"), value: w }]);
         }
     }
+    let probe = ['0', 'A', '中'].into_iter().find_map(|c| face.glyph_index(c))?;
+    face.outline_glyph(probe, &mut Pen { b: PathBuilder::new(), scale: 1.0, dx: 0.0 })?;
     Some(face)
 }
 
@@ -85,32 +90,29 @@ fn by_weight(set: &[Option<FaceSource>; 3]) -> Option<Vec<Face<'static>>> {
 }
 
 impl Fonts {
-    /// Loads the faces this platform provides. Fails only if no usable font exists at all.
-    pub fn load() -> Result<Self, String> {
-        let set = platform::font_set();
+    /// Loads the faces of the fonts `chosen` names, or of the defaults where
+    /// they are missing. Fails only if no usable font exists at all.
+    pub fn load(chosen: &FontSettings) -> Result<Self, String> {
+        let set = platform::font_set(chosen);
         let mut faces = Vec::new();
         for group in [&set.latin, &set.cjk] {
             faces.extend(by_weight(group).ok_or("no usable font found")?);
         }
-        faces.extend(by_weight(&set.rounded_cjk).unwrap_or_default());
+        if set.fallback != set.cjk {
+            faces.extend(by_weight(&set.fallback).unwrap_or_default());
+        }
         let units = faces.iter().map(|f| f.units_per_em() as f32).collect();
-        Ok(Self { faces, units, rounded: false, shaped: HashMap::new(), glyphs: HashMap::new() })
+        Ok(Self { chosen: chosen.clone(), faces, units, shaped: HashMap::new(), glyphs: HashMap::new() })
     }
 
     fn pick(&self, c: char, weight: Weight) -> u8 {
-        let latin = weight.index();
-        if self.faces[latin].glyph_index(c).is_some() {
-            return latin as u8;
-        }
-        let round = 6 + latin;
-        if self.rounded && round < self.faces.len() && self.faces[round].glyph_index(c).is_some() {
-            return round as u8;
-        }
-        (3 + latin) as u8
+        let w = weight.index();
+        let has = |face: usize| self.faces.get(face).is_some_and(|f| f.glyph_index(c).is_some());
+        [w, 3 + w, 6 + w].into_iter().find(|&face| has(face)).unwrap_or(3 + w) as u8
     }
 
     fn shape(&mut self, text: &str, weight: Weight) -> Rc<Shaped> {
-        let key = (text.to_string(), weight, self.rounded);
+        let key = (text.to_string(), weight);
         if let Some(s) = self.shaped.get(&key) {
             return s.clone();
         }
@@ -271,3 +273,4 @@ fn blit(pm: &mut Pixmap, b: &Bitmap, x: i32, y: i32, color: Rgba) {
         }
     }
 }
+

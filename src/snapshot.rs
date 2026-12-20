@@ -236,6 +236,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
     for (out, items, (w, h)) in jobs {
         let mut canvas = Canvas::scaled(w, h, scale)?;
         canvas.set_theme(theme);
+        // Sample pictures in the default fonts, so that they come out the same on any Mac.
+        if !demo {
+            canvas.set_fonts(&settings.font);
+        }
         // The first picture or frame of each media widget, read now.
         let media: crate::media::Book = crate::layout::arrange(board, &items)
             .into_iter()

@@ -46,13 +46,6 @@ fn title(c: &mut Canvas, r: Rect, text: &str) {
 }
 
 pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, r: Rect) {
-    // Chinese in a rounded design: softer, more like a calendar on the wall.
-    c.rounded_chinese(true);
-    card(c, t, d, r);
-    c.rounded_chinese(false);
-}
-
-fn card(c: &mut Canvas, t: &Strings, d: &Data, r: Rect) {
     c.plain_card(r);
     let th = c.theme();
     let today = d.now.day_number();

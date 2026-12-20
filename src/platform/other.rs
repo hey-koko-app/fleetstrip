@@ -5,7 +5,8 @@ use crate::config::WindowSettings;
 use crate::floating::Event;
 use std::path::{Path, PathBuf};
 
-pub fn font_set() -> FontSet {
+/// The fonts named are not looked for yet: the ports fill this in.
+pub fn font_set(_fonts: &crate::config::FontSettings) -> FontSet {
     let candidates = [
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Medium.ttc",
         "/usr/share/fonts/noto-cjk/NotoSansCJK-Medium.ttc",
@@ -16,7 +17,12 @@ pub fn font_set() -> FontSet {
         .map(PathBuf::from)
         .find(|p| p.exists())
         .map(|path| FaceSource { path, index: 0, weight: None });
-    FontSet { latin: [face.clone(), face.clone(), face.clone()], cjk: [face.clone(), face.clone(), face], rounded_cjk: Default::default() }
+    FontSet { latin: [face.clone(), face.clone(), face.clone()], cjk: [face.clone(), face.clone(), face], fallback: Default::default() }
+}
+
+/// The family name of an installed font, as the system writes it. None: not looked for yet.
+pub fn font_family(_name: &str) -> Option<String> {
+    None
 }
 
 /// From LANGUAGE, LC_ALL or LANG, for example "zh_CN.UTF-8".

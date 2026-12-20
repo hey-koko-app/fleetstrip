@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 
 /// One face in a font file, with the weight to select on a variable font.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FaceSource {
     pub path: PathBuf,
     pub index: u32,
@@ -14,13 +14,13 @@ pub struct FaceSource {
 }
 
 /// Faces for the three weights the screens use (medium, semibold, bold):
-/// one set for Latin text and digits, one for Chinese, and one for Chinese in
-/// a rounded design where the system has one.
-#[derive(Default)]
+/// one set for Latin text and digits, one for Chinese, and one for the
+/// characters the Chinese font lacks.
+#[derive(Clone, Default)]
 pub struct FontSet {
     pub latin: [Option<FaceSource>; 3],
     pub cjk: [Option<FaceSource>; 3],
-    pub rounded_cjk: [Option<FaceSource>; 3],
+    pub fallback: [Option<FaceSource>; 3],
 }
 
 /// Maps a font file once and keeps it for the life of the process. A CJK
@@ -65,7 +65,7 @@ pub use macos::menu_slider::MenuSlider;
 pub use macos::video::{Animation, Video};
 #[cfg(target_os = "macos")]
 pub use macos::{
-    ask_text, ask_to_notify, bold_menu_text, confirm, choose_media, decode_image, fahrenheit, font_set, host_app, keep_awake, login_item, notify,
+    ask_text, ask_to_notify, bold_menu_text, confirm, choose_media, decode_image, fahrenheit, font_family, font_set, host_app, keep_awake, login_item, notify,
     open_for_editing, play_sound, preferred_languages, program_path, set_login_item, system_dark, utc_offset,
 };
 
@@ -73,7 +73,7 @@ pub use macos::{
 mod other;
 #[cfg(not(target_os = "macos"))]
 pub use other::{
-    Animation, FloatingWindow, Video, ask_text, ask_to_notify, confirm, choose_media, decode_image, fahrenheit, font_set, host_app, keep_awake,
+    Animation, FloatingWindow, Video, ask_text, ask_to_notify, confirm, choose_media, decode_image, fahrenheit, font_family, font_set, host_app, keep_awake,
     login_item, notify, open_for_editing, play_sound, preferred_languages, program_path, set_login_item, system_dark, utc_offset,
 };
 

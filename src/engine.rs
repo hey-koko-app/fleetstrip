@@ -8,7 +8,7 @@ use crate::claude_usage;
 use crate::codex;
 use crate::media;
 use crate::desktop::{self, Desktop};
-use crate::config::{Appearance, ReplySettings, Language, Orientation, Store, WindowKind, WindowSettings};
+use crate::config::{Appearance, FontSettings, ReplySettings, Language, Orientation, Store, WindowKind, WindowSettings};
 use crate::feeds::{air, stocks, weather};
 use crate::fleet::{Fleet, ssh};
 use crate::floating;
@@ -50,6 +50,7 @@ pub struct Status {
     pub brightness: u32,
     pub language: Language,
     pub appearance: Appearance,
+    pub font: FontSettings,
     /// The language in use, with `Language::Auto` resolved.
     pub lang: Lang,
     pub window: WindowSettings,
@@ -96,6 +97,7 @@ enum Command {
     Brightness(u32),
     Language(Language),
     Appearance(Appearance),
+    Font(FontSettings),
     Window(WindowKind),
     WindowSize(u32),
     WindowMoved((i32, i32)),
@@ -170,6 +172,7 @@ impl Engine {
                             }
                             Ok(Command::Language(l)) => w.change(|s| s.language = l),
                             Ok(Command::Appearance(a)) => w.change(|s| s.appearance = a),
+                            Ok(Command::Font(f)) => w.change(|s| s.font = f),
                             Ok(Command::Window(k)) => w.change(|s| s.window.show = k),
                             Ok(Command::WindowSize(n)) => w.change(|s| s.window.size = n),
                             Ok(Command::WindowMoved(p)) => {
@@ -262,6 +265,10 @@ impl Engine {
 
     pub fn set_appearance(&self, appearance: Appearance) {
         let _ = self.tx.send(Command::Appearance(appearance));
+    }
+
+    pub fn set_font(&self, font: FontSettings) {
+        let _ = self.tx.send(Command::Font(font));
     }
 
     pub fn set_window(&self, kind: WindowKind) {
@@ -704,6 +711,7 @@ impl Worker {
             brightness: s.brightness(),
             language: s.language,
             appearance: s.appearance,
+            font: s.font.clone(),
             lang: self.lang,
             window: s.window.clone(),
             desktops: self.desktops.iter().map(|d| d.name.clone()).collect(),
@@ -900,6 +908,7 @@ impl Worker {
     /// edited with the editor's marks over it, or the calibration picture.
     fn paint(&self, canvas: &mut Canvas, board: Board, calibrating: bool, edit: Option<&EditView>) {
         canvas.set_theme(Theme::get(self.mode()));
+        canvas.set_fonts(&self.store.current.font);
         let strings = self.lang.strings();
         if calibrating {
             screens::calibration(canvas, strings);

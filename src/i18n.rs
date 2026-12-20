@@ -323,6 +323,16 @@ pub struct Strings {
     pub window_square: &'static str,
     pub appearance: &'static str,
     pub language: &'static str,
+    /// The menu of fonts: its two parts, the item for a font not listed, and a dialog for one.
+    pub font: &'static str,
+    pub font_chinese: &'static str,
+    pub font_latin: &'static str,
+    pub font_other: &'static str,
+    pub font_other_named: fn(&str) -> String,
+    pub font_chinese_title: &'static str,
+    pub font_latin_title: &'static str,
+    pub font_message: &'static str,
+    pub font_not_found: fn(&str) -> String,
     pub match_system: &'static str,
     pub light: &'static str,
     pub dark: &'static str,
@@ -823,6 +833,15 @@ pub static EN: Strings = Strings {
     window_square: "Square (This Mac Only)",
     appearance: "Appearance",
     language: "Language",
+    font: "Font",
+    font_chinese: "Chinese",
+    font_latin: "Letters & Digits",
+    font_other: "Other…",
+    font_other_named: |f| format!("Other: {f}…"),
+    font_chinese_title: "Font for Chinese",
+    font_latin_title: "Font for Letters & Digits",
+    font_message: "A font's family name as Font Book shows it, such as Songti SC or Avenir Next.",
+    font_not_found: |f| format!("No font called “{f}” is installed. Write the family name as Font Book shows it, such as Songti SC."),
     match_system: "Match System",
     light: "Light",
     dark: "Dark",
@@ -986,6 +1005,11 @@ pub static EN: Strings = Strings {
 # show      off, strip (the panel's picture) or square (a square picture)
 # size      75, 50 or 25 (percent of 1920 x 400 or 400 x 400 points)
 # position  where it was left: [x, y] in points from the top left of the main screen
+#
+# [font]    the fonts every widget writes in, by their family names as Font Book shows them;
+#           one not installed falls back to the default
+# chinese   for Chinese: Yuanti SC (the default), PingFang SC, Songti SC, Kaiti SC ...
+# latin     for letters and digits: SF Pro Rounded (the default), New York, Avenir Next, SF Mono ...
 #
 # [weather]
 # unit      auto (as in the system's Language & Region settings), celsius or fahrenheit
@@ -1354,6 +1378,15 @@ pub static ZH_HANS: Strings = Strings {
     window_square: "方块（仅本机）",
     appearance: "外观",
     language: "语言",
+    font: "字体",
+    font_chinese: "中文",
+    font_latin: "英文和数字",
+    font_other: "其他…",
+    font_other_named: |f| format!("其他：{f}…"),
+    font_chinese_title: "中文字体",
+    font_latin_title: "英文和数字的字体",
+    font_message: "字体册里显示的字体名称（字体族），例如 Songti SC、Avenir Next。",
+    font_not_found: |f| format!("没有安装名为“{f}”的字体。请填字体册里显示的字体名称，例如 Songti SC。"),
     match_system: "跟随系统",
     light: "浅色",
     dark: "深色",
@@ -1514,6 +1547,10 @@ pub static ZH_HANS: Strings = Strings {
 # show      off（关闭）、strip（横条，与 USB 屏幕相同）、square（方块）
 # size      75、50 或 25（1920 x 400 或 400 x 400 点的百分比）
 # position  上次放的位置：[x, y]，从主屏幕左上角算起，单位为点
+#
+# [font]    所有小组件用的字体，写字体册里显示的字体名称（字体族）；没有安装的用默认字体
+# chinese   中文：Yuanti SC（圆体，默认）、PingFang SC（苹方）、Songti SC（宋体）、Kaiti SC（楷体）……
+# latin     英文和数字：SF Pro Rounded（默认）、New York、Avenir Next、SF Mono……
 #
 # [weather]
 # unit      auto（跟随系统的“语言与地区”）、celsius（摄氏）或 fahrenheit（华氏）
