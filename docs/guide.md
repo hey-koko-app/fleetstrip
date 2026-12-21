@@ -6,7 +6,8 @@ how to install it, see the [README](../README.md).
 [中文](guide.zh-CN.md)
 
 - [The menu](#the-menu)
-- [Settings](#settings)
+- [The settings window](#the-settings-window)
+- [The settings file](#the-settings-file)
 - [The fleet](#the-fleet)
 - [Desktops](#desktops)
 - [Widgets and layouts](#widgets-and-layouts)
@@ -22,36 +23,36 @@ how to install it, see the [README](../README.md).
 ## The menu
 
 FleetStrip lives in the menu bar. Its menu shows whether the panel and the
-machines are connected, with the panel's model and serial number, and offers:
+machines are connected, with the panel's model and serial number (cut short
+where the line gets long; the settings window has it all), and offers:
 
-- **Show Calibration Picture**: three coloured lines on every edge and an arrow
-  pointing up, to check the picture fits and is the right way round.
-- **Panel Orientation**: horizontal (the default), or vertical for a panel
-  standing on its end. Standing, the picture is 400 × 1920: this Mac on top,
-  then the fleet's line and one card per machine, one under the other. It
-  expects the panel turned a quarter clockwise from lying; turned the other
-  way, also choose Rotate Picture 180°.
-- **Rotate Picture 180°**: for a panel mounted upside down.
-- **Brightness**: the panel's brightness, a slider from 10% to 100% (90% at
-  first); the panel follows as it is dragged. The panel cannot dim its own
-  backlight, so FleetStrip darkens the picture itself, as Thermalright's app
-  does: black stays as black as the panel shows it, and the panel uses as
-  much power.
-- **Floating Window**: off, the strip (the panel's picture) or a square, at
-  75%, 50% or 25% of 1920 × 400 or 400 × 400 points. It stays above other
-  windows without taking the focus and works without a panel. Drag it
-  anywhere; near an edge of the screen it snaps to it. Swipe sideways on it to
-  go to another desktop. Right-click it (or Control-click) for this menu.
-- **Desktop**: the desktops, to choose one, the previous and next ones, and
-  **New Desktop…**; see [Desktops](#desktops).
+- **Desktop**: the desktops, to choose one, and **New Desktop…**; see
+  [Desktops](#desktops).
+- **Previous Desktop** (⌃⌥⌘←) and **Next Desktop** (⌃⌥⌘→). The shortcuts work
+  whichever app is in front.
+- **Floating Window**: turns the floating window on, as it last was, or off.
 - **Edit Layout…**: arrange the widgets and the desktops; see
   [Widgets and layouts](#widgets-and-layouts).
-- **Claude Code**: a macOS notification, or a sound, when a Claude Code session
-  replies. Both are off until you choose them.
-- **Codex**: the same when a Codex thread replies.
-- **Appearance**: match the system, light or dark.
-- **Font**: the fonts every widget writes in, one for Chinese and one for
-  letters and digits. For Chinese: Yuanti SC (rounded, the default), PingFang SC,
+- **Settings…**: opens the [settings window](#the-settings-window).
+
+Right-click the floating window (or Control-click it) for the same menu.
+
+Only one program can drive the panel at a time, so quit any other panel
+software first.
+
+## The settings window
+
+Choose **Settings…** in the menu. Every change applies at once.
+
+**General**
+
+- **Panel**: whether the panel is connected, its model and its serial number, in
+  full; select the text to copy it.
+- **Language**: match the system, English or 简体中文.
+- **Appearance** of the panel and the floating window: match the system, light
+  or dark.
+- **Font for Chinese** and **Font for letters & digits**: the fonts every widget
+  writes in. For Chinese: Yuanti SC (rounded, the default), PingFang SC,
   Hiragino Sans GB, Lantinghei SC, Songti SC, Kaiti SC, Hannotate SC or HanziPen
   SC; for letters and digits: SF Pro Rounded (the default), New York, Avenir
   Next, Helvetica Neue or SF Mono. **Other…** takes any font installed on this
@@ -60,17 +61,54 @@ machines are connected, with the panel's model and serial number, and offers:
   SC are among the fonts macOS downloads by itself, and Font Book downloads
   them at once. Until a font is there, the default stands in for it, and PingFang SC for
   any character the Chinese font lacks.
-- **Language**: match the system, English or 简体中文.
-- **Edit Settings…**: opens the settings file. Changes apply within a few seconds.
-- **Start at Login**.
+- **Start at login**.
+- **Edit Settings File…**: opens the [settings file](#the-settings-file), where
+  the machines and a few more settings are listed.
 
-Only one program can drive the panel at a time, so quit any other panel
-software first.
+**Panel**
 
-## Settings
+- **Brightness**: the panel's brightness, a slider from 10% to 100% (90% at
+  first); the panel follows as it is dragged. The panel cannot dim its own
+  backlight, so FleetStrip darkens the picture itself, as Thermalright's app
+  does: black stays as black as the panel shows it, and the panel uses as
+  much power.
+- **Orientation**: horizontal (the default), or vertical for a panel
+  standing on its end. Standing, the picture is 400 × 1920: this Mac on top,
+  then the fleet's line and one card per machine, one under the other. It
+  expects the panel turned a quarter clockwise from lying; turned the other
+  way, also choose Rotate picture 180°.
+- **Rotate picture 180°**: for a panel mounted upside down.
+- **Show Calibration Picture**: three coloured lines on every edge and an arrow
+  pointing up, to check the picture fits and is the right way round.
 
-Settings live in `~/.config/fleetstrip/settings.toml`, read by both the app
-and the `fleetstrip` command. (Settings from earlier versions, in
+**Floating Window**
+
+- **Show**: off, the strip (the panel's picture) or a square.
+- **Size**: 75%, 50% or 25% of 1920 × 400 or 400 × 400 points.
+- **Opacity**: 100% (the default), 75%, 50% or 25%. Less, and what is under the
+  window shows through. While you edit a layout the window is always opaque.
+
+The window stays above other windows, except the settings window while you use
+that, without taking the focus, and works without a panel. Drag it anywhere; near an edge of the screen it snaps to it. Swipe
+sideways on it to go to another desktop.
+
+**Desktops**
+
+- **Take turns**, and the **desktops that take turns**: have the desktops come
+  on one after another; see [Desktops](#desktops).
+
+**Notifications**
+
+- **Claude Code**: a macOS notification, or a sound, when a Claude Code session
+  replies. Both are off until you choose them.
+- **Codex**: the same when a Codex thread replies.
+
+## The settings file
+
+The settings window writes to `~/.config/fleetstrip/settings.toml`, read by both
+the app and the `fleetstrip` command. You can also edit it by hand, with **Edit
+Settings File…** in the window's General tab: changes apply within a few
+seconds. (Settings from earlier versions, in
 `~/Library/Application Support/FleetStrip`, are copied there once.)
 
 ```toml
@@ -87,6 +125,7 @@ smooth_video = true          # false: videos at 10 frames a second, colour kept 
 [window]
 show = "off"           # off, strip, square
 size = 50              # 75, 50, 25
+opacity = 100          # 100, 75, 50, 25: less shows what is under the window
 ```
 
 The settings for single widgets are with each widget below.
@@ -168,16 +207,18 @@ two, **Fleet** (this Mac next to the machines) and **This Mac** (this Mac
 alone); add as many as you like, such as one for your Claude Code sessions and
 one for a folder of photos.
 
-- **Switch** in the menu's **Desktop** submenu, or swipe sideways with two
-  fingers on the floating window (a mouse's wheel works too): fingers to the
-  left, or the wheel turned down, for the next one. The old picture moves
+- **Switch** with ⌃⌥⌘← and ⌃⌥⌘→ (Control-Option-Command and an arrow key) in
+  any app; in the menu, with **Previous Desktop** and **Next Desktop** or by
+  name in the **Desktop** submenu; or by swiping sideways with two fingers on
+  the floating window (a mouse's wheel works too): fingers to the left, or the
+  wheel turned down, for the next one. The old picture moves
   aside and fades as the new one comes in (from the right for the next
   desktop, from the left for the one before), at 25 pictures a second, and the
   new desktop's name shows at the bottom for a moment, with a dot for each
   desktop.
-- **Take turns**: under **Desktop ▸ Take Turns**, have the desktops come on one
-  after another, every 5, 10 or 20 minutes, always coming in from the right.
-  Uncheck there the desktops that should sit out. Choosing a desktop that sits
+- **Take turns**: in the settings window's **Desktops** tab, have the desktops
+  come on one after another, every 5, 10 or 20 minutes, always coming in from
+  the right. Uncheck there the desktops that should sit out. Choosing a desktop that sits
   out keeps it on until you choose another; any desktop chosen by hand gets a
   full turn before the next comes. Desktops do not take turns while a layout
   is edited.
@@ -507,8 +548,8 @@ records are read, never a conversation, and nothing leaves the Mac.
 A session that stops working has replied: its row and the widget's border light
 up, blinking for the first ten seconds, until you write to it again or click it
 in the floating window, or for half an hour at most. A click also brings its app to the front (for an
-editor, the window with the session's folder). The menu's **Claude Code**
-submenu adds a notification or a sound for each reply:
+editor, the window with the session's folder). The settings window's
+**Notifications** tab adds a notification or a sound for each reply:
 
 ```toml
 [claude]
@@ -577,8 +618,8 @@ leaves the Mac.
 A thread whose task ends has replied, as in the Claude Code widget: its row and
 the widget's border light up, blinking for the first ten seconds, until you
 give it a new task or click it in the floating window, or for half an hour at
-most. A click also opens the thread in the Codex app. The menu's **Codex**
-submenu adds a notification or a sound for each reply:
+most. A click also opens the thread in the Codex app. The settings window's
+**Notifications** tab adds a notification or a sound for each reply:
 
 ```toml
 [codex]

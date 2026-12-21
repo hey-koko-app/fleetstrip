@@ -98,7 +98,8 @@ to the gallery in both READMEs, in the group its menu puts it in.
 | `src/output.rs` | Rotation, padding and JPEG encoding ([mozjpeg](https://crates.io/crates/mozjpeg)) |
 | `src/engine.rs` | The once-a-second loop |
 | `src/floating.rs` | Size of the floating window and where it snaps (the window itself is in `src/platform/`) |
-| `src/app.rs` | Menu bar icon and menu ([tray-icon](https://crates.io/crates/tray-icon)) |
+| `src/settings_window.rs` | What the settings window offers and tells the app (the window itself is in `src/platform/`) |
+| `src/app.rs` | Menu bar icon and menu ([tray-icon](https://crates.io/crates/tray-icon)), and what the choices in them and in the settings window do |
 | `src/platform/` | What differs per operating system |
 
 ## Translations
