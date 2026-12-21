@@ -227,8 +227,10 @@ pub struct Canvas {
     base: Option<Pixmap>,
     base_key: String,
     reuse_base: bool,
-    /// The picture as it was before a switch to another, faded out over the new one.
+    /// The picture as it was before a switch to another, and the new one as
+    /// it was first drawn, while the one goes and the other comes.
     held: Option<Pixmap>,
+    incoming: Option<Pixmap>,
     /// Where the pixmap's top left corner is in the layout: not (0, 0) while
     /// drawing on a layer, which covers only part of it.
     origin: (f32, f32),
@@ -258,6 +260,7 @@ impl Canvas {
             base_key: String::new(),
             reuse_base: false,
             held: None,
+            incoming: None,
             origin: (0.0, 0.0),
             in_layer: false,
             moving: false,
@@ -329,29 +332,61 @@ impl Canvas {
         self.base_key = layout;
     }
 
-    /// Keeps the picture as it is now, to fade it out over the next ones.
+    /// Keeps the picture as it is now, to take it away as the next one comes.
     pub fn hold(&mut self) {
         self.held = Some(self.pixmap.clone());
+        self.incoming = None;
     }
 
-    /// Slides the held picture out and this one in, `k` of the way from 0 to
-    /// 1: for `way` 1 the held one leaves to the left and this one comes in
-    /// from the right, for -1 the other way round. At 1, lets the held one go.
+    /// Lets go of a held picture, and of the new one kept.
+    pub fn drop_held(&mut self) {
+        (self.held, self.incoming) = (None, None);
+    }
+
+    /// Whether a held picture is going while a new one, already drawn once, comes.
+    pub fn sliding(&self) -> bool {
+        self.held.is_some() && self.incoming.is_some()
+    }
+
+    /// Takes the held picture away as the new one comes, `k` of the way from 0
+    /// to 1: the held one moves a quarter of the width aside and fades, then
+    /// the new one moves in from as far the other side and comes up. For
+    /// `way` 1 the held one goes to the left and the new one comes from the
+    /// right; for -1 the other way round. Small moves and fades look smooth
+    /// at the panel's few pictures a second, as a whole width sliding by
+    /// would not. The new picture is the one drawn when this is first called,
+    /// kept, so that later steps need not draw it again. At 1, lets both go
+    /// and leaves the new one.
     pub fn slide_held(&mut self, k: f32, way: i32) {
-        if k >= 1.0 {
-            self.held = None;
+        let same = |p: &Pixmap| p.width() == self.pixmap.width() && p.height() == self.pixmap.height();
+        if self.held.as_ref().is_none_or(|h| !same(h)) {
+            (self.held, self.incoming) = (None, None);
             return;
         }
-        let Some(held) = self.held.as_ref().filter(|h| h.width() == self.pixmap.width() && h.height() == self.pixmap.height()) else {
+        if self.incoming.as_ref().is_none_or(|p| !same(p)) {
+            self.incoming = Some(self.pixmap.clone());
+        }
+        let (Some(held), Some(incoming)) = (self.held.take(), self.incoming.take()) else { return };
+        if k >= 1.0 {
+            self.pixmap.data_mut().copy_from_slice(incoming.data());
             return;
-        };
-        let w = self.pixmap.width() as i32;
-        let way = if way < 0 { -1 } else { 1 };
-        let shift = (k.max(0.0) * w as f32).round() as i32 * way;
-        let new = self.pixmap.clone();
-        let paint = PixmapPaint { quality: FilterQuality::Nearest, ..Default::default() };
-        self.pixmap.draw_pixmap(-shift, 0, held.as_ref(), &paint, Transform::identity(), None);
-        self.pixmap.draw_pixmap(way * w - shift, 0, new.as_ref(), &paint, Transform::identity(), None);
+        }
+        let k = k.max(0.0);
+        let travel = self.pixmap.width() as f32 / 4.0 * if way < 0 { -1.0 } else { 1.0 };
+        // Little of either half way: the two pictures hardly show through each other.
+        let going = (1.0 - k / 0.55).clamp(0.0, 1.0);
+        let coming = ((k - 0.45) / 0.55).clamp(0.0, 1.0);
+        self.background();
+        let mut paint = PixmapPaint { quality: FilterQuality::Nearest, ..Default::default() };
+        if going > 0.0 {
+            paint.opacity = going;
+            self.pixmap.draw_pixmap((-travel * k).round() as i32, 0, held.as_ref(), &paint, Transform::identity(), None);
+        }
+        if coming > 0.0 {
+            paint.opacity = coming;
+            self.pixmap.draw_pixmap((travel * (1.0 - k)).round() as i32, 0, incoming.as_ref(), &paint, Transform::identity(), None);
+        }
+        (self.held, self.incoming) = (Some(held), Some(incoming));
     }
 
     /// Forgets the kept cards, for a picture drawn without `begin`.
@@ -859,22 +894,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_desktop_slides_in_as_the_one_before_slides_out() {
-        let at = |way: i32, k: f32, x: u32| {
+    fn a_desktop_comes_in_as_the_one_before_goes() {
+        // The one before red on its left half only, the new one blue.
+        let at = |way: i32, steps: &[f32], x: u32| {
             let mut c = Canvas::new(200, 20).unwrap();
-            c.pixmap.fill(tiny_skia::Color::from_rgba8(255, 0, 0, 255));
+            c.pixmap.fill(tiny_skia::Color::from_rgba8(0, 0, 0, 255));
+            c.fill_rect(Rect::new(0.0, 0.0, 100.0, 20.0), Rgba::hex(0xFF0000));
             c.hold();
             c.pixmap.fill(tiny_skia::Color::from_rgba8(0, 0, 255, 255));
-            c.slide_held(k, way);
+            for &k in steps {
+                c.slide_held(k, way);
+            }
             let p = c.pixmap.pixel(x, 10).unwrap();
-            if p.red() == 255 { "before" } else { "after" }
+            (p.red(), p.blue())
         };
-        // Three tenths of the way to the next: the one before on the left, the new one coming in from the right.
-        assert_eq!((at(1, 0.3, 10), at(1, 0.3, 130), at(1, 0.3, 150)), ("before", "before", "after"));
-        // To the one before: the new one comes in from the left.
-        assert_eq!((at(-1, 0.3, 10), at(-1, 0.3, 50), at(-1, 0.3, 150)), ("after", "after", "before"));
-        // At the end, only the new one, and the old one let go.
-        assert_eq!(at(1, 1.0, 10), "after");
+        // Early on, the one before, moving aside: to the left for the next desktop, to the right for the one before.
+        assert!(at(1, &[0.2], 40).0 > 150);
+        assert!(at(1, &[0.2], 95).0 < 60, "{:?}", at(1, &[0.2], 95));
+        assert!(at(-1, &[0.2], 105).0 > 150);
+        // Late on, the new one, drawn once at the start and kept.
+        assert!(at(1, &[0.0, 0.9], 40).1 > 200);
+        // At the end, the new one alone, and nothing held.
+        let mut c = Canvas::new(200, 20).unwrap();
+        c.hold();
+        c.pixmap.fill(tiny_skia::Color::from_rgba8(0, 0, 255, 255));
+        c.slide_held(0.5, 1);
+        c.slide_held(1.0, 1);
+        assert_eq!(c.pixmap.pixel(10, 10).unwrap().blue(), 255);
+        assert!(!c.sliding());
     }
 
     #[test]

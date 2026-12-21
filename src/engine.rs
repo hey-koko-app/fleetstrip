@@ -359,8 +359,12 @@ impl Engine {
 /// The time between pictures while only the wave through a working Claude Code
 /// session's words moves: five a second, which it is smooth enough at.
 const WAVE_FRAME: Duration = Duration::from_millis(200);
-/// How long the picture of a desktop left takes to slide out as the new one slides in.
+/// How long the picture of a desktop left takes to go as the new one comes in.
 const SLIDE: Duration = Duration::from_millis(700);
+/// The time between pictures meanwhile: as often as the panel shows them, at
+/// most 25 a second, which it manages with colour at half resolution, as
+/// these pictures always have it.
+const SLIDE_FRAME: Duration = Duration::from_millis(40);
 /// How long the new desktop's name shows, the last part fading out.
 const TOAST: Duration = Duration::from_millis(1600);
 const TOAST_FADE: Duration = Duration::from_millis(400);
@@ -907,10 +911,18 @@ impl Worker {
             || self.widgets_moving.get()
     }
 
+    /// Whether the desktop on show is coming in, the one before going.
+    fn sliding(&self) -> bool {
+        self.switched.is_some_and(|t| t.elapsed() < SLIDE + SLIDE_FRAME)
+    }
+
     /// The time between pictures while one moves, or None: every `frame_time`
     /// while `moving`; only a wave runs through a working session's words in
     /// the Claude Code or Codex widget, every `WAVE_FRAME`.
     fn frame_gap(&self) -> Option<Duration> {
+        if self.sliding() {
+            return Some(SLIDE_FRAME);
+        }
         if self.moving() {
             return Some(self.frame_time());
         }
@@ -963,8 +975,9 @@ impl Worker {
         if s.brightness() < 100 && self.calibrate_until.is_none() {
             output::dim(rgba.to_mut(), s.brightness());
         }
-        // While a picture moves, colour at half resolution: the panel decodes such pictures twice as fast.
-        let smooth = s.display.smooth_video && self.calibrate_until.is_none() && self.moving();
+        // While a picture moves, colour at half resolution: the panel decodes such
+        // pictures twice as fast. Always while a desktop comes in, smooth video or not.
+        let smooth = self.calibrate_until.is_none() && (self.sliding() || (s.display.smooth_video && self.moving()));
         let chroma = if smooth { output::Chroma::Half } else { output::Chroma::Full };
         let Some(jpeg) = output::jpeg(&rgba, w, h, chroma) else { return };
         let encoded = Instant::now();
@@ -1030,10 +1043,13 @@ impl Worker {
                 screens::overlay(canvas, v);
             }
             None => {
-                let items = self.items(board);
-                screens::draw(canvas, strings, &data, board, &items);
-                if items.is_empty() {
-                    screens::empty(canvas, strings);
+                // While a desktop comes in, its picture as first drawn moves: it is not drawn again.
+                if !(self.switched.is_some() && canvas.sliding()) {
+                    let items = self.items(board);
+                    screens::draw(canvas, strings, &data, board, &items);
+                    if items.is_empty() {
+                        screens::empty(canvas, strings);
+                    }
                 }
                 self.paint_switch(canvas);
             }
@@ -1043,15 +1059,16 @@ impl Worker {
         }
     }
 
-    /// Over a desktop just switched to: the one before sliding out as it slides in, and the new one's name.
+    /// Over a desktop just switched to: the one before going as the new one comes in, and its name.
     fn paint_switch(&self, canvas: &mut Canvas) {
         let Some(e) = self.switched.map(|t| t.elapsed()) else {
-            canvas.slide_held(1.0, self.slide);
+            canvas.drop_held();
             return;
         };
+        // Easing in and out along a sine: gentle at both ends, and never fast.
         let p = (e.as_secs_f32() / SLIDE.as_secs_f32()).min(1.0);
-        let eased = if p < 0.5 { 4.0 * p * p * p } else { 1.0 - (2.0 - 2.0 * p).powi(3) / 2.0 };
-        canvas.slide_held(if p >= 1.0 { 1.0 } else { eased }, self.slide);
+        let eased = if p >= 1.0 { 1.0 } else { (1.0 - (std::f32::consts::PI * p).cos()) / 2.0 };
+        canvas.slide_held(eased, self.slide);
         let index = self.showing();
         if let (true, Some(d)) = (e < TOAST, self.desktops.get(index)) {
             let opacity = (TOAST - e).as_secs_f32() / TOAST_FADE.as_secs_f32();
