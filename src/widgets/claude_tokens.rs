@@ -1,6 +1,6 @@
 //! The Claude and Codex tokens widgets: how many tokens Claude Code or Codex
 //! used on this Mac today, what Claude's would cost at API prices, and the
-//! last seven days.
+//! last seven and thirty days.
 
 use super::{Data, NARROW, ONE_ROW, TWO_ROWS, fit, s};
 use crate::claude_tokens::{Count, DAYS, Stats};
@@ -121,30 +121,34 @@ fn line(c: &mut Canvas, t: &Strings, look: &Look, today: &Count, r: Rect) {
     c.text_max(&output, l, r.y + 66.0, s(size).color(th.ink3), right - l - cw - 10.0);
 }
 
-/// A card one row high and four wide: today, the seven days, today's cost or output.
+/// A card one row high and four wide: today, the seven days, the thirty, today's cost or output.
 fn cells(c: &mut Canvas, t: &Strings, look: &Look, stats: &Stats, r: Rect) {
     let th = c.theme();
     let (l, right) = (r.x + 18.0, r.max_x() - 18.0);
-    let w = (right - l - 32.0) / 3.0;
+    const GAP: f32 = 12.0;
     let today = &stats.days[0];
     let (n0, u0) = (t.token_count)(today.total());
     let (n1, u1) = (t.token_count)(sum(&stats.days).total());
-    let third = if look.priced {
+    let (n2, u2) = (t.token_count)(stats.month.total());
+    let last = if look.priced {
         (t.tokens_api, dollars(today), "")
     } else {
         let (n, unit) = (t.token_count)(today.output);
         (t.tokens_output, n, unit)
     };
-    let cells = [(t.tokens_today, n0, u0), (t.tokens_week, n1, u1), third];
+    let cells = [(t.tokens_today, n0, u0), (t.tokens_week, n1, u1), (t.tokens_month, n2, u2), last];
+    let w = (right - l - GAP * (cells.len() as f32 - 1.0)) / cells.len() as f32;
+    // The labels all at the size the longest fits at.
+    let size = cells.iter().map(|(label, ..)| fit(c, label, &[15.0, 14.0, 13.0, 12.0], Weight::Medium, w)).fold(15.0, f32::min);
     for (i, (label, number, unit)) in cells.into_iter().enumerate() {
-        let x = l + (w + 16.0) * i as f32;
+        let x = l + (w + GAP) * i as f32;
         let lx = if i == 0 {
             c.dot(x + 4.0, r.y + 24.0, 4.0, look.color, false);
             x + 14.0
         } else {
             x
         };
-        c.text_max(label, lx, r.y + 30.0, s(15.0).color(th.ink2), w - (lx - x));
+        c.text_max(label, lx, r.y + 30.0, s(size).color(th.ink2), w - (lx - x));
         c.value_fit(&number, unit, x, r.y + 66.0, &[(26.0, 16.0), (22.0, 14.0), (19.0, 12.0)], w, th.ink, Align::Left);
     }
 }
@@ -238,16 +242,30 @@ fn wide(c: &mut Canvas, t: &Strings, look: &Look, stats: &Stats, weekday: u32, r
     }
 }
 
-/// The last seven days as bars, today at the right, under a line with their sum.
+/// The last seven days as bars, today at the right, under their sum and that
+/// of the last thirty: on one line, or on two where that is too narrow.
 fn week(c: &mut Canvas, t: &Strings, look: &Look, stats: &Stats, weekday: u32, r: Rect) {
     let th = c.theme();
-    let total = sum(&stats.days);
-    let mut caption = format!("{} {}", t.tokens_week, tokens(t, total.total()));
-    if look.priced {
-        caption = format!("{caption} · {}", dollars(&total));
-    }
-    c.text_max(&caption, r.x, r.y + 14.0, s(14.0).color(th.ink3), r.w);
-    let (top, base) = (r.y + 26.0, r.max_y() - 22.0);
+    let caption = |label: &str, n: &Count| match look.priced {
+        true => format!("{label} {} · {}", tokens(t, n.total()), dollars(n)),
+        false => format!("{label} {}", tokens(t, n.total())),
+    };
+    let (week, month) = (caption(t.tokens_week, &sum(&stats.days)), caption(t.tokens_month, &stats.month));
+    let widths = [&week, &month].map(|text| c.text_width(text, 14.0, Weight::Medium));
+    let below = if widths[0] + 16.0 + widths[1] <= r.w {
+        let st = s(14.0).color(th.ink3);
+        c.text(&week, r.x, r.y + 14.0, st);
+        c.text(&month, r.max_x(), r.y + 14.0, st.right());
+        0.0
+    } else {
+        // Both at the size the longer fits at.
+        let longer = if widths[1] > widths[0] { &month } else { &week };
+        let st = s(fit(c, longer, &[14.0, 13.0, 12.0, 11.0], Weight::Medium, r.w)).color(th.ink3);
+        c.text_max(&week, r.x, r.y + 14.0, st, r.w);
+        c.text_max(&month, r.x, r.y + 33.0, st, r.w);
+        19.0
+    };
+    let (top, base) = (r.y + 26.0 + below, r.max_y() - 22.0);
     let most = stats.days.iter().map(Count::total).max().unwrap_or(0).max(1);
     let gap = (r.w * 0.04).clamp(4.0, 10.0);
     let bw = (r.w - gap * (DAYS as f32 - 1.0)) / DAYS as f32;
