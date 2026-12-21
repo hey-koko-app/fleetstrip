@@ -1,7 +1,7 @@
 //! The menu bar app: an icon with a menu, the floating window, and the engine
 //! behind them; editing layouts and desktops in the floating window.
 
-use crate::config::{self, Appearance, FontSettings, ReplySettings, Language, Orientation, WindowKind, WindowSettings};
+use crate::config::{self, Appearance, FontSettings, ReplySettings, Language, Orientation, TemperatureUnit, WindowKind, WindowSettings};
 use crate::desktop::{self, Desktop};
 use crate::editor::{Editor, Target};
 use crate::engine::{Engine, Frame, Move, PanelState, Replies, Status};
@@ -493,6 +493,8 @@ enum Action {
     Remove(usize),
     Machine(usize, String),
     City(usize),
+    /// The unit of a weather widget's temperatures.
+    WeatherUnit(usize, TemperatureUnit),
     Cities(usize),
     CountdownTitle(usize),
     CountdownDate(usize),
@@ -654,7 +656,15 @@ fn edit_menu(t: &Strings, e: &Editor, target: Target, units: &[String], desktops
                     }
                     let _ = menu.append(&machines);
                 }
-                Widget::Weather { .. } | Widget::Sun { .. } | Widget::AirQuality { .. } | Widget::Sky { .. } | Widget::AnalogClock { .. } => {
+                Widget::Weather { unit, .. } => {
+                    let _ = menu.append(&item(t.set_city, true, Action::City(i)));
+                    let units = Submenu::new(t.temperature_unit, true);
+                    for u in TemperatureUnit::ALL {
+                        let _ = units.append(&check((t.temperature_unit_name)(u), true, u == *unit, Action::WeatherUnit(i, u)));
+                    }
+                    let _ = menu.append(&units);
+                }
+                Widget::Sun { .. } | Widget::AirQuality { .. } | Widget::Sky { .. } | Widget::AnalogClock { .. } => {
                     let _ = menu.append(&item(t.set_city, true, Action::City(i)));
                 }
                 Widget::WorldClock { .. } => {
@@ -931,6 +941,10 @@ pub fn run() -> ! {
                         Action::Size(i, size) => ed.editor.resize(i, size),
                         Action::Remove(i) => ed.editor.remove(i),
                         Action::Machine(i, name) => ed.editor.set_widget(i, Widget::Machine { name }),
+                        Action::WeatherUnit(i, unit) => match ed.editor.items.get(i).map(|p| p.widget.clone()) {
+                            Some(Widget::Weather { city, .. }) => ed.editor.set_widget(i, Widget::Weather { city, unit }),
+                            _ => false,
+                        },
                         Action::City(i) => match ed.editor.items.get(i).map(|p| p.widget.clone()) {
                             Some(Widget::Weather { city, unit }) => {
                                 ask_city(t, ed, i, t.city_title, t.city_message, &city, |city| Widget::Weather { city, unit })

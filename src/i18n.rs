@@ -5,6 +5,7 @@
 //! arm in `Lang::strings` and `Lang::from_tag`.
 
 use crate::claude::Source;
+use crate::config::TemperatureUnit;
 use crate::feeds::weather::Sky;
 use crate::layout::{Board, Fit, Kind, Preset, Speed};
 use crate::lunar::{Festival, LunarDate};
@@ -334,6 +335,9 @@ pub struct Strings {
     pub font_message: &'static str,
     pub font_not_found: fn(&str) -> String,
     pub match_system: &'static str,
+    /// A weather widget's choice of unit: as the system's region has it, °C or °F.
+    pub temperature_unit: &'static str,
+    pub temperature_unit_name: fn(TemperatureUnit) -> &'static str,
     pub light: &'static str,
     pub dark: &'static str,
     pub edit_settings: &'static str,
@@ -843,6 +847,12 @@ pub static EN: Strings = Strings {
     font_message: "A font's family name as Font Book shows it, such as Songti SC or Avenir Next.",
     font_not_found: |f| format!("No font called “{f}” is installed. Write the family name as Font Book shows it, such as Songti SC."),
     match_system: "Match System",
+    temperature_unit: "Temperature Unit",
+    temperature_unit_name: |u| match u {
+        TemperatureUnit::Auto => "Match System",
+        TemperatureUnit::Celsius => "Celsius (°C)",
+        TemperatureUnit::Fahrenheit => "Fahrenheit (°F)",
+    },
     light: "Light",
     dark: "Dark",
     edit_settings: "Edit Settings…",
@@ -1389,6 +1399,12 @@ pub static ZH_HANS: Strings = Strings {
     font_message: "字体册里显示的字体名称（字体族），例如 Songti SC、Avenir Next。",
     font_not_found: |f| format!("没有安装名为“{f}”的字体。请填字体册里显示的字体名称，例如 Songti SC。"),
     match_system: "跟随系统",
+    temperature_unit: "温度单位",
+    temperature_unit_name: |u| match u {
+        TemperatureUnit::Auto => "跟随系统",
+        TemperatureUnit::Celsius => "摄氏度（°C）",
+        TemperatureUnit::Fahrenheit => "华氏度（°F）",
+    },
     light: "浅色",
     dark: "深色",
     edit_settings: "编辑设置…",
