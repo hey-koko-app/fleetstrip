@@ -288,11 +288,20 @@ pub enum WindowKind {
     Square,
 }
 
+impl WindowKind {
+    fn is_off(&self) -> bool {
+        *self == WindowKind::Off
+    }
+}
+
 /// A small window on the computer's own screen, kept above other windows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WindowSettings {
     pub show: WindowKind,
+    /// What it showed before it was turned off, for turning it on again. `Off` until then.
+    #[serde(skip_serializing_if = "WindowKind::is_off")]
+    pub last: WindowKind,
     /// Percent of the picture's size in points (1920 x 400 or 400 x 400): 75, 50 or 25.
     pub size: u32,
     /// Top-left corner where the window was left, in points from the top left
@@ -304,6 +313,23 @@ pub struct WindowSettings {
 impl WindowSettings {
     pub const SIZES: [u32; 3] = [75, 50, 25];
 
+    /// Has the window show `kind`, remembering what it showed when that is nothing.
+    pub fn choose(&mut self, kind: WindowKind) {
+        if kind.is_off() && !self.show.is_off() {
+            self.last = self.show;
+        }
+        self.show = kind;
+    }
+
+    /// What to choose to turn the window off, or on again as it was: the strip if it never was.
+    pub fn toggled(&self) -> WindowKind {
+        match (self.show, self.last) {
+            (WindowKind::Off, WindowKind::Off) => WindowKind::Strip,
+            (WindowKind::Off, last) => last,
+            _ => WindowKind::Off,
+        }
+    }
+
     /// The size as a fraction, the nearest allowed one for a value typed by hand.
     pub fn fraction(&self) -> f64 {
         let size = Self::SIZES.into_iter().min_by_key(|s| s.abs_diff(self.size)).unwrap_or(50);
@@ -313,7 +339,7 @@ impl WindowSettings {
 
 impl Default for WindowSettings {
     fn default() -> Self {
-        Self { show: WindowKind::Off, size: 50, position: None }
+        Self { show: WindowKind::Off, last: WindowKind::Off, size: 50, position: None }
     }
 }
 
@@ -515,7 +541,7 @@ mod tests {
             font: FontSettings { chinese: "Songti SC".into(), latin: "New York".into() },
             rotation: RotationSettings { minutes: 10 },
             display: DisplaySettings { orientation: Orientation::Vertical, rotate_180: true, ..Default::default() },
-            window: WindowSettings { show: WindowKind::Square, size: 25, position: Some((1200, -40)) },
+            window: WindowSettings { show: WindowKind::Square, size: 25, position: Some((1200, -40)), ..Default::default() },
             machines: vec![
                 MachineSettings {
                     name: "DGX-Spark0".into(),
@@ -666,7 +692,7 @@ mod tests {
         assert_eq!(w(100).fraction(), 0.75);
         assert_eq!(w(0).fraction(), 0.25);
         let s: Settings = toml::from_str("[window]\nshow = \"strip\"\n").unwrap();
-        assert_eq!(s.window, WindowSettings { show: WindowKind::Strip, size: 50, position: None });
+        assert_eq!(s.window, WindowSettings { show: WindowKind::Strip, ..Default::default() });
     }
 
     #[test]
@@ -674,5 +700,19 @@ mod tests {
         assert_eq!(Appearance::Light.resolve(|| panic!("not asked")), Mode::Light);
         assert_eq!(Appearance::Auto.resolve(|| true), Mode::Dark);
         assert_eq!(Appearance::Auto.resolve(|| false), Mode::Light);
+    }
+
+    #[test]
+    fn the_window_turned_on_again_shows_what_it_did() {
+        let mut w = WindowSettings::default();
+        assert_eq!(w.toggled(), WindowKind::Strip);
+        w.choose(WindowKind::Square);
+        assert_eq!(w.toggled(), WindowKind::Off);
+        w.choose(WindowKind::Off);
+        // Off chosen twice does not forget it, and the settings file keeps it.
+        w.choose(WindowKind::Off);
+        let text = toml::to_string(&w).unwrap();
+        assert!(text.contains("last = \"square\""), "{text}");
+        assert_eq!(toml::from_str::<WindowSettings>(&text).unwrap().toggled(), WindowKind::Square);
     }
 }

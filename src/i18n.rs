@@ -1037,6 +1037,7 @@ pub static EN: Strings = Strings {
 #
 # [window]  a small window on this Mac's own screen, above other windows
 # show      off, strip (the panel's picture) or square (a square picture)
+# last      what it showed before it was turned off, for the menu to turn it on again
 # size      75, 50 or 25 (percent of 1920 x 400 or 400 x 400 points)
 # position  where it was left: [x, y] in points from the top left of the main screen
 #
@@ -1598,6 +1599,7 @@ pub static ZH_HANS: Strings = Strings {
 #
 # [window]  悬浮窗：显示在 Mac 自己的屏幕上，总在其他窗口之上
 # show      off（关闭）、strip（横条，与 USB 屏幕相同）、square（方块）
+# last      关闭前显示的是什么，在菜单里重新打开时恢复
 # size      75、50 或 25（1920 x 400 或 400 x 400 点的百分比）
 # position  上次放的位置：[x, y]，从主屏幕左上角算起，单位为点
 #

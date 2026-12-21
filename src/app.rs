@@ -50,6 +50,8 @@ struct Items {
     previous_desktop: MenuItem,
     next_desktop: MenuItem,
     new_desktop: MenuItem,
+    /// Whether the floating window is shown.
+    window: CheckMenuItem,
     edit_layout: MenuItem,
     settings: MenuItem,
     about: MenuItem,
@@ -71,6 +73,7 @@ impl Items {
             next_desktop: MenuItem::new(t.next_desktop, true, arrow(Code::ArrowRight)),
             // A new desktop opens in the editor, which only the floating window has.
             new_desktop: MenuItem::new(t.new_desktop, floating::SUPPORTED, None),
+            window: CheckMenuItem::new(t.floating_window, true, false, None),
             edit_layout: MenuItem::new(t.edit_layout, true, None),
             settings: MenuItem::new(t.settings, true, Some(Accelerator::new(Modifiers::META, Code::Comma))),
             about: MenuItem::new(format!("FleetStrip {}", env!("CARGO_PKG_VERSION")), false, None),
@@ -89,7 +92,7 @@ impl Items {
             &self.next_desktop,
         ]);
         if floating::SUPPORTED {
-            let _ = menu.append(&self.edit_layout);
+            let _ = menu.append_items(&[&self.window, &self.edit_layout]);
         }
         let _ = menu.append_items(&[
             &PredefinedMenuItem::separator(),
@@ -112,6 +115,7 @@ impl Items {
         self.previous_desktop.set_text(t.previous_desktop);
         self.next_desktop.set_text(t.next_desktop);
         self.new_desktop.set_text(t.new_desktop);
+        self.window.set_text(t.floating_window);
         self.settings.set_text(t.settings);
         self.quit.set_text(t.quit);
     }
@@ -129,6 +133,9 @@ impl Items {
             // The settings window has it in full.
             let info = engine::panel_info(t, &s.panel, s.panel_identity.as_ref()).join(" · ");
             self.panel_line.set_text(shorten(&(t.panel_line)(&info), MENU_LINE));
+        }
+        if changed(|a, b| a.window.show == b.window.show) {
+            self.window.set_checked(s.window.show != WindowKind::Off);
         }
         if changed(|a, b| a.fleet == b.fleet && a.lang == b.lang) {
             self.fleet_line.set_text(match s.fleet {
@@ -821,7 +828,11 @@ pub fn run() -> ! {
                     step_desktop(if e.id == items.next_desktop.id() { 1 } else { -1 }, eng, editing.as_mut());
                     return;
                 }
-                if e.id == items.settings.id() {
+                if e.id == items.window.id() {
+                    if let Some(s) = &status {
+                        eng.set_window(s.window.toggled());
+                    }
+                } else if e.id == items.settings.id() {
                     if !settings_window::SUPPORTED {
                         open_settings_file();
                     } else if let Some(s) = &status {

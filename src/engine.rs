@@ -194,7 +194,7 @@ impl Engine {
                             Ok(Command::Language(l)) => w.change(|s| s.language = l),
                             Ok(Command::Appearance(a)) => w.change(|s| s.appearance = a),
                             Ok(Command::Font(f)) => w.change(|s| s.font = f),
-                            Ok(Command::Window(k)) => w.change(|s| s.window.show = k),
+                            Ok(Command::Window(k)) => w.change(|s| s.window.choose(k)),
                             Ok(Command::WindowSize(n)) => w.change(|s| s.window.size = n),
                             Ok(Command::WindowMoved(p)) => {
                                 w.change(|s| s.window.position = Some(p));

@@ -155,7 +155,7 @@ mod tests {
 
     #[test]
     fn sizes_follow_the_picture() {
-        let s = |show, size| WindowSettings { show, size, position: None };
+        let s = |show, size| WindowSettings { show, size, ..Default::default() };
         assert_eq!(size(&s(WindowKind::Strip, 50)), (960.0, 200.0));
         assert_eq!(size(&s(WindowKind::Strip, 75)), (1440.0, 300.0));
         assert_eq!(size(&s(WindowKind::Square, 25)), (100.0, 100.0));
