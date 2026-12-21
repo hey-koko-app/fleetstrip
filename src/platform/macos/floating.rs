@@ -2,7 +2,8 @@
 //! every Space, which does not take the focus from the app in front. It shows
 //! the engine's pictures as the contents of its layer, and moves itself when
 //! dragged, snapping to the edges of the screen. A sideways swipe on it, or a
-//! turn of the mouse's wheel, goes to another desktop.
+//! turn of the mouse's wheel, goes to another desktop. Only the settings window
+//! goes above it, while that is in front.
 
 use crate::config::{WindowKind, WindowSettings};
 use crate::floating::{self, Event, Frame, Pointer};
@@ -11,8 +12,9 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSBackingStoreType, NSColor, NSColorSpace, NSEvent, NSEventModifierFlags, NSEventPhase, NSFloatingWindowLevel, NSPanel, NSResponder, NSScreen,
-    NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSApplication, NSBackingStoreType, NSColor, NSColorSpace, NSEvent, NSEventModifierFlags, NSEventPhase, NSFloatingWindowLevel, NSNormalWindowLevel,
+    NSPanel, NSResponder, NSScreen, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindowAnimationBehavior, NSWindowCollectionBehavior,
+    NSWindowOrderingMode, NSWindowStyleMask,
 };
 use objc2_core_foundation::{CFRetained, CFType};
 use objc2_core_graphics::{
@@ -69,8 +71,16 @@ define_class!(
             true
         }
 
+        /// Or a click would bring the window above the settings window it is kept under;
+        /// `mouse_down` then says that it stays where it is.
+        #[unsafe(method(shouldDelayWindowOrderingForEvent:))]
+        fn should_delay_window_ordering(&self, _event: &NSEvent) -> bool {
+            true
+        }
+
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
+            NSApplication::sharedApplication(self.mtm()).preventWindowOrdering();
             if event.modifierFlags().contains(NSEventModifierFlags::Control) {
                 (self.ivars().on_event)(Event::Menu(self.point(event)));
                 return;
@@ -349,6 +359,23 @@ struct Panel {
     outline: Option<Rgba>,
 }
 
+impl Panel {
+    /// Shows the window above all others, or right under the one numbered `under`.
+    fn bring_up(&self, under: Option<isize>) {
+        match under {
+            // Among the ordinary windows, or it would be above that one whatever the order.
+            Some(number) => {
+                self.window.setLevel(NSNormalWindowLevel);
+                self.window.orderWindow_relativeTo(NSWindowOrderingMode::Below, number);
+            }
+            None => {
+                self.window.setLevel(NSFloatingWindowLevel);
+                self.window.orderFrontRegardless();
+            }
+        }
+    }
+}
+
 pub struct FloatingWindow {
     mtm: MainThreadMarker,
     on_event: OnEvent,
@@ -358,6 +385,8 @@ pub struct FloatingWindow {
     editing: Option<Option<NSRect>>,
     /// The settings last applied, for when editing ends.
     settings: Option<WindowSettings>,
+    /// The number of the window it stays under for now, instead of being above all.
+    under: Option<isize>,
 }
 
 impl FloatingWindow {
@@ -366,7 +395,7 @@ impl FloatingWindow {
         let mtm = MainThreadMarker::new().expect("the floating window lives on the main thread");
         // SAFETY: reading an immutable CoreGraphics constant.
         let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }));
-        Self { mtm, on_event: Rc::new(on_event), space, panel: None, editing: None, settings: None }
+        Self { mtm, on_event: Rc::new(on_event), space, panel: None, editing: None, settings: None, under: None }
     }
 
     fn create(&self) -> Panel {
@@ -421,6 +450,14 @@ impl FloatingWindow {
         Panel { window, view, layer, shown: (WindowKind::Off, 0), shadow_stale: true, outline: None }
     }
 
+    /// Keeps the window right under the one with this number, or with None above all others again.
+    pub fn stay_under(&mut self, other: Option<isize>) {
+        self.under = other;
+        if let Some(p) = self.panel.as_ref().filter(|p| p.window.isVisible()) {
+            p.bring_up(other);
+        }
+    }
+
     /// Shows, hides, resizes or places the window as the settings say. Where it
     /// was left is read only when it first appears; after that the window itself
     /// knows, also while hidden, so it comes back to the edges it was snapped to.
@@ -464,7 +501,7 @@ impl FloatingWindow {
             panel.layer.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), rect.size));
             panel.layer.setCornerRadius(floating::corner_radius(s));
         });
-        panel.window.orderFrontRegardless();
+        panel.bring_up(self.under);
         let scale = panel.window.backingScaleFactor();
         let position = saved_position(self.mtm, f);
         (self.on_event)(Event::Backing(scale));
@@ -524,7 +561,7 @@ impl FloatingWindow {
             panel.layer.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), rect.size));
             panel.layer.setCornerRadius(floating::corner_at(fraction));
         });
-        panel.window.orderFrontRegardless();
+        panel.bring_up(self.under);
         (self.on_event)(Event::Backing(panel.window.backingScaleFactor()));
         fraction
     }

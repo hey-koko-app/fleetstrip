@@ -30,6 +30,8 @@ pub enum Change {
     Rotating(usize, bool),
     Claude(ReplySettings),
     Codex(ReplySettings),
+    /// Nothing changed: the window came to the front, or no longer is there.
+    Front(bool),
 }
 
 /// What a font is for.

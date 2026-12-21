@@ -166,6 +166,8 @@ impl FloatingWindow {
 
     pub fn apply(&mut self, _settings: &WindowSettings) {}
 
+    pub fn stay_under(&mut self, _other: Option<isize>) {}
+
     pub fn edit(&mut self, _size: Option<(u32, u32)>) -> f64 {
         1.0
     }
@@ -188,6 +190,10 @@ impl SettingsWindow {
     pub fn open(&mut self, _status: &crate::engine::Status) {}
 
     pub fn show(&mut self, _status: &crate::engine::Status) {}
+
+    pub fn number(&self) -> Option<isize> {
+        None
+    }
 
     pub fn show_login(&self) {}
 }

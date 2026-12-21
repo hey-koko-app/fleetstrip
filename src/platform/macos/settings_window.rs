@@ -12,12 +12,13 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSBackingStoreType, NSButton, NSColor, NSControl, NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags,
-    NSFont, NSGridCell, NSGridCellPlacement, NSGridRowAlignment, NSGridView, NSImage, NSLayoutConstraint, NSLayoutConstraintOrientation,
-    NSLineBreakMode, NSMenuItem, NSPopUpButton, NSResponder, NSSlider, NSStackView, NSTabViewController, NSTabViewControllerTabStyle, NSTabViewItem,
-    NSTextAlignment, NSTextField, NSView, NSViewController, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask, NSWindowToolbarStyle,
+    NSApplication, NSApplicationDidResignActiveNotification, NSBackingStoreType, NSButton, NSColor, NSControl, NSControlStateValueOff,
+    NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSFont, NSGridCell, NSGridCellPlacement, NSGridRowAlignment, NSGridView, NSImage,
+    NSLayoutConstraint, NSLayoutConstraintOrientation, NSLineBreakMode, NSMenuItem, NSPopUpButton, NSResponder, NSSlider, NSStackView,
+    NSTabViewController, NSTabViewControllerTabStyle, NSTabViewItem, NSTextAlignment, NSTextField, NSView, NSViewController, NSWindow,
+    NSWindowCollectionBehavior, NSWindowStyleMask, NSWindowToolbarStyle,
 };
-use objc2_foundation::{NSArray, NSObject, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSArray, NSNotification, NSNotificationCenter, NSObject, NSPoint, NSRect, NSSize, NSString};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -51,10 +52,12 @@ define_class!(
 
 define_class!(
     // SAFETY: the superclass is initialized with its designated initializer; Window does not implement Drop.
-    /// The window. A menu bar app has no main menu to give it ⌘W, so it answers that itself.
+    /// The window. A menu bar app has no main menu to give it ⌘W, so it answers
+    /// that itself. It also tells when it comes to the front, and when it is
+    /// closed or another app takes over.
     #[unsafe(super(NSWindow, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[ivars = Box<dyn Fn()>]
+    #[ivars = Box<dyn Fn(bool)>]
     struct Window;
 
     impl Window {
@@ -75,7 +78,30 @@ define_class!(
         fn become_key_window(&self) {
             // SAFETY: the superclass's own method.
             let _: () = unsafe { msg_send![super(self), becomeKeyWindow] };
-            (self.ivars())();
+            (self.ivars())(true);
+        }
+
+        /// Another window of the app, such as a dialog, may take over without the app going
+        /// to the back; `appResignedActive` hears of that, if the app was in front at all.
+        #[unsafe(method(resignKeyWindow))]
+        fn resign_key_window(&self) {
+            // SAFETY: the superclass's own method.
+            let _: () = unsafe { msg_send![super(self), resignKeyWindow] };
+            if !NSApplication::sharedApplication(self.mtm()).isActive() {
+                (self.ivars())(false);
+            }
+        }
+
+        #[unsafe(method(close))]
+        fn close(&self) {
+            // SAFETY: the superclass's own method.
+            let _: () = unsafe { msg_send![super(self), close] };
+            (self.ivars())(false);
+        }
+
+        #[unsafe(method(appResignedActive:))]
+        fn app_resigned_active(&self, _notification: &NSNotification) {
+            (self.ivars())(false);
         }
     }
 );
@@ -585,11 +611,12 @@ impl SettingsWindow {
         let first = self.open.is_none();
         if first {
             let contents = Contents::new(mtm, s, self.on_change.clone());
-            let login = self.login.clone();
-            let window = Window::alloc(mtm).set_ivars(Box::new(move || {
-                if let Some(button) = &*login.borrow() {
+            let (login, on_change) = (self.login.clone(), self.on_change.clone());
+            let window = Window::alloc(mtm).set_ivars(Box::new(move |front| {
+                if let Some(button) = login.borrow().as_ref().filter(|_| front) {
                     show_login(button);
                 }
+                on_change(Change::Front(front));
             }));
             let rect = NSRect::new(NSPoint::ZERO, NSSize::new(LABELS + CONTROLS, 200.0));
             let style = NSWindowStyleMask::Titled | NSWindowStyleMask::Closable;
@@ -600,6 +627,15 @@ impl SettingsWindow {
             // SAFETY: the window is kept here, and only hidden when it is closed.
             unsafe { window.setReleasedWhenClosed(false) };
             window.setToolbarStyle(NSWindowToolbarStyle::Preference);
+            // SAFETY: the method takes the notification; an observer that is gone is no longer told.
+            unsafe {
+                NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+                    &window,
+                    sel!(appResignedActive:),
+                    Some(NSApplicationDidResignActiveNotification),
+                    None,
+                );
+            }
             // Opened again on another Space, it comes there.
             window.setCollectionBehavior(NSWindowCollectionBehavior::MoveToActiveSpace);
             self.open = Some(Open { window, contents });
@@ -621,6 +657,11 @@ impl SettingsWindow {
         if self.open.as_ref().is_some_and(|o| o.window.isVisible()) {
             self.follow(s);
         }
+    }
+
+    /// The window's number, for others to be put under it.
+    pub fn number(&self) -> Option<isize> {
+        self.open.as_ref().map(|o| o.window.windowNumber())
     }
 
     /// Shows whether the app starts at login, after that was changed.

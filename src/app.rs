@@ -601,7 +601,11 @@ pub fn run() -> ! {
             }
             Event::UserEvent(UserEvent::Setting(change)) => {
                 let (Some(eng), Some(s)) = (&engine, &status) else { return };
-                change_setting(change, eng, s, editing.as_mut(), &mut settings_window);
+                match change {
+                    // The floating window is above all others, but not above the settings.
+                    Change::Front(front) => window.stay_under(settings_window.number().filter(|_| front)),
+                    change => change_setting(change, eng, s, editing.as_mut(), &mut settings_window),
+                }
             }
             Event::UserEvent(UserEvent::Step(by)) => {
                 if let Some(eng) = &engine {
@@ -868,6 +872,7 @@ fn change_setting(change: Change, eng: &Engine, s: &Status, editing: Option<&mut
         Change::Orientation(o) => eng.set_orientation(o),
         Change::Rotate(on) => eng.set_rotate(on),
         Change::Calibrate => eng.calibrate(15),
+        Change::Front(_) => {}
         Change::Window(kind) => eng.set_window(kind),
         Change::WindowSize(percent) => eng.set_window_size(percent),
         Change::Rotation(minutes) => eng.set_rotation(minutes),
