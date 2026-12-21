@@ -77,7 +77,14 @@ impl Items {
 
     fn menu(&self) -> Menu {
         let menu = Menu::new();
-        let _ = menu.append_items(&[&self.panel_line, &self.fleet_line, &PredefinedMenuItem::separator(), &self.desktop]);
+        let _ = menu.append_items(&[
+            &self.panel_line,
+            &self.fleet_line,
+            &PredefinedMenuItem::separator(),
+            &self.desktop,
+            &self.previous_desktop,
+            &self.next_desktop,
+        ]);
         if floating::SUPPORTED {
             let _ = menu.append(&self.edit_layout);
         }
@@ -143,13 +150,7 @@ impl Items {
             for item in &self.desktop_items {
                 let _ = self.desktop.append(item);
             }
-            let _ = self.desktop.append_items(&[
-                &PredefinedMenuItem::separator(),
-                &self.previous_desktop,
-                &self.next_desktop,
-                &PredefinedMenuItem::separator(),
-                &self.new_desktop,
-            ]);
+            let _ = self.desktop.append_items(&[&PredefinedMenuItem::separator(), &self.new_desktop]);
             if !wanted.1.is_empty() {
                 let _ = self.desktop.append_items(&[&PredefinedMenuItem::separator(), &MenuItem::new(&wanted.1, false, None)]);
             }
