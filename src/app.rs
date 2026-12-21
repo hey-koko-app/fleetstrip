@@ -2,20 +2,17 @@
 //! window, and the engine behind them; editing layouts and desktops in the
 //! floating window.
 
-use crate::config::{
-    self, Appearance, FontSettings, ReplySettings, Language, Orientation, RotationSettings, TemperatureUnit, WindowKind, WindowSettings,
-};
+use crate::config::{self, Orientation, TemperatureUnit, WindowKind};
 use crate::desktop::{self, Desktop};
 use crate::editor::{Editor, Target};
 use crate::engine::{Engine, Frame, Move, PanelState, Replies, Status};
 use crate::feeds::stocks;
 use crate::floating::Pointer;
-use crate::i18n::{Lang, Strings};
+use crate::i18n::Strings;
 use crate::layout::{Board, Fit, Kind, Preset, Speed, Widget};
 use crate::panel::trofeo::Identity;
-use crate::settings_window::{self, CHINESE_FONTS, Change, LATIN_FONTS, Script};
+use crate::settings_window::{self, Change, Script};
 use crate::{floating, icon, platform};
-use platform::LoginItem;
 use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tray_icon::menu::accelerator::{Accelerator, Code, Modifiers};
@@ -43,22 +40,8 @@ fn tray_icon(ok: bool) -> Option<Icon> {
 struct Items {
     panel_line: MenuItem,
     fleet_line: MenuItem,
-    calibrate: MenuItem,
-    orientation: Submenu,
-    orientations: Vec<(Orientation, CheckMenuItem)>,
-    rotate: CheckMenuItem,
-    /// The panel's brightness: on macOS a slider (put in by `add_slider`),
-    /// elsewhere a submenu of steps.
-    brightness_menu: Submenu,
-    brightness_steps: Vec<(u32, CheckMenuItem)>,
-    brightness_now: u32,
-    #[cfg(target_os = "macos")]
-    slider: Option<platform::MenuSlider>,
     /// What the menu shows now, so that only what changes is touched.
     shown: Option<Status>,
-    window: Submenu,
-    window_kinds: Vec<(WindowKind, CheckMenuItem)>,
-    window_sizes: Vec<(u32, CheckMenuItem)>,
     desktop: Submenu,
     /// One item per desktop, made for these names and this line on a fallback shown.
     desktop_items: Vec<CheckMenuItem>,
@@ -66,69 +49,18 @@ struct Items {
     previous_desktop: MenuItem,
     next_desktop: MenuItem,
     new_desktop: MenuItem,
-    /// Desktops taking turns: how often, then each desktop and whether it takes its turn.
-    rotation: Submenu,
-    rotation_times: Vec<(u32, CheckMenuItem)>,
-    rotation_header: MenuItem,
-    rotation_desktops: Vec<CheckMenuItem>,
-    appearance: Submenu,
-    appearances: Vec<(Appearance, CheckMenuItem)>,
-    /// The fonts: the Chinese ones offered and one of the user's own, then the same for letters and digits.
-    font: Submenu,
-    font_chinese: MenuItem,
-    chinese_fonts: Vec<(&'static str, CheckMenuItem)>,
-    chinese_other: CheckMenuItem,
-    font_latin: MenuItem,
-    latin_fonts: Vec<(&'static str, CheckMenuItem)>,
-    latin_other: CheckMenuItem,
-    language: Submenu,
-    languages: Vec<(Language, CheckMenuItem)>,
-    settings: MenuItem,
-    login: CheckMenuItem,
     edit_layout: MenuItem,
-    claude: Submenu,
-    claude_notify: CheckMenuItem,
-    claude_sound: CheckMenuItem,
-    codex: Submenu,
-    codex_notify: CheckMenuItem,
-    codex_sound: CheckMenuItem,
+    settings: MenuItem,
     about: MenuItem,
     quit: MenuItem,
 }
 
 impl Items {
     fn new(t: &Strings) -> Self {
-        let login_state = platform::login_item();
-        let mut languages = vec![(Language::Auto, CheckMenuItem::new(t.match_system, true, false, None))];
-        for lang in Lang::ALL {
-            languages.push((Language::of(lang), CheckMenuItem::new(lang.native_name(), true, false, None)));
-        }
         Self {
             panel_line: MenuItem::new(t.panel_searching, false, None),
             fleet_line: MenuItem::new(t.machines_connecting, false, None),
-            calibrate: MenuItem::new(t.show_calibration, true, None),
-            orientation: Submenu::new(t.orientation, true),
-            orientations: vec![
-                (Orientation::Horizontal, CheckMenuItem::new(t.horizontal, true, false, None)),
-                (Orientation::Vertical, CheckMenuItem::new(t.vertical, true, false, None)),
-            ],
-            rotate: CheckMenuItem::new(t.rotate, true, false, None),
-            brightness_menu: Submenu::new(t.brightness_title, true),
-            brightness_steps: BRIGHTNESS_STEPS.iter().map(|&n| (n, CheckMenuItem::new(format!("{n}%"), true, false, None))).collect(),
-            brightness_now: 0,
-            #[cfg(target_os = "macos")]
-            slider: None,
             shown: None,
-            window: Submenu::new(t.floating_window, true),
-            window_kinds: vec![
-                (WindowKind::Off, CheckMenuItem::new(t.window_off, true, false, None)),
-                (WindowKind::Strip, CheckMenuItem::new(t.window_strip, true, false, None)),
-                (WindowKind::Square, CheckMenuItem::new(t.window_square, true, false, None)),
-            ],
-            window_sizes: WindowSettings::SIZES
-                .iter()
-                .map(|&n| (n, CheckMenuItem::new(format!("{n}%"), true, false, None)))
-                .collect(),
             desktop: Submenu::new(t.desktop, true),
             desktop_items: Vec::new(),
             desktop_made: (Vec::new(), String::new()),
@@ -136,46 +68,8 @@ impl Items {
             next_desktop: MenuItem::new(t.next_desktop, true, None),
             // A new desktop opens in the editor, which only the floating window has.
             new_desktop: MenuItem::new(t.new_desktop, floating::SUPPORTED, None),
-            rotation: Submenu::new(t.rotation, true),
-            rotation_times: RotationSettings::CHOICES.iter().map(|&m| (m, CheckMenuItem::new((t.rotation_every)(m), true, false, None))).collect(),
-            rotation_header: MenuItem::new(t.rotation_desktops, false, None),
-            rotation_desktops: Vec::new(),
-            appearance: Submenu::new(t.appearance, true),
-            appearances: vec![
-                (Appearance::Auto, CheckMenuItem::new(t.match_system, true, false, None)),
-                (Appearance::Light, CheckMenuItem::new(t.light, true, false, None)),
-                (Appearance::Dark, CheckMenuItem::new(t.dark, true, false, None)),
-            ],
-            font: Submenu::new(t.font, true),
-            font_chinese: MenuItem::new(t.font_chinese, false, None),
-            // A font this Mac does not have is shown, but cannot be chosen.
-            chinese_fonts: CHINESE_FONTS
-                .iter()
-                .map(|&(family, chinese)| (family, CheckMenuItem::new((t.named)(family, chinese), platform::font_family(family).is_some(), false, None)))
-                .collect(),
-            chinese_other: CheckMenuItem::new(t.font_other, true, false, None),
-            font_latin: MenuItem::new(t.font_latin, false, None),
-            latin_fonts: LATIN_FONTS
-                .iter()
-                .map(|&family| (family, CheckMenuItem::new(family, platform::font_family(family).is_some(), false, None)))
-                .collect(),
-            latin_other: CheckMenuItem::new(t.font_other, true, false, None),
-            language: Submenu::new(t.language, true),
-            languages,
-            settings: MenuItem::new(t.settings, true, Some(Accelerator::new(Modifiers::META, Code::Comma))),
-            login: CheckMenuItem::new(
-                t.start_at_login,
-                login_state != LoginItem::Unavailable,
-                login_state == LoginItem::On,
-                None,
-            ),
             edit_layout: MenuItem::new(t.edit_layout, true, None),
-            claude: Submenu::new(t.claude_code, true),
-            claude_notify: CheckMenuItem::new(t.claude_notify, true, false, None),
-            claude_sound: CheckMenuItem::new(t.claude_sound, true, false, None),
-            codex: Submenu::new(t.codex, true),
-            codex_notify: CheckMenuItem::new(t.codex_notify, true, false, None),
-            codex_sound: CheckMenuItem::new(t.codex_sound, true, false, None),
+            settings: MenuItem::new(t.settings, true, Some(Accelerator::new(Modifiers::META, Code::Comma))),
             about: MenuItem::new(format!("FleetStrip {}", env!("CARGO_PKG_VERSION")), false, None),
             quit: MenuItem::new(t.quit, true, Some(Accelerator::new(Modifiers::META, Code::KeyQ))),
         }
@@ -183,65 +77,13 @@ impl Items {
 
     fn menu(&self) -> Menu {
         let menu = Menu::new();
-        for (_, item) in &self.orientations {
-            let _ = self.orientation.append(item);
-        }
-        for (_, item) in &self.appearances {
-            let _ = self.appearance.append(item);
-        }
-        let _ = self.font.append(&self.font_chinese);
-        for (_, item) in &self.chinese_fonts {
-            let _ = self.font.append(item);
-        }
-        let _ = self.font.append_items(&[&self.chinese_other, &PredefinedMenuItem::separator(), &self.font_latin]);
-        for (_, item) in &self.latin_fonts {
-            let _ = self.font.append(item);
-        }
-        let _ = self.font.append(&self.latin_other);
-        let _ = self.language.append(&self.languages[0].1);
-        let _ = self.language.append(&PredefinedMenuItem::separator());
-        for (_, item) in &self.languages[1..] {
-            let _ = self.language.append(item);
-        }
-        for (_, item) in &self.window_kinds {
-            let _ = self.window.append(item);
-        }
-        let _ = self.claude.append_items(&[&self.claude_notify, &self.claude_sound]);
-        let _ = self.codex.append_items(&[&self.codex_notify, &self.codex_sound]);
-        let _ = self.window.append(&PredefinedMenuItem::separator());
-        for (_, item) in &self.window_sizes {
-            let _ = self.window.append(item);
-        }
-        let _ = menu.append_items(&[
-            &self.panel_line,
-            &self.fleet_line,
-            &PredefinedMenuItem::separator(),
-            &self.calibrate,
-            &self.orientation,
-            &self.rotate,
-        ]);
-        if !cfg!(target_os = "macos") {
-            for (_, item) in &self.brightness_steps {
-                let _ = self.brightness_menu.append(item);
-            }
-            let _ = menu.append(&self.brightness_menu);
-        }
-        if floating::SUPPORTED {
-            let _ = menu.append(&self.window);
-        }
-        let _ = menu.append(&self.desktop);
+        let _ = menu.append_items(&[&self.panel_line, &self.fleet_line, &PredefinedMenuItem::separator(), &self.desktop]);
         if floating::SUPPORTED {
             let _ = menu.append(&self.edit_layout);
         }
         let _ = menu.append_items(&[
-            &self.claude,
-            &self.codex,
-            &self.appearance,
-            &self.font,
-            &self.language,
             &PredefinedMenuItem::separator(),
             &self.settings,
-            &self.login,
             &PredefinedMenuItem::separator(),
             &self.about,
             &self.quit,
@@ -256,66 +98,16 @@ impl Items {
         } else {
             self.edit_layout.set_text(t.edit_layout);
         }
-        self.claude_notify.set_text(t.claude_notify);
-        self.claude_sound.set_text(t.claude_sound);
-        self.codex.set_text(t.codex);
-        self.codex_notify.set_text(t.codex_notify);
-        self.codex_sound.set_text(t.codex_sound);
-        self.calibrate.set_text(t.show_calibration);
-        self.orientation.set_text(t.orientation);
-        for (o, item) in &self.orientations {
-            item.set_text(match o {
-                Orientation::Horizontal => t.horizontal,
-                Orientation::Vertical => t.vertical,
-            });
-        }
-        self.rotate.set_text(t.rotate);
-        self.brightness_menu.set_text((t.brightness)(self.brightness_now));
-        #[cfg(target_os = "macos")]
-        if let Some(slider) = &self.slider {
-            slider.set_title(t.brightness_title);
-        }
         self.desktop.set_text(t.desktop);
         self.previous_desktop.set_text(t.previous_desktop);
         self.next_desktop.set_text(t.next_desktop);
         self.new_desktop.set_text(t.new_desktop);
-        self.rotation.set_text(t.rotation);
-        for (m, item) in &self.rotation_times {
-            item.set_text((t.rotation_every)(*m));
-        }
-        self.rotation_header.set_text(t.rotation_desktops);
-        self.window.set_text(t.floating_window);
-        for (k, item) in &self.window_kinds {
-            item.set_text(match k {
-                WindowKind::Off => t.window_off,
-                WindowKind::Strip => t.window_strip,
-                WindowKind::Square => t.window_square,
-            });
-        }
-        self.appearance.set_text(t.appearance);
-        for (a, item) in &self.appearances {
-            item.set_text(match a {
-                Appearance::Auto => t.match_system,
-                Appearance::Light => t.light,
-                Appearance::Dark => t.dark,
-            });
-        }
-        self.font.set_text(t.font);
-        self.font_chinese.set_text(t.font_chinese);
-        self.font_latin.set_text(t.font_latin);
-        for (i, (family, item)) in self.chinese_fonts.iter().enumerate() {
-            item.set_text((t.named)(family, CHINESE_FONTS[i].1));
-        }
-        self.language.set_text(t.language);
-        self.languages[0].1.set_text(t.match_system);
         self.settings.set_text(t.settings);
-        self.login.set_text(t.start_at_login);
         self.quit.set_text(t.quit);
     }
 
     /// Brings the menu up to date with `s`, touching only the items that change:
-    /// an open menu lays itself out again for each item changed, which would
-    /// drop a drag on the brightness slider.
+    /// an open menu lays itself out again for each item changed.
     fn show(&mut self, s: &Status) {
         let t = s.lang.strings();
         let before = self.shown.replace(s.clone());
@@ -336,97 +128,6 @@ impl Items {
                 None => t.machines_connecting.to_string(),
             });
         }
-        if changed(|a, b| a.orientation == b.orientation) {
-            for (o, item) in &self.orientations {
-                item.set_checked(*o == s.orientation);
-            }
-        }
-        if changed(|a, b| a.rotate_180 == b.rotate_180) {
-            self.rotate.set_checked(s.rotate_180);
-        }
-        if changed(|a, b| a.brightness == b.brightness && a.lang == b.lang) {
-            self.show_brightness(t, s.brightness);
-        }
-        if changed(|a, b| a.claude == b.claude) {
-            self.claude_notify.set_checked(s.claude.notify);
-            self.claude_sound.set_checked(s.claude.sound);
-        }
-        if changed(|a, b| a.codex == b.codex) {
-            self.codex_notify.set_checked(s.codex.notify);
-            self.codex_sound.set_checked(s.codex.sound);
-        }
-        if changed(|a, b| a.window == b.window) {
-            self.check_window(s.window.show, (s.window.fraction() * 100.0).round() as u32);
-        }
-        if changed(|a, b| a.appearance == b.appearance) {
-            for (a, item) in &self.appearances {
-                item.set_checked(*a == s.appearance);
-            }
-        }
-        if changed(|a, b| a.language == b.language) {
-            for (l, item) in &self.languages {
-                item.set_checked(*l == s.language);
-            }
-        }
-        if changed(|a, b| a.font == b.font && a.lang == b.lang) {
-            self.check_fonts(t, &s.font);
-        }
-        if changed(|a, b| a.rotation == b.rotation && a.rotating == b.rotating) {
-            self.check_rotation(s);
-        }
-    }
-
-    /// Checks how often desktops take turns, and which take theirs.
-    fn check_rotation(&self, s: &Status) {
-        for (m, item) in &self.rotation_times {
-            item.set_checked(*m == s.rotation);
-        }
-        for (i, item) in self.rotation_desktops.iter().enumerate() {
-            item.set_checked(s.rotating.get(i).copied().unwrap_or(true));
-        }
-    }
-
-    fn rotation_time_for(&self, id: &MenuId) -> Option<u32> {
-        self.rotation_times.iter().find(|(_, i)| i.id() == id).map(|(m, _)| *m)
-    }
-
-    fn rotating_for(&self, id: &MenuId) -> Option<usize> {
-        self.rotation_desktops.iter().position(|i| i.id() == id)
-    }
-
-    /// Checks the fonts in use: one listed, or the item for others, named.
-    fn check_fonts(&self, t: &Strings, font: &FontSettings) {
-        let check = |items: &[(&str, CheckMenuItem)], other: &CheckMenuItem, chosen: &str| {
-            let listed = items.iter().any(|(f, _)| f.eq_ignore_ascii_case(chosen));
-            for (f, item) in items {
-                item.set_checked(f.eq_ignore_ascii_case(chosen));
-            }
-            other.set_checked(!listed);
-            other.set_text(if listed { t.font_other.to_string() } else { (t.font_other_named)(chosen) });
-        };
-        check(&self.chinese_fonts, &self.chinese_other, &font.chinese);
-        check(&self.latin_fonts, &self.latin_other, &font.latin);
-    }
-
-    /// The fonts as they are, and as they would be with the font of item `id`
-    /// chosen; for an item of a font not listed, the name asked for.
-    fn font_for(&self, t: &Strings, id: &MenuId) -> Option<(FontSettings, Option<FontSettings>)> {
-        let now = self.shown.as_ref().map(|s| s.font.clone()).unwrap_or_default();
-        let mut chosen = now.clone();
-        if let Some((f, _)) = self.chinese_fonts.iter().find(|(_, i)| i.id() == id) {
-            chosen.chinese = f.to_string();
-        } else if let Some((f, _)) = self.latin_fonts.iter().find(|(_, i)| i.id() == id) {
-            chosen.latin = f.to_string();
-        } else if id == self.chinese_other.id() {
-            let name = ask_font(t, t.font_chinese_title, &now.chinese);
-            return Some((now.clone(), name.map(|chinese| FontSettings { chinese, ..now })));
-        } else if id == self.latin_other.id() {
-            let name = ask_font(t, t.font_latin_title, &now.latin);
-            return Some((now.clone(), name.map(|latin| FontSettings { latin, ..now })));
-        } else {
-            return None;
-        }
-        Some((now, Some(chosen)))
     }
 
     /// The desktops, the one chosen checked, and a line when its fallback is shown instead.
@@ -448,55 +149,15 @@ impl Items {
                 &self.next_desktop,
                 &PredefinedMenuItem::separator(),
                 &self.new_desktop,
-                &PredefinedMenuItem::separator(),
-                &self.rotation,
             ]);
-            // Taking turns: how often, then a check for each desktop.
-            while self.rotation.remove_at(0).is_some() {}
-            for (_, item) in &self.rotation_times {
-                let _ = self.rotation.append(item);
-            }
-            let _ = self.rotation.append_items(&[&PredefinedMenuItem::separator(), &self.rotation_header]);
-            self.rotation_desktops = s.desktops.iter().map(|n| CheckMenuItem::new(n, true, false, None)).collect();
-            for item in &self.rotation_desktops {
-                let _ = self.rotation.append(item);
-            }
             if !wanted.1.is_empty() {
                 let _ = self.desktop.append_items(&[&PredefinedMenuItem::separator(), &MenuItem::new(&wanted.1, false, None)]);
             }
             self.desktop_made = wanted;
-            self.check_rotation(s);
         }
         self.check_desktop(s.desktop);
         self.previous_desktop.set_enabled(s.desktops.len() > 1);
         self.next_desktop.set_enabled(s.desktops.len() > 1);
-    }
-
-    fn show_brightness(&mut self, t: &Strings, percent: u32) {
-        self.brightness_now = percent;
-        #[cfg(target_os = "macos")]
-        if let Some(slider) = &self.slider {
-            slider.set(percent);
-            return;
-        }
-        self.brightness_menu.set_text((t.brightness)(percent));
-        for (n, item) in &self.brightness_steps {
-            item.set_checked(*n == percent);
-        }
-    }
-
-    /// Puts the brightness slider under Rotate Picture 180°, telling `control` each value it is dragged to.
-    #[cfg(target_os = "macos")]
-    fn add_slider(&mut self, menu: &Menu, t: &Strings, percent: u32, control: impl Fn(u32) + 'static) {
-        use tray_icon::menu::ContextMenu;
-        self.brightness_now = percent;
-        let range = (config::BRIGHTNESS_MIN, 100);
-        let show: fn(u32) -> String = |p| format!("{p}%");
-        self.slider = platform::MenuSlider::insert(menu.ns_menu(), t.rotate, t.brightness_title, percent, range, 5, show, control);
-    }
-
-    fn brightness_for(&self, id: &MenuId) -> Option<u32> {
-        self.brightness_steps.iter().find(|(_, i)| i.id() == id).map(|(n, _)| *n)
     }
 
     fn check_desktop(&self, index: usize) {
@@ -507,35 +168,6 @@ impl Items {
 
     fn desktop_for(&self, id: &MenuId) -> Option<usize> {
         self.desktop_items.iter().position(|i| i.id() == id)
-    }
-
-    fn orientation_for(&self, id: &MenuId) -> Option<Orientation> {
-        self.orientations.iter().find(|(_, i)| i.id() == id).map(|(o, _)| *o)
-    }
-
-    fn appearance_for(&self, id: &MenuId) -> Option<Appearance> {
-        self.appearances.iter().find(|(_, i)| i.id() == id).map(|(a, _)| *a)
-    }
-
-    fn language_for(&self, id: &MenuId) -> Option<Language> {
-        self.languages.iter().find(|(_, i)| i.id() == id).map(|(l, _)| *l)
-    }
-
-    fn window_kind_for(&self, id: &MenuId) -> Option<WindowKind> {
-        self.window_kinds.iter().find(|(_, i)| i.id() == id).map(|(k, _)| *k)
-    }
-
-    fn window_size_for(&self, id: &MenuId) -> Option<u32> {
-        self.window_sizes.iter().find(|(_, i)| i.id() == id).map(|(n, _)| *n)
-    }
-
-    fn check_window(&self, kind: WindowKind, size: u32) {
-        for (k, item) in &self.window_kinds {
-            item.set_checked(*k == kind);
-        }
-        for (n, item) in &self.window_sizes {
-            item.set_checked(*n == size);
-        }
     }
 }
 
@@ -584,7 +216,7 @@ fn connected_line(t: &Strings, identity: Option<&Identity>) -> String {
     parts.join(" · ")
 }
 
-/// Asks for a font not in the menu by its family name, until one installed is
+/// Asks for a font not listed by its family name, until one installed is
 /// named. Its name as the system writes it; None if cancelled.
 fn ask_font(t: &Strings, title: &str, current: &str) -> Option<String> {
     let (mut message, mut text) = (t.font_message.to_string(), current.to_string());
@@ -600,9 +232,6 @@ fn ask_font(t: &Strings, title: &str, current: &str) -> Option<String> {
         }
     }
 }
-
-/// The panel's brightness in percent where there is no slider, from the menu.
-const BRIGHTNESS_STEPS: [u32; 5] = [100, 90, 70, 50, 30];
 
 /// How long a picture can be shown for, from the menu, in seconds.
 const MEDIA_SECONDS: [u32; 6] = [5, 10, 30, 60, 300, 1800];
@@ -858,10 +487,6 @@ pub fn run() -> ! {
     }
     let mut items = Items::new(lang.strings());
     let menu = items.menu();
-    #[cfg(target_os = "macos")]
-    if let Some(eng) = &engine {
-        items.add_slider(&menu, lang.strings(), settings.brightness(), eng.brightness_control());
-    }
     let mut tray: Option<TrayIcon> = None;
     let mut shown_ok: Option<bool> = None;
     let mut status: Option<Status> = None;
@@ -1155,22 +780,6 @@ pub fn run() -> ! {
                     }
                     return;
                 }
-                if e.id == items.claude_notify.id() || e.id == items.claude_sound.id() {
-                    let c = ReplySettings { notify: items.claude_notify.is_checked(), sound: items.claude_sound.is_checked() };
-                    if c.notify && e.id == items.claude_notify.id() {
-                        platform::ask_to_notify();
-                    }
-                    eng.set_claude(c);
-                    return;
-                }
-                if e.id == items.codex_notify.id() || e.id == items.codex_sound.id() {
-                    let c = ReplySettings { notify: items.codex_notify.is_checked(), sound: items.codex_sound.is_checked() };
-                    if c.notify && e.id == items.codex_notify.id() {
-                        platform::ask_to_notify();
-                    }
-                    eng.set_codex(c);
-                    return;
-                }
                 if let Some(i) = items.desktop_for(&e.id) {
                     // A check item checks itself when chosen, even when it was already.
                     items.check_desktop(i);
@@ -1180,27 +789,6 @@ pub fn run() -> ! {
                             eng.edit(Some((ed.editor.view(), ed.fraction)));
                         }
                         None => eng.switch(Move::To(i)),
-                    }
-                    return;
-                }
-                if let Some(m) = items.rotation_time_for(&e.id) {
-                    for (other, item) in &items.rotation_times {
-                        item.set_checked(*other == m);
-                    }
-                    eng.set_rotation(m);
-                    return;
-                }
-                if let Some(i) = items.rotating_for(&e.id) {
-                    // The click has turned the check over already.
-                    let on = items.rotation_desktops[i].is_checked();
-                    match editing.as_mut() {
-                        Some(ed) => {
-                            if let Some(d) = ed.desktops.get_mut(i) {
-                                d.rotate = on;
-                            }
-                            keep(eng, ed);
-                        }
-                        None => eng.set_rotating(i, on),
                     }
                     return;
                 }
@@ -1216,56 +804,12 @@ pub fn run() -> ! {
                     }
                     return;
                 }
-                if e.id == items.calibrate.id() {
-                    eng.calibrate(15);
-                } else if let Some(o) = items.orientation_for(&e.id) {
-                    for (other, item) in &items.orientations {
-                        item.set_checked(*other == o);
-                    }
-                    eng.set_orientation(o);
-                } else if e.id == items.rotate.id() {
-                    eng.set_rotate(items.rotate.is_checked());
-                } else if let Some(n) = items.brightness_for(&e.id) {
-                    for (other, item) in &items.brightness_steps {
-                        item.set_checked(*other == n);
-                    }
-                    eng.set_brightness(n);
-                } else if let Some(a) = items.appearance_for(&e.id) {
-                    for (other, item) in &items.appearances {
-                        item.set_checked(*other == a);
-                    }
-                    eng.set_appearance(a);
-                } else if let Some((now, chosen)) = items.font_for(lang.strings(), &e.id) {
-                    // A click toggles the item it is on: check what is chosen, or what was.
-                    items.check_fonts(lang.strings(), chosen.as_ref().unwrap_or(&now));
-                    if let Some(f) = chosen {
-                        eng.set_font(f);
-                    }
-                } else if let Some(l) = items.language_for(&e.id) {
-                    for (other, item) in &items.languages {
-                        item.set_checked(*other == l);
-                    }
-                    eng.set_language(l);
-                } else if let Some(k) = items.window_kind_for(&e.id) {
-                    let size = items.window_sizes.iter().find(|(_, i)| i.is_checked()).map_or(50, |(n, _)| *n);
-                    items.check_window(k, size);
-                    eng.set_window(k);
-                } else if let Some(n) = items.window_size_for(&e.id) {
-                    let kind = items.window_kinds.iter().find(|(_, i)| i.is_checked()).map_or(WindowKind::Off, |(k, _)| *k);
-                    items.check_window(kind, n);
-                    eng.set_window_size(n);
-                } else if e.id == items.settings.id() {
+                if e.id == items.settings.id() {
                     if !settings_window::SUPPORTED {
                         open_settings_file();
                     } else if let Some(s) = &status {
                         settings_window.open(s);
                     }
-                } else if e.id == items.login.id() {
-                    let state = platform::set_login_item(items.login.is_checked()).unwrap_or_else(|err| {
-                        eprintln!("FleetStrip: login item not changed: {err}");
-                        platform::login_item()
-                    });
-                    items.login.set_checked(state == LoginItem::On);
                 } else if e.id == items.quit.id() {
                     if let Some(mut eng) = engine.take() {
                         eng.stop();
@@ -1423,6 +967,7 @@ fn show_menu_at(menu: &Menu, window: &platform::FloatingWindow) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::Lang;
 
     #[test]
     fn the_connected_line_names_the_panel_and_its_serial() {

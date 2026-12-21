@@ -4,7 +4,6 @@
 pub mod cf;
 pub mod floating;
 pub mod iokit;
-pub mod menu_slider;
 pub mod settings_window;
 pub mod video;
 

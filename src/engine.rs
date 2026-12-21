@@ -270,15 +270,6 @@ impl Engine {
         let _ = self.tx.send(Command::Brightness(percent));
     }
 
-    /// Sets the panel's brightness, in percent, from any thread: for a slider
-    /// that answers while the menu it is in stays open.
-    pub fn brightness_control(&self) -> impl Fn(u32) + Send + 'static {
-        let tx = self.tx.clone();
-        move |percent| {
-            let _ = tx.send(Command::Brightness(percent));
-        }
-    }
-
     pub fn set_language(&self, language: Language) {
         let _ = self.tx.send(Command::Language(language));
     }

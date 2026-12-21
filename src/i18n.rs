@@ -1,5 +1,6 @@
 //! Every word the user sees, per language. Code and logs stay in English;
-//! the panel, the menu and the settings file speak the user's language.
+//! the panel, the menu, the settings window and the settings file speak the
+//! user's language.
 //!
 //! To add a language: add a variant to `Lang`, a `Strings` table, and a match
 //! arm in `Lang::strings` and `Lang::from_tag`.
@@ -45,7 +46,7 @@ impl Lang {
         preferred.iter().find_map(|t| Lang::from_tag(t.as_ref())).unwrap_or(Lang::En)
     }
 
-    /// The language's own name, as shown in the language menu.
+    /// The language's own name, as shown where the language is chosen.
     pub fn native_name(self) -> &'static str {
         match self {
             Lang::En => "English",
@@ -309,42 +310,8 @@ pub struct Strings {
     pub panel_problem: fn(&str) -> String,
     pub machines_connecting: &'static str,
     pub machines_online: fn(usize, usize) -> String,
-    pub show_calibration: &'static str,
-    pub orientation: &'static str,
-    pub horizontal: &'static str,
-    pub vertical: &'static str,
-    pub rotate: &'static str,
-    /// Before the brightness slider.
-    pub brightness_title: &'static str,
-    /// The panel's brightness in percent, as the submenu where there is no slider.
-    pub brightness: fn(u32) -> String,
-    pub floating_window: &'static str,
-    pub window_off: &'static str,
-    pub window_strip: &'static str,
-    pub window_square: &'static str,
-    pub appearance: &'static str,
-    pub language: &'static str,
-    /// The menu of fonts: its two parts, the item for a font not listed, and a dialog for one.
-    pub font: &'static str,
-    pub font_chinese: &'static str,
-    pub font_latin: &'static str,
-    pub font_other: &'static str,
-    pub font_other_named: fn(&str) -> String,
-    pub font_chinese_title: &'static str,
-    pub font_latin_title: &'static str,
-    pub font_message: &'static str,
-    pub font_not_found: fn(&str) -> String,
-    pub match_system: &'static str,
-    /// A weather widget's choice of unit: as the system's region has it, °C or °F.
-    pub temperature_unit: &'static str,
-    pub temperature_unit_name: fn(TemperatureUnit) -> &'static str,
-    pub light: &'static str,
-    pub dark: &'static str,
-    /// Opens the settings window; there, the settings file, and what else is in it.
+    /// Opens the settings window.
     pub settings: &'static str,
-    pub edit_settings: &'static str,
-    pub edit_settings_note: &'static str,
-    pub start_at_login: &'static str,
     pub quit: &'static str,
 
     // Settings window
@@ -355,8 +322,36 @@ pub struct Strings {
     pub settings_panel: &'static str,
     pub settings_desktops: &'static str,
     pub settings_notifications: &'static str,
-    /// What the floating window shows.
+    pub show_calibration: &'static str,
+    pub orientation: &'static str,
+    pub horizontal: &'static str,
+    pub vertical: &'static str,
+    pub rotate: &'static str,
+    pub brightness_title: &'static str,
+    pub floating_window: &'static str,
+    /// What the floating window shows, and its choices.
     pub window_show: &'static str,
+    pub window_off: &'static str,
+    pub window_strip: &'static str,
+    pub window_square: &'static str,
+    pub appearance: &'static str,
+    pub language: &'static str,
+    /// The two fonts, the choice of one not listed, and a dialog for it.
+    pub font_chinese_title: &'static str,
+    pub font_latin_title: &'static str,
+    pub font_other: &'static str,
+    pub font_message: &'static str,
+    pub font_not_found: fn(&str) -> String,
+    pub match_system: &'static str,
+    /// A weather widget's choice of unit: as the system's region has it, °C or °F.
+    pub temperature_unit: &'static str,
+    pub temperature_unit_name: fn(TemperatureUnit) -> &'static str,
+    pub light: &'static str,
+    pub dark: &'static str,
+    /// Opens the settings file; and what else is in it.
+    pub edit_settings: &'static str,
+    pub edit_settings_note: &'static str,
+    pub start_at_login: &'static str,
 
     // Menu: editing layouts
     pub edit_layout: &'static str,
@@ -420,7 +415,7 @@ pub struct Strings {
     pub desktop_fleet: &'static str,
     pub desktop_alone: &'static str,
     pub new_desktop: &'static str,
-    /// Desktops taking turns: the menu, how often ("Off", "Every 5 Minutes"), and the desktops that do.
+    /// Desktops taking turns: how often ("Off", "Every 5 Minutes"), and the desktops that do.
     pub rotation: &'static str,
     pub rotation_every: fn(u32) -> String,
     pub rotation_desktops: &'static str,
@@ -445,7 +440,7 @@ pub struct Strings {
     /// On a picture of a desktop with no widgets.
     pub desktop_empty: &'static str,
 
-    // Menu: Claude Code and Codex
+    // Settings window: Claude Code and Codex
     pub claude_notify: &'static str,
     pub claude_sound: &'static str,
     pub codex_notify: &'static str,
@@ -842,26 +837,30 @@ pub static EN: Strings = Strings {
         (0, _) => "Machines: none reachable (showing this Mac only)".to_string(),
         _ => format!("Machines: {on}/{all} online"),
     },
+    settings: "Settings…",
+    quit: "Quit FleetStrip",
+
+    field: |s| format!("{s}:"),
+    settings_general: "General",
+    settings_panel: "Panel",
+    settings_desktops: "Desktops",
+    settings_notifications: "Notifications",
     show_calibration: "Show Calibration Picture (15 s)",
-    orientation: "Panel Orientation",
+    orientation: "Orientation",
     horizontal: "Horizontal",
     vertical: "Vertical",
-    rotate: "Rotate Picture 180°",
+    rotate: "Rotate picture 180°",
     brightness_title: "Brightness",
-    brightness: |p| format!("Panel Brightness: {p}%"),
     floating_window: "Floating Window",
+    window_show: "Show",
     window_off: "Off",
     window_strip: "Strip (Same as Panel)",
     window_square: "Square (This Mac Only)",
     appearance: "Appearance",
     language: "Language",
-    font: "Font",
-    font_chinese: "Chinese",
-    font_latin: "Letters & Digits",
-    font_other: "Other…",
-    font_other_named: |f| format!("Other: {f}…"),
     font_chinese_title: "Font for Chinese",
-    font_latin_title: "Font for Letters & Digits",
+    font_latin_title: "Font for letters & digits",
+    font_other: "Other…",
     font_message: "A font's family name as Font Book shows it, such as Songti SC or Avenir Next.",
     font_not_found: |f| format!("No font called “{f}” is installed. Write the family name as Font Book shows it, such as Songti SC."),
     match_system: "Match System",
@@ -873,18 +872,9 @@ pub static EN: Strings = Strings {
     },
     light: "Light",
     dark: "Dark",
-    settings: "Settings…",
     edit_settings: "Edit Settings File…",
     edit_settings_note: "The machines and a few more settings are listed in this file. Changes apply a few seconds after saving.",
-    start_at_login: "Start at Login",
-    quit: "Quit FleetStrip",
-
-    field: |s| format!("{s}:"),
-    settings_general: "General",
-    settings_panel: "Panel",
-    settings_desktops: "Desktops",
-    settings_notifications: "Notifications",
-    window_show: "Show",
+    start_at_login: "Start at login",
 
     edit_layout: "Edit Layout…",
     done_editing: "Done Editing",
@@ -984,9 +974,9 @@ pub static EN: Strings = Strings {
     desktop_fleet: "Fleet",
     desktop_alone: "This Mac",
     new_desktop: "New Desktop…",
-    rotation: "Take Turns",
+    rotation: "Take turns",
     rotation_every: |m| if m == 0 { "Off".into() } else { format!("Every {m} Minutes") },
-    rotation_desktops: "Desktops That Take Turns",
+    rotation_desktops: "Desktops that take turns",
     duplicate_desktop: "Duplicate Desktop",
     rename_desktop: "Rename Desktop…",
     delete_desktop: "Delete Desktop…",
@@ -1004,10 +994,10 @@ pub static EN: Strings = Strings {
     desktop_copy: |n| format!("{n} Copy"),
     desktop_empty: "No widgets here yet: choose Edit Layout… in the menu to add some",
 
-    claude_notify: "Notify When Claude Replies",
-    claude_sound: "Play a Sound When Claude Replies",
-    codex_notify: "Notify When Codex Replies",
-    codex_sound: "Play a Sound When Codex Replies",
+    claude_notify: "Notify when Claude replies",
+    claude_sound: "Play a sound when Claude replies",
+    codex_notify: "Notify when Codex replies",
+    codex_sound: "Play a sound when Codex replies",
 
     err_busy: "in use by another app (quit other panel software first)",
     err_no_endpoints: "unsupported USB interface",
@@ -1411,26 +1401,30 @@ pub static ZH_HANS: Strings = Strings {
         (0, _) => "机器：都连不上（全屏显示本机）".to_string(),
         _ => format!("机器：{on}/{all} 台在线"),
     },
+    settings: "设置…",
+    quit: "退出 FleetStrip",
+
+    field: |s| format!("{s}："),
+    settings_general: "通用",
+    settings_panel: "屏幕",
+    settings_desktops: "桌面",
+    settings_notifications: "通知",
     show_calibration: "显示校准画面（15 秒）",
     orientation: "屏幕方向",
     horizontal: "横向",
     vertical: "竖向",
     rotate: "画面旋转 180°",
     brightness_title: "屏幕亮度",
-    brightness: |p| format!("屏幕亮度：{p}%"),
     floating_window: "悬浮窗",
+    window_show: "显示",
     window_off: "关闭",
     window_strip: "横条（同 USB 屏幕）",
     window_square: "方块（仅本机）",
     appearance: "外观",
     language: "语言",
-    font: "字体",
-    font_chinese: "中文",
-    font_latin: "英文和数字",
-    font_other: "其他…",
-    font_other_named: |f| format!("其他：{f}…"),
     font_chinese_title: "中文字体",
     font_latin_title: "英文和数字的字体",
+    font_other: "其他…",
     font_message: "字体册里显示的字体名称（字体族），例如 Songti SC、Avenir Next。",
     font_not_found: |f| format!("没有安装名为“{f}”的字体。请填字体册里显示的字体名称，例如 Songti SC。"),
     match_system: "跟随系统",
@@ -1442,18 +1436,9 @@ pub static ZH_HANS: Strings = Strings {
     },
     light: "浅色",
     dark: "深色",
-    settings: "设置…",
     edit_settings: "编辑设置文件…",
     edit_settings_note: "机器列表和另外几项设置写在这个文件里，保存后几秒内生效。",
     start_at_login: "登录时自动启动",
-    quit: "退出 FleetStrip",
-
-    field: |s| format!("{s}："),
-    settings_general: "通用",
-    settings_panel: "屏幕",
-    settings_desktops: "桌面",
-    settings_notifications: "通知",
-    window_show: "显示",
 
     edit_layout: "编辑布局…",
     done_editing: "完成编辑",

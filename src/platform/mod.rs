@@ -60,8 +60,6 @@ pub mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::floating::FloatingWindow;
 #[cfg(target_os = "macos")]
-pub use macos::menu_slider::MenuSlider;
-#[cfg(target_os = "macos")]
 pub use macos::settings_window::SettingsWindow;
 #[cfg(target_os = "macos")]
 pub use macos::video::{Animation, Video};
