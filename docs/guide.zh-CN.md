@@ -479,13 +479,15 @@ Claude Code 自己的命令，用的是 Claude Code 自己的登录：不调用�
 
 <img src="images/widgets/claude-tokens.webp" alt="Claude Token 数" width="400">
 
-统计本机的 Claude Code 今天和过去七天每天用了多少 token，数据来自 Claude Code 存在
-`~/.claude/projects` 里的对话记录（包括子代理的）：输入、输出、缓存写入、缓存读取，以及按
-API 价格算要花多少钱，价格表用的是 Claude Code 自己存在 `~/.claude.json` 里的那份。套餐不按
-token 计费，所以这个金额只是个参照。
+统计本机的 Claude Code 今天、过去七天每天，以及最近 30 天一共用了多少 token，数据来自
+Claude Code 存在 `~/.claude/projects` 里的对话记录（包括子代理的）：输入、输出、缓存写入、
+缓存读取，以及按 API 价格算要花多少钱，价格表用的是 Claude Code 自己存在 `~/.claude.json`
+里的那份。套餐不按 token 计费，所以这个金额只是个参照。最小的两种卡片（2×1 和 2×2）只显示今天。
 
 只读每条回复的 token 数、模型和时间，从不读对话内容。这些文件在单独的线程里以低优先级读取：
-一开始读一周的，之后每 10 秒只读新增的部分。Claude Code 以外的 Claude 应用和其他电脑不算在内。
+一开始读 30 天的，之后每 10 秒只读新增的部分。Claude Code 以外的 Claude 应用和其他电脑不算在内。
+Claude Code 会删除 30 天没用过的对话；如果把它的 `cleanupPeriodDays` 设得更短，“近 30 天”就只能
+统计还留着的部分。
 
 大部分 token 是缓存读取：每次请求都会从缓存里重新读一遍之前的对话，价格是正常输入的十分之一
 甚至更低。
@@ -530,10 +532,10 @@ FleetStrip 直接问 Codex：运行 `codex app-server`（Codex 自己的桌面�
 
 <img src="images/widgets/codex-tokens.webp" alt="Codex Token 数" width="400">
 
-统计本机的 Codex 今天和过去七天每天用了多少 token，数据来自 Codex 在 `~/.codex/sessions`
-（以及 `archived_sessions`）里给每个会话保存的文件：输入、输出、缓存读取，并按模型分，模型名
-和 Codex 里显示的一样。OpenAI 把从缓存读取的部分也算进输入，这里只算作缓存读取。Codex 没有
-价格表，所以不显示金额。
+统计本机的 Codex 今天、过去七天每天，以及最近 30 天一共用了多少 token，数据来自 Codex 在
+`~/.codex/sessions`（以及 `archived_sessions`）里给每个会话保存的文件：输入、输出、缓存读取，
+并按模型分，模型名和 Codex 里显示的一样。OpenAI 把从缓存读取的部分也算进输入，这里只算作
+缓存读取。Codex 没有价格表，所以不显示金额。
 
 和 Claude Token 数一样，只读每次响应的 token 数、模型和时间，从不读对话内容，在单独的线程里
 以低优先级读取。

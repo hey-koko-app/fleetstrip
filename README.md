@@ -201,10 +201,10 @@ Every widget on its own:
 | **Night Sky** | The sky over any city right now: the stars and constellations, the Milky Way, the moon in its phase and the planets |
 | **Claude Code** | The Claude Code sessions on this Mac, lighting up when one replies, with a notification or sound if you like |
 | **Claude Usage** | How much of your Claude plan's 5-hour and weekly limits is used, and when they reset |
-| **Claude Tokens** | The tokens Claude Code used today and this week, and what they would cost at API prices |
+| **Claude Tokens** | The tokens Claude Code used today, this week and in the last 30 days, and what they would cost at API prices |
 | **Codex** | The Codex threads on this Mac, in the Codex app, a terminal or VS Code, lighting up when one replies |
 | **Codex Usage** | How much of your ChatGPT plan's Codex limits is used, and when they reset |
-| **Codex Tokens** | The tokens Codex used today and this week, by model |
+| **Codex Tokens** | The tokens Codex used today, this week and in the last 30 days, by model |
 | **Pictures & Videos** | A folder of photos, animated pictures and videos taking turns |
 
 A widget reads its data only while it is on show. The

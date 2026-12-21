@@ -589,16 +589,19 @@ signed in with an API key, there are no plan limits to show.
 
 <img src="images/widgets/claude-tokens.webp" alt="Claude Tokens" width="400">
 
-Counts the tokens Claude Code used on this Mac today and on each of the last
-seven days, from the conversations it keeps in `~/.claude/projects`
-(subagents' included): input, output, cache writes and cache reads, and what
-they would cost at API prices, from the price list Claude Code keeps in
-`~/.claude.json`. A plan does not bill by token, so the cost is only a measure.
+Counts the tokens Claude Code used on this Mac today, on each of the last
+seven days and in the last 30 days together, from the conversations it keeps in
+`~/.claude/projects` (subagents' included): input, output, cache writes and
+cache reads, and what they would cost at API prices, from the price list Claude
+Code keeps in `~/.claude.json`. A plan does not bill by token, so the cost is
+only a measure. The two smallest cards, 2×1 and 2×2, show today only.
 
 Only each reply's token counts, model and time are read, never what was said.
-The files are read at low priority on a thread of their own, a week of them at
+The files are read at low priority on a thread of their own, 30 days of them at
 first and then only what is added, every 10 seconds. Claude apps other than
-Claude Code, and other machines, are not counted.
+Claude Code, and other machines, are not counted. Claude Code deletes
+conversations not used for 30 days; if its `cleanupPeriodDays` setting is
+shorter, the 30 days count only what is still there.
 
 Most of the tokens are cache reads: each request reads the conversation so far
 again from the cache, at a tenth of the price or less.
@@ -653,12 +656,12 @@ on the plan, not only this Mac.
 
 <img src="images/widgets/codex-tokens.webp" alt="Codex Tokens" width="400">
 
-Counts the tokens Codex used on this Mac today and on each of the last seven
-days, from the files Codex keeps of its threads in `~/.codex/sessions` (and
-`archived_sessions`): input, output and cache reads, by model, named as Codex
-names them. OpenAI counts what a request reads from the cache as part of its
-input; here it counts as cache reads only. Codex keeps no price list, so no cost
-is shown.
+Counts the tokens Codex used on this Mac today, on each of the last seven days
+and in the last 30 days together, from the files Codex keeps of its threads in
+`~/.codex/sessions` (and `archived_sessions`): input, output and cache reads, by
+model, named as Codex names them. OpenAI counts what a request reads from the
+cache as part of its input; here it counts as cache reads only. Codex keeps no
+price list, so no cost is shown.
 
 As for Claude Tokens, only each response's token counts, model and time are
 read, never what was said, at low priority on a thread of its own.
