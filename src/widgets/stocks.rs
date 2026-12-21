@@ -1,7 +1,7 @@
 //! The stocks widget: one quote at a time when small, a list when larger.
 //! Quotes that do not all fit take turns.
 
-use super::{Data, NARROW, ONE_ROW, page, s};
+use super::{Data, NARROW, ONE_ROW, first_shown, s};
 use crate::feeds::stocks::{Quote, clean};
 use crate::i18n::Strings;
 use crate::layout::DEFAULT_SYMBOLS;
@@ -70,7 +70,7 @@ pub fn draw(c: &mut Canvas, _t: &Strings, d: &Data, symbols: &[String], r: Rect)
     let ink = if d.red_rises { Ink { up: th.critical, down: th.good } } else { Ink { up: th.good, down: th.critical } };
     let quote = |s: &str| d.quotes.get(s).and_then(|q| q.as_ref());
     if r.h < ONE_ROW || r.w < NARROW {
-        let one = &list[page(list.len(), 1, d.now) % list.len()];
+        let one = &list[first_shown(list.len(), 1, d.now)];
         if r.h < ONE_ROW && r.w >= NARROW {
             row(c, &ink, one, quote(one), r, true);
         } else if r.h < ONE_ROW {
@@ -82,7 +82,7 @@ pub fn draw(c: &mut Canvas, _t: &Strings, d: &Data, symbols: &[String], r: Rect)
     }
     // As many rows as fit, each at least 58 high; fewer quotes get taller rows.
     let rows = (((r.h - 12.0) / 58.0).floor() as usize).clamp(1, list.len());
-    let first = page(list.len(), rows, d.now) * rows;
+    let first = first_shown(list.len(), rows, d.now);
     let h = (r.h - 12.0) / rows as f32;
     for (i, sym) in list.iter().skip(first).take(rows).enumerate() {
         let cell = Rect::new(r.x, r.y + 6.0 + h * i as f32, r.w, h);

@@ -1,6 +1,6 @@
 //! Widgets about the other machines.
 
-use super::{Data, NARROW, ONE_ROW, page, pct, reading, s};
+use super::{Data, NARROW, ONE_ROW, first_shown, pct, reading, s};
 use crate::fleet::{Alert, Fleet, Llm, Unit};
 use crate::i18n::Strings;
 use crate::layout::GAP;
@@ -374,7 +374,7 @@ fn slots<'a>(d: &Data<'a>, pinned: &[&str], r: Rect) -> Vec<(&'a Unit, Rect)> {
     let fit = |len: f32, min: f32| (((len + GAP) / (min + GAP)).floor() as usize).max(1);
     let (mut cols, mut rows) = (fit(r.w, min_w), fit(r.h, min_h));
     let per_page = cols * rows;
-    let first = page(units.len(), per_page, d.now) * per_page;
+    let first = first_shown(units.len(), per_page, d.now);
     let shown: Vec<&Unit> = units.iter().skip(first).take(per_page).copied().collect();
     // With a single page, fewer machines get larger cards.
     if units.len() < per_page {
@@ -423,5 +423,57 @@ pub fn machines(c: &mut Canvas, t: &Strings, d: &Data, pinned: &[&str], r: Rect)
     }
     for (u, cell) in cards {
         card(c, t, u, d.history.get(&u.id), cell);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fleet::{Fleet, Unit};
+    use crate::layout::Board;
+    use crate::timefmt::LocalTime;
+    use std::collections::HashMap;
+
+    /// Four Sparks and a PC in the six by three cards of the fleet desktop:
+    /// two at a time, every one of them in turn, and never one alone.
+    #[test]
+    fn every_machine_takes_its_turn_and_no_page_has_a_gap() {
+        let names = ["DGX-Spark0", "DGX-Spark1", "DGX-Spark2", "DGX-Spark3", "RTX5090"];
+        let units = names.iter().map(|n| Unit { id: n.to_string(), name: n.to_string(), online: true, ..Default::default() }).collect();
+        let fleet = Fleet { units };
+        let (local, history, weather, quotes) = (Default::default(), HashMap::new(), HashMap::new(), HashMap::new());
+        let r = Board::Strip.rect([4, 1], [6, 3]);
+        let mut seen = Vec::new();
+        for unix in (5..60).step_by(10) {
+            let now = LocalTime { unix, year: 1970, month: 1, day: 1, hour: 0, minute: 0, second: 0, weekday: 4, offset: 0 };
+            let d = Data {
+                local: &local,
+                fleet: Some(&fleet),
+                history: &history,
+                llm_history: &crate::metrics::History::default(),
+                now: &now,
+                moment: 0,
+                weather: &weather,
+                air: &HashMap::new(),
+                quotes: &quotes,
+                fahrenheit: false,
+                red_rises: false,
+                claude: &[],
+                usage: &crate::claude_usage::Reading::default(),
+                tokens: None,
+                codex: &[],
+                codex_usage: &crate::claude_usage::Reading::default(),
+                codex_tokens: None,
+                media: &crate::media::Book::new(),
+                zones: &crate::zones::Book::new(),
+            };
+            let shown: Vec<String> = slots(&d, &[], r).iter().map(|(u, _)| u.name.clone()).collect();
+            assert_eq!(shown.len(), 2, "{shown:?}");
+            seen.push(shown.join(" "));
+        }
+        assert_eq!(
+            seen[..3],
+            ["DGX-Spark0 DGX-Spark1", "DGX-Spark2 DGX-Spark3", "DGX-Spark3 RTX5090"],
+        );
     }
 }

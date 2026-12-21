@@ -210,10 +210,16 @@ fn fit(c: &mut Canvas, text: &str, sizes: &[f32], weight: Weight, max: f32) -> f
     sizes.iter().copied().find(|&n| c.text_width(text, n, weight) <= max).or(sizes.last().copied()).unwrap_or(20.0)
 }
 
-/// Which page of `n` items, `per_page` at a time, is shown now.
-fn page(n: usize, per_page: usize, now: &LocalTime) -> usize {
-    let pages = n.div_ceil(per_page.max(1));
-    if pages > 1 { (now.unix / PAGE_SECONDS) as usize % pages } else { 0 }
+/// Of `n` items shown `per_page` at a time, the pages taking turns, the first
+/// shown now. The last page ends with the last item and is filled out with
+/// the ones before it, so that no page has a gap.
+fn first_shown(n: usize, per_page: usize, now: &LocalTime) -> usize {
+    let per_page = per_page.max(1);
+    if n <= per_page {
+        return 0;
+    }
+    let page = now.unix.div_euclid(PAGE_SECONDS).rem_euclid(n.div_ceil(per_page) as i64) as usize;
+    (page * per_page).min(n - per_page)
 }
 
 #[cfg(test)]
@@ -237,9 +243,13 @@ mod tests {
     #[test]
     fn pages_take_turns() {
         let at = |unix| LocalTime { unix, year: 1970, month: 1, day: 1, hour: 0, minute: 0, second: 0, weekday: 4, offset: 0 };
-        assert_eq!(page(5, 5, &at(25)), 0);
-        assert_eq!(page(7, 5, &at(5)), 0);
-        assert_eq!(page(7, 5, &at(15)), 1);
-        assert_eq!(page(7, 5, &at(25)), 0);
+        assert_eq!(first_shown(5, 5, &at(25)), 0);
+        assert_eq!(first_shown(3, 5, &at(15)), 0);
+        // Five machines two at a time: 1-2, 3-4, then 4-5 rather than 5 alone.
+        let firsts: Vec<usize> = (0..4).map(|i| first_shown(5, 2, &at(i * 10 + 3))).collect();
+        assert_eq!(firsts, [0, 2, 3, 0]);
+        assert_eq!(first_shown(7, 5, &at(5)), 0);
+        assert_eq!(first_shown(7, 5, &at(15)), 2);
+        assert_eq!(first_shown(4, 1, &at(35)), 3);
     }
 }
