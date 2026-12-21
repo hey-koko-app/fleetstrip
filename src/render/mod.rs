@@ -334,18 +334,24 @@ impl Canvas {
         self.held = Some(self.pixmap.clone());
     }
 
-    /// Draws the held picture over this one at `opacity`, from 1 (only the
-    /// held one) to 0; at 0 or below, lets it go.
-    pub fn fade_held(&mut self, opacity: f32) {
-        if opacity <= 0.0 {
+    /// Slides the held picture out and this one in, `k` of the way from 0 to
+    /// 1: for `way` 1 the held one leaves to the left and this one comes in
+    /// from the right, for -1 the other way round. At 1, lets the held one go.
+    pub fn slide_held(&mut self, k: f32, way: i32) {
+        if k >= 1.0 {
             self.held = None;
             return;
         }
         let Some(held) = self.held.as_ref().filter(|h| h.width() == self.pixmap.width() && h.height() == self.pixmap.height()) else {
             return;
         };
-        let paint = PixmapPaint { opacity: opacity.min(1.0), quality: FilterQuality::Nearest, ..Default::default() };
-        self.pixmap.draw_pixmap(0, 0, held.as_ref(), &paint, Transform::identity(), None);
+        let w = self.pixmap.width() as i32;
+        let way = if way < 0 { -1 } else { 1 };
+        let shift = (k.max(0.0) * w as f32).round() as i32 * way;
+        let new = self.pixmap.clone();
+        let paint = PixmapPaint { quality: FilterQuality::Nearest, ..Default::default() };
+        self.pixmap.draw_pixmap(-shift, 0, held.as_ref(), &paint, Transform::identity(), None);
+        self.pixmap.draw_pixmap(way * w - shift, 0, new.as_ref(), &paint, Transform::identity(), None);
     }
 
     /// Forgets the kept cards, for a picture drawn without `begin`.
@@ -851,6 +857,25 @@ impl Canvas {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_desktop_slides_in_as_the_one_before_slides_out() {
+        let at = |way: i32, k: f32, x: u32| {
+            let mut c = Canvas::new(200, 20).unwrap();
+            c.pixmap.fill(tiny_skia::Color::from_rgba8(255, 0, 0, 255));
+            c.hold();
+            c.pixmap.fill(tiny_skia::Color::from_rgba8(0, 0, 255, 255));
+            c.slide_held(k, way);
+            let p = c.pixmap.pixel(x, 10).unwrap();
+            if p.red() == 255 { "before" } else { "after" }
+        };
+        // Three tenths of the way to the next: the one before on the left, the new one coming in from the right.
+        assert_eq!((at(1, 0.3, 10), at(1, 0.3, 130), at(1, 0.3, 150)), ("before", "before", "after"));
+        // To the one before: the new one comes in from the left.
+        assert_eq!((at(-1, 0.3, 10), at(-1, 0.3, 50), at(-1, 0.3, 150)), ("after", "after", "before"));
+        // At the end, only the new one, and the old one let go.
+        assert_eq!(at(1, 1.0, 10), "after");
+    }
 
     #[test]
     fn fonts_not_installed_fall_back_to_the_defaults() {

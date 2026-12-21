@@ -329,8 +329,8 @@ impl Engine {
 /// The time between pictures while only the wave through a working Claude Code
 /// session's words moves: five a second, which it is smooth enough at.
 const WAVE_FRAME: Duration = Duration::from_millis(200);
-/// How long the picture of a desktop left takes to fade out over the new one.
-const FADE: Duration = Duration::from_millis(400);
+/// How long the picture of a desktop left takes to slide out as the new one slides in.
+const SLIDE: Duration = Duration::from_millis(700);
 /// How long the new desktop's name shows, the last part fading out.
 const TOAST: Duration = Duration::from_millis(1600);
 const TOAST_FADE: Duration = Duration::from_millis(400);
@@ -395,8 +395,14 @@ struct Worker {
     lingering: Vec<(Instant, Vec<Widget>)>,
     /// The name of the desktop shown, to notice when another is.
     showing_name: Option<String>,
-    /// When another desktop came on show: the old picture fades out and the new one's name shows.
+    /// When another desktop came on show: the old picture slides out, the new
+    /// one in, and the new one's name shows.
     switched: Option<Instant>,
+    /// Which way pictures slide when another desktop comes on show: 1 for the
+    /// new one coming in from the right, -1 from the left; and the way asked
+    /// for by the switch under way.
+    slide: i32,
+    slide_asked: Option<i32>,
     /// Whether a widget drawn last is on its way, such as a page turning, and wants pictures between the seconds.
     widgets_moving: std::cell::Cell<bool>,
     weather: weather::Client,
@@ -473,6 +479,8 @@ impl Worker {
             lingering: Vec::new(),
             showing_name: None,
             switched: None,
+            slide: 1,
+            slide_asked: None,
             widgets_moving: std::cell::Cell::new(false),
             weather: weather::Client::new(),
             stocks: stocks::Client::new(),
@@ -551,13 +559,19 @@ impl Worker {
         }
         let to = match m {
             Move::To(i) => i.min(self.desktops.len() - 1),
-            Move::By(by) => desktop::step(&self.desktops, self.showing(), by, self.fleet_answers),
+            Move::By(by) => {
+                // A step to the next desktop comes in from the right, to the one before from the left, also round the end.
+                self.slide_asked = Some(by.signum());
+                desktop::step(&self.desktops, self.showing(), by, self.fleet_answers)
+            }
         };
         let name = self.desktops[to].name.clone();
-        self.change(|s| {
+        let changed = self.change(|s| {
             s.desktops_mut();
             s.current_desktop = name;
-        })
+        });
+        self.slide_asked = None;
+        changed
     }
 
     /// Notices another desktop on show: what the widgets of the one left need
@@ -569,11 +583,17 @@ impl Worker {
             return;
         }
         let first = self.showing_name.is_none();
+        let before = self.showing_name.as_ref().and_then(|n| self.desktops.iter().position(|d| &d.name == n));
         self.showing_name = name;
+        let now = Instant::now();
+        let asked = self.slide_asked.take();
         if first {
             return;
         }
-        let now = Instant::now();
+        self.slide = asked.unwrap_or(match before {
+            Some(b) if b > self.showing() => -1,
+            _ => 1,
+        });
         self.lingering.push((now + LINGER, self.shown_widgets.clone()));
         if self.edit.is_some() || self.ticks < SETTLING {
             return;
@@ -961,13 +981,15 @@ impl Worker {
         }
     }
 
-    /// Over a desktop just switched to: the one before fading out, and the new one's name.
+    /// Over a desktop just switched to: the one before sliding out as it slides in, and the new one's name.
     fn paint_switch(&self, canvas: &mut Canvas) {
         let Some(e) = self.switched.map(|t| t.elapsed()) else {
-            canvas.fade_held(0.0);
+            canvas.slide_held(1.0, self.slide);
             return;
         };
-        canvas.fade_held(1.0 - e.as_secs_f32() / FADE.as_secs_f32());
+        let p = (e.as_secs_f32() / SLIDE.as_secs_f32()).min(1.0);
+        let eased = if p < 0.5 { 4.0 * p * p * p } else { 1.0 - (2.0 - 2.0 * p).powi(3) / 2.0 };
+        canvas.slide_held(if p >= 1.0 { 1.0 } else { eased }, self.slide);
         let index = self.showing();
         if let (true, Some(d)) = (e < TOAST, self.desktops.get(index)) {
             let opacity = (TOAST - e).as_secs_f32() / TOAST_FADE.as_secs_f32();
