@@ -170,9 +170,16 @@ one for a folder of photos.
 
 - **Switch** in the menu's **Desktop** submenu, or swipe sideways with two
   fingers on the floating window (a mouse's wheel works too): fingers to the
-  left, or the wheel turned down, for the next one. The old picture fades out
-  and the new desktop's name shows at the bottom for a moment, with a dot for
-  each desktop.
+  left, or the wheel turned down, for the next one. The old picture slides out
+  as the new one slides in (from the right for the next desktop, from the left
+  for the one before), and the new desktop's name shows at the bottom for a
+  moment, with a dot for each desktop.
+- **Take turns**: under **Desktop ▸ Take Turns**, have the desktops come on one
+  after another, every 5, 10 or 20 minutes, always sliding in from the right.
+  Uncheck there the desktops that should sit out. Choosing a desktop that sits
+  out keeps it on until you choose another; any desktop chosen by hand gets a
+  full turn before the next comes. Desktops do not take turns while a layout
+  is edited.
 - **When no machine answers**, a desktop can give way to another: Fleet gives
   way to This Mac, as FleetStrip always did, and comes back by itself when the
   machines do. The Desktop submenu says when this happens. Choose it for any

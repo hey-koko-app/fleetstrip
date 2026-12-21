@@ -20,7 +20,7 @@ NVIDIA DGX Sparks.
 - **Widgets you arrange**: drag widgets around a grid to move, resize, add
   and remove them.
 - **Desktops**: as many sets of widgets as you like, switched from the menu bar
-  or with a swipe on the floating window.
+  or with a swipe on the floating window, or taking turns every few minutes.
 - **On your screen too**: a floating window shows the same picture, or a square
   of widgets, and works without a panel.
 - **Light**: about 3% of one CPU core and 40 MB of memory on a Mac mini. No
