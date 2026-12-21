@@ -303,11 +303,11 @@ pub struct Strings {
     pub calibration_hint: &'static str,
 
     // Menu
+    /// The menu's line on the panel: how it is, then its name and serial number, as below.
+    pub panel_line: fn(&str) -> String,
     pub panel_connected: &'static str,
-    /// The panel's serial number, after its name in the menu.
     pub panel_serial: fn(&str) -> String,
     pub panel_searching: &'static str,
-    pub panel_problem: fn(&str) -> String,
     pub machines_connecting: &'static str,
     pub machines_online: fn(usize, usize) -> String,
     /// Opens the settings window.
@@ -827,10 +827,10 @@ pub static EN: Strings = Strings {
     calibration_up: "↑ Top",
     calibration_hint: "Each edge should show 3 lines: red, yellow, green",
 
-    panel_connected: "Panel: connected",
+    panel_line: |s| format!("Panel: {s}"),
+    panel_connected: "connected",
     panel_serial: |s| format!("S/N {s}"),
-    panel_searching: "Panel: not found, check the USB cable",
-    panel_problem: |e| format!("Panel: {e}"),
+    panel_searching: "not found, check the USB cable",
     machines_connecting: "Machines: connecting…",
     machines_online: |on, all| match (on, all) {
         (_, 0) => "Machines: none listed (showing this Mac only)".to_string(),
@@ -1391,10 +1391,10 @@ pub static ZH_HANS: Strings = Strings {
     calibration_up: "↑ 上",
     calibration_hint: "四边应各看到 3 条线：红、黄、绿",
 
-    panel_connected: "屏幕：已连接",
+    panel_line: |s| format!("屏幕：{s}"),
+    panel_connected: "已连接",
     panel_serial: |s| format!("序列号 {s}"),
-    panel_searching: "屏幕：未找到，请检查 USB 线",
-    panel_problem: |e| format!("屏幕：{e}"),
+    panel_searching: "未找到，请检查 USB 线",
     machines_connecting: "机器：正在连接…",
     machines_online: |on, all| match (on, all) {
         (_, 0) => "机器：未设置（全屏显示本机）".to_string(),

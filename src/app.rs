@@ -5,12 +5,11 @@
 use crate::config::{self, Orientation, TemperatureUnit, WindowKind};
 use crate::desktop::{self, Desktop};
 use crate::editor::{Editor, Target};
-use crate::engine::{Engine, Frame, Move, PanelState, Replies, Status};
+use crate::engine::{self, Engine, Frame, Move, PanelState, Replies, Status};
 use crate::feeds::stocks;
 use crate::floating::Pointer;
 use crate::i18n::Strings;
 use crate::layout::{Board, Fit, Kind, Preset, Speed, Widget};
-use crate::panel::trofeo::Identity;
 use crate::settings_window::{self, Change, Script};
 use crate::{floating, icon, platform};
 use tao::event::{Event, StartCause};
@@ -62,7 +61,7 @@ impl Items {
         // As `platform::DesktopShortcuts` has them.
         let arrow = |key| cfg!(target_os = "macos").then(|| Accelerator::new(Modifiers::CONTROL | Modifiers::ALT | Modifiers::META, key));
         Self {
-            panel_line: MenuItem::new(t.panel_searching, false, None),
+            panel_line: MenuItem::new((t.panel_line)(t.panel_searching), false, None),
             fleet_line: MenuItem::new(t.machines_connecting, false, None),
             shown: None,
             desktop: Submenu::new(t.desktop, true),
@@ -127,11 +126,9 @@ impl Items {
             self.show_desktops(s, t);
         }
         if changed(|a, b| a.panel == b.panel && a.panel_identity == b.panel_identity && a.lang == b.lang) {
-            self.panel_line.set_text(match &s.panel {
-                PanelState::Connected => connected_line(t, s.panel_identity.as_ref()),
-                PanelState::Searching => t.panel_searching.to_string(),
-                PanelState::Problem(e) => (t.panel_problem)(&e.localized(t)),
-            });
+            // The settings window has it in full.
+            let info = engine::panel_info(t, &s.panel, s.panel_identity.as_ref()).join(" · ");
+            self.panel_line.set_text(shorten(&(t.panel_line)(&info), MENU_LINE));
         }
         if changed(|a, b| a.fleet == b.fleet && a.lang == b.lang) {
             self.fleet_line.set_text(match s.fleet {
@@ -211,14 +208,24 @@ enum Action {
     Done,
 }
 
-/// "Panel: connected", followed by the panel's name and serial number where it gives them.
-fn connected_line(t: &Strings, identity: Option<&Identity>) -> String {
-    let mut parts = vec![t.panel_connected.to_string()];
-    if let Some(id) = identity {
-        parts.extend(id.name().map(str::to_string));
-        parts.extend(id.serial.as_deref().map(t.panel_serial));
+/// How long the menu's line on the panel gets, in columns: it would make the whole menu as wide as itself.
+const MENU_LINE: usize = 40;
+
+/// The columns a line takes, a Chinese character two.
+fn columns(line: &str) -> usize {
+    line.chars().map(|c| if c >= '\u{2E80}' { 2 } else { 1 }).sum()
+}
+
+/// `line` in at most `most` columns, with an ellipsis for what is left out: cut
+/// between two of its parts if that keeps half of it, and anywhere otherwise.
+fn shorten(line: &str, most: usize) -> String {
+    if columns(line) <= most {
+        return line.to_string();
     }
-    parts.join(" · ")
+    let fits = |end: &usize| columns(&line[..*end]) < most;
+    let between = line.match_indices(" · ").map(|(i, _)| i).filter(fits).last().filter(|&i| columns(&line[..i]) >= most / 2);
+    let end = between.or_else(|| line.char_indices().map(|(i, _)| i).filter(fits).last()).unwrap_or(0);
+    format!("{}…", line[..end].trim_end())
 }
 
 /// Asks for a font not listed by its family name, until one installed is
@@ -986,13 +993,28 @@ fn show_menu_at(menu: &Menu, window: &platform::FloatingWindow) {
 mod tests {
     use super::*;
     use crate::i18n::Lang;
+    use crate::panel::PanelError;
+    use crate::panel::trofeo::Identity;
 
     #[test]
-    fn the_connected_line_names_the_panel_and_its_serial() {
-        let t = Lang::En.strings();
+    fn the_panel_line_is_cut_where_it_gets_long() {
         let id = Identity { model: 69, variant: 1, serial: Some("0A1B2C3D".into()), reported: (1920, 440) };
-        assert_eq!(connected_line(t, Some(&id)), "Panel: connected · Trofeo Vision 11.3\" · S/N 0A1B2C3D");
-        let unknown = Identity { model: 70, variant: 0, serial: None, ..id };
-        assert_eq!(connected_line(t, Some(&unknown)), "Panel: connected");
+        let line = |lang: Lang, panel: PanelState, id: &Identity| {
+            let t = lang.strings();
+            (t.panel_line)(&engine::panel_info(t, &panel, Some(id)).join(" · "))
+        };
+        let full = line(Lang::En, PanelState::Connected, &id);
+        assert_eq!(full, "Panel: connected · Trofeo Vision 11.3\" · S/N 0A1B2C3D");
+        assert_eq!(shorten(&full, MENU_LINE), "Panel: connected · Trofeo Vision 11.3\"…");
+        assert_eq!(shorten(&line(Lang::ZhHans, PanelState::Connected, &id), MENU_LINE), "屏幕：已连接 · Trofeo Vision 11.3\"…");
+        // Short enough, it stays whole; and a panel not connected has no name.
+        let unknown = Identity { model: 70, variant: 0, ..id.clone() };
+        assert_eq!(shorten(&line(Lang::En, PanelState::Connected, &unknown), MENU_LINE), "Panel: connected · S/N 0A1B2C3D");
+        assert_eq!(shorten(&line(Lang::En, PanelState::Searching, &id), MENU_LINE), "Panel: not found, check the USB cable");
+        // One long part is cut inside.
+        let busy = shorten(&line(Lang::ZhHans, PanelState::Problem(PanelError::Busy), &id), MENU_LINE);
+        assert_eq!(busy, "屏幕：被其他程序占用（请先退出其他屏幕…");
+        assert!(columns(&busy) <= MENU_LINE);
+        assert_eq!(shorten("a · bcdefghijklmnop", 10), "a · bcdef…");
     }
 }

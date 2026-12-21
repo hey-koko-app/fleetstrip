@@ -4,7 +4,7 @@
 //! the desktops it lists change.
 
 use crate::config::{Appearance, BRIGHTNESS_MIN, Language, Orientation, ReplySettings, RotationSettings, WindowKind, WindowSettings};
-use crate::engine::Status;
+use crate::engine::{self, Status};
 use crate::i18n::{Lang, Strings};
 use crate::platform::{self, LoginItem};
 use crate::settings_window::{BRIGHTNESS_STEP, CHINESE_FONTS, Change, LATIN_FONTS, Script, snap};
@@ -313,6 +313,11 @@ impl Brightness {
     }
 }
 
+/// All there is to say about the panel, a line each: the menu may cut it short.
+fn panel_text(s: &Status) -> Retained<NSString> {
+    NSString::from_str(&engine::panel_info(s.lang.strings(), &s.panel, s.panel_identity.as_ref()).join("\n"))
+}
+
 fn percent_text(percent: u32) -> Retained<NSString> {
     NSString::from_str(&format!("{percent}%"))
 }
@@ -365,6 +370,9 @@ struct Contents {
     lang: Lang,
     desktops: Vec<String>,
     tabs: Retained<NSTabViewController>,
+    /// What the panel says about itself, a line each, on the first tab, whose form this is.
+    panel: Retained<NSTextField>,
+    general: Retained<NSGridView>,
     language: Choice<Language>,
     appearance: Choice<Appearance>,
     chinese: Choice<Option<String>>,
@@ -389,10 +397,15 @@ impl Contents {
         let item = |title: &str| title.to_string();
 
         let general = Form::new(mtm);
+        // Can be selected, to copy the serial number.
+        let about_panel = NSTextField::wrappingLabelWithString(&panel_text(s), mtm);
+        about_panel.setPreferredMaxLayoutWidth(CONTROLS);
+        general.row(&(t.field)(t.settings_panel), &about_panel);
         let mut languages = vec![Some((Language::Auto, item(t.match_system), true)), None];
         languages.extend(Lang::ALL.map(|l| Some((Language::of(l), item(l.native_name()), true))));
         let language = make.choice(languages, Change::Language);
         general.row(&(t.field)(t.language), &language.button);
+        general.new_group();
         let appearances = [(Appearance::Auto, t.match_system), (Appearance::Light, t.light), (Appearance::Dark, t.dark)];
         let appearance = make.choice(appearances.map(|(a, title)| Some((a, item(title), true))).to_vec(), Change::Appearance);
         general.row(&(t.field)(t.appearance), &appearance.button);
@@ -448,6 +461,7 @@ impl Contents {
         replies.new_group();
         replies.under(&codex.sound);
 
+        let general_form = general.grid.clone();
         let tabs = NSTabViewController::new(mtm);
         tabs.setTabStyle(NSTabViewControllerTabStyle::Toolbar);
         for tab in [
@@ -463,6 +477,8 @@ impl Contents {
             lang: s.lang,
             desktops: s.desktops.clone(),
             tabs,
+            panel: about_panel,
+            general: general_form,
             language,
             appearance,
             chinese,
@@ -483,6 +499,11 @@ impl Contents {
 
     fn show(&self, s: &Status) {
         let t = self.lang.strings();
+        let panel = panel_text(s);
+        if self.panel.stringValue() != panel {
+            self.panel.setStringValue(&panel);
+            self.fit_first_tab();
+        }
         self.language.select(&s.language);
         self.appearance.select(&s.appearance);
         for (script, choice, font) in [(Script::Chinese, &self.chinese, &s.font.chinese), (Script::Latin, &self.latin, &s.font.latin)] {
@@ -506,6 +527,30 @@ impl Contents {
         }
         self.claude.show(s.claude);
         self.codex.show(s.codex);
+    }
+}
+
+impl Contents {
+    /// Makes the first tab as tall as its form after a text in it changed, and
+    /// the window with it while it shows that tab, its top edge staying where it is.
+    fn fit_first_tab(&self) {
+        let Some(tab) = self.tabs.tabViewItems().firstObject().and_then(|tab| tab.viewController(self.tabs.mtm())) else { return };
+        let view = tab.view();
+        // Of the form, not the view, which would say what it is now.
+        let form = self.general.fittingSize();
+        let (now, size) = (view.frame().size, NSSize::new(form.width + 2.0 * MARGIN, form.height + 2.0 * MARGIN));
+        tab.setPreferredContentSize(size);
+        match view.window() {
+            Some(window) => {
+                let mut frame = window.frame();
+                let taller = size.height - now.height;
+                frame.size.height += taller;
+                frame.origin.y -= taller;
+                window.setFrame_display(frame, true);
+            }
+            // Not shown now: the window takes this size when it is.
+            None => view.setFrameSize(size),
+        }
     }
 }
 

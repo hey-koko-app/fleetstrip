@@ -12,7 +12,7 @@ use crate::config::{Appearance, FontSettings, ReplySettings, Language, Orientati
 use crate::feeds::{air, stocks, weather};
 use crate::fleet::{Fleet, ssh};
 use crate::floating;
-use crate::i18n::Lang;
+use crate::i18n::{Lang, Strings};
 use crate::layout::{self, Board, DEFAULT_SYMBOLS, Placed, Widget};
 use crate::metrics::{History, Sampler};
 use crate::output;
@@ -34,6 +34,20 @@ pub enum PanelState {
     Searching,
     Connected,
     Problem(PanelError),
+}
+
+/// What there is to say about the panel: how it is and, when it is connected,
+/// its name and serial number where it gives them.
+pub fn panel_info(t: &Strings, panel: &PanelState, identity: Option<&Identity>) -> Vec<String> {
+    let state = match panel {
+        PanelState::Connected => t.panel_connected.to_string(),
+        PanelState::Searching => t.panel_searching.to_string(),
+        PanelState::Problem(e) => e.localized(t),
+    };
+    let known = identity.filter(|_| *panel == PanelState::Connected);
+    let name = known.and_then(|id| id.name()).map(str::to_string);
+    let serial = known.and_then(|id| id.serial.as_deref()).map(t.panel_serial);
+    [Some(state), name, serial].into_iter().flatten().collect()
 }
 
 /// What the menu and the settings window show. Sent whenever it changes.
