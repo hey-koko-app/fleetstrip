@@ -72,7 +72,7 @@ pub struct Settings {
 }
 
 /// The unit of the weather's temperatures. Chip and GPU temperatures stay in °C.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TemperatureUnit {
     /// As the system's Language & Region settings say.
@@ -83,6 +83,21 @@ pub enum TemperatureUnit {
 }
 
 impl TemperatureUnit {
+    pub const ALL: [TemperatureUnit; 3] = [TemperatureUnit::Auto, TemperatureUnit::Celsius, TemperatureUnit::Fahrenheit];
+
+    pub fn is_auto(&self) -> bool {
+        *self == TemperatureUnit::Auto
+    }
+
+    /// Whether to show °F, with `auto` the answer for `Auto`.
+    pub fn or(self, auto: bool) -> bool {
+        match self {
+            TemperatureUnit::Auto => auto,
+            TemperatureUnit::Celsius => false,
+            TemperatureUnit::Fahrenheit => true,
+        }
+    }
+
     pub fn fahrenheit(self) -> bool {
         match self {
             TemperatureUnit::Auto => platform::fahrenheit(),
@@ -471,6 +486,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_widgets_unit_wins_over_the_settings() {
+        assert!(TemperatureUnit::Auto.or(true));
+        assert!(!TemperatureUnit::Auto.or(false));
+        assert!(!TemperatureUnit::Celsius.or(true));
+        assert!(TemperatureUnit::Fahrenheit.or(false));
+    }
+
+    #[test]
     fn round_trip_keeps_values() {
         let s = Settings {
             language: Language::ZhHans,
@@ -498,7 +521,7 @@ mod tests {
             desktops: {
                 use crate::layout::{Board, Placed, Widget};
                 let mut d = Desktop::empty("天气");
-                d.set(Board::Square, Some(vec![Placed::new(Widget::Weather { city: "上海".into() }, [0, 0], [4, 4])]));
+                d.set(Board::Square, Some(vec![Placed::new(Widget::Weather { city: "上海".into(), unit: TemperatureUnit::Celsius }, [0, 0], [4, 4])]));
                 vec![d]
             },
             layout: Layouts::default(),

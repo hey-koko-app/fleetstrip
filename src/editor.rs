@@ -363,14 +363,14 @@ mod tests {
         assert_eq!(e.target(middle(&e, [2, 3]).0, middle(&e, [2, 3]).1), Target::Cell([2, 3]));
         assert!(!e.can_add(Kind::ThisMac, [2, 0]));
         assert!(e.add(Kind::Weather, [2, 2]));
-        assert_eq!(e.items[2], Placed::new(Widget::Weather { city: String::new() }, [2, 2], [2, 2]));
+        assert_eq!(e.items[2], Placed::new(Widget::Weather { city: String::new(), unit: crate::config::TemperatureUnit::Auto }, [2, 2], [2, 2]));
         let sizes = e.sizes(1);
         assert!(sizes.contains(&([4, 2], true)));
         assert!(sizes.contains(&([4, 4], true)));
         assert!(!sizes.iter().any(|(s, _)| s[1] > 4));
         assert!(e.resize(1, [4, 4]));
         assert!(!e.resize(0, [4, 4]));
-        assert!(e.set_widget(2, Widget::Weather { city: "Paris".into() }));
+        assert!(e.set_widget(2, Widget::Weather { city: "Paris".into(), unit: crate::config::TemperatureUnit::Celsius }));
         assert!(!e.set_widget(2, Widget::Clock));
         assert!(e.remove(0));
         assert_eq!(e.items.len(), 2);

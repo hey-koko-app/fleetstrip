@@ -649,7 +649,7 @@ fn demo_units() -> Vec<Unit> {
 fn showcase(board: Board) -> Vec<Placed> {
     use Widget::*;
     let p = Placed::new;
-    let weather = Weather { city: String::new() };
+    let weather = Kind::Weather.widget();
     let stocks = Stocks { symbols: Vec::new() };
     let media = Widget::media(String::new());
     match board {
@@ -762,7 +762,7 @@ fn fetch_feeds(items: &[Placed], lang: crate::i18n::Lang) -> (weather::Book, sto
     let (mut cities, mut symbols, mut airs) = (Vec::new(), Vec::new(), Vec::new());
     for p in items {
         match &p.widget {
-            Widget::Weather { city } | Widget::Sun { city } | Widget::Sky { city } => cities.push(city.trim().to_string()),
+            Widget::Weather { city, .. } | Widget::Sun { city } | Widget::Sky { city } => cities.push(city.trim().to_string()),
             Widget::AirQuality { city } => airs.push(city.trim().to_string()),
             Widget::Stocks { symbols: s } if s.is_empty() => symbols.extend(DEFAULT_SYMBOLS.iter().map(|s| s.to_string())),
             Widget::Stocks { symbols: s } => symbols.extend(s.iter().cloned()),

@@ -1042,6 +1042,7 @@ pub static EN: Strings = Strings {
 # title     countdown: its name; left out, New Year, or Countdown for another date
 # date      countdown: \"2027-02-06\"; for every year \"12-25\", a festival or solar term such as
 #           \"Spring Festival\" or \"冬至\", or \"lunar 8-15\"; left out, New Year's Day
+# unit      weather: celsius or fahrenheit; left out, as [weather] unit says
 # symbols   stocks: as Yahoo Finance writes them, for example [\"AAPL\", \"^GSPC\", \"600519.SS\"]
 # path      media: a folder of pictures and videos, which take turns, or one file
 # seconds   media: how long each picture shows, 10 if left out; a video plays to its end
@@ -1583,6 +1584,7 @@ pub static ZH_HANS: Strings = Strings {
 # title     countdown：名称；不写则为“新年”，其他日期为“倒计时”
 # date      countdown：\"2027-02-06\"；每年重复的写 \"12-25\"、节日或节气如 \"春节\"、\"冬至\"，或 \"农历 8-15\"；
 #           不写则为新年（1 月 1 日）
+# unit      weather：celsius（摄氏）或 fahrenheit（华氏）；不写则按 [weather] unit
 # symbols   stocks：按 Yahoo 财经的写法，例如 [\"AAPL\", \"^GSPC\", \"600519.SS\"]
 # path      media：放图片和视频的文件夹（轮流显示），或者一个文件
 # seconds   media：每张图片显示几秒，不写则为 10；视频播完为止

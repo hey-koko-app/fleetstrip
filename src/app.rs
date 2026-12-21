@@ -932,7 +932,9 @@ pub fn run() -> ! {
                         Action::Remove(i) => ed.editor.remove(i),
                         Action::Machine(i, name) => ed.editor.set_widget(i, Widget::Machine { name }),
                         Action::City(i) => match ed.editor.items.get(i).map(|p| p.widget.clone()) {
-                            Some(Widget::Weather { city }) => ask_city(t, ed, i, t.city_title, t.city_message, &city, |city| Widget::Weather { city }),
+                            Some(Widget::Weather { city, unit }) => {
+                                ask_city(t, ed, i, t.city_title, t.city_message, &city, |city| Widget::Weather { city, unit })
+                            }
                             Some(Widget::Sun { city }) => {
                                 let title = (t.city_for)((t.widget_name)(Kind::Sun));
                                 ask_city(t, ed, i, &title, t.city_message, &city, |city| Widget::Sun { city })

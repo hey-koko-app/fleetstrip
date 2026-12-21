@@ -5,6 +5,7 @@
 //! for, and widgets never overlap. Layouts belong to desktops (`desktop`): each
 //! desktop has one for each picture.
 
+use crate::config::TemperatureUnit;
 use crate::render::Rect;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -123,9 +124,12 @@ pub enum Widget {
     /// What the fleet's LLM servers do: tokens per second, requests, latency.
     Llm,
     /// Weather where `city` is; left empty, where this Mac's time zone is.
+    /// Temperatures in `unit`; left out, as the settings' `[weather]` says.
     Weather {
         #[serde(default, skip_serializing_if = "String::is_empty")]
         city: String,
+        #[serde(default, skip_serializing_if = "TemperatureUnit::is_auto")]
+        unit: TemperatureUnit,
     },
     /// Quotes for ticker symbols as Yahoo Finance writes them: AAPL, ^GSPC, 600519.SS.
     Stocks {
@@ -475,7 +479,7 @@ impl Kind {
             Kind::Machine => Widget::Machine { name: String::new() },
             Kind::Machines => Widget::Machines,
             Kind::Llm => Widget::Llm,
-            Kind::Weather => Widget::Weather { city: String::new() },
+            Kind::Weather => Widget::Weather { city: String::new(), unit: TemperatureUnit::Auto },
             Kind::Sun => Widget::Sun { city: String::new() },
             Kind::AirQuality => Widget::AirQuality { city: String::new() },
             Kind::Stocks => Widget::Stocks { symbols: DEFAULT_SYMBOLS.iter().map(|s| s.to_string()).collect() },
