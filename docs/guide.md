@@ -379,7 +379,10 @@ second.
 <img src="images/widgets/weather.webp" alt="Weather" width="400">
 
 From [Open-Meteo](https://open-meteo.com), which needs no key: the place is
-looked up by name, then its forecast is read every 15 minutes.
+looked up by name, then its forecast is read every 15 minutes. Temperatures are
+in °C or °F as the system's Language & Region settings have it; to choose for
+one widget, use **Temperature Unit** in its menu while editing the layout. The
+settings file sets what widgets without a choice of their own show:
 
 ```toml
 [weather]
