@@ -5,6 +5,7 @@ pub mod cf;
 pub mod floating;
 pub mod iokit;
 pub mod settings_window;
+pub mod shortcuts;
 pub mod video;
 
 use super::{FaceSource, FontSet, LoginItem, collection_index};

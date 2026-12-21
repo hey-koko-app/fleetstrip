@@ -28,6 +28,8 @@ enum UserEvent {
     Window(floating::Event),
     /// Something was chosen in the settings window.
     Setting(Change),
+    /// The shortcut for the next desktop (1) or the one before (-1) was pressed.
+    Step(i32),
     /// Claude Code sessions or Codex threads replied, and a notification or sound is wanted.
     Replied(Replies),
 }
@@ -57,6 +59,8 @@ struct Items {
 
 impl Items {
     fn new(t: &Strings) -> Self {
+        // As `platform::DesktopShortcuts` has them.
+        let arrow = |key| cfg!(target_os = "macos").then(|| Accelerator::new(Modifiers::CONTROL | Modifiers::ALT | Modifiers::META, key));
         Self {
             panel_line: MenuItem::new(t.panel_searching, false, None),
             fleet_line: MenuItem::new(t.machines_connecting, false, None),
@@ -64,8 +68,8 @@ impl Items {
             desktop: Submenu::new(t.desktop, true),
             desktop_items: Vec::new(),
             desktop_made: (Vec::new(), String::new()),
-            previous_desktop: MenuItem::new(t.previous_desktop, true, None),
-            next_desktop: MenuItem::new(t.next_desktop, true, None),
+            previous_desktop: MenuItem::new(t.previous_desktop, true, arrow(Code::ArrowLeft)),
+            next_desktop: MenuItem::new(t.next_desktop, true, arrow(Code::ArrowRight)),
             // A new desktop opens in the editor, which only the floating window has.
             new_desktop: MenuItem::new(t.new_desktop, floating::SUPPORTED, None),
             edit_layout: MenuItem::new(t.edit_layout, true, None),
@@ -479,6 +483,10 @@ pub fn run() -> ! {
     let mut settings_window = platform::SettingsWindow::new(move |c| {
         let _ = proxy.send_event(UserEvent::Setting(c));
     });
+    let proxy = event_loop.create_proxy();
+    let shortcuts = platform::DesktopShortcuts::new(move |by| {
+        let _ = proxy.send_event(UserEvent::Step(by));
+    });
     let awake = platform::keep_awake();
 
     let settings = config::Store::open().current;
@@ -494,7 +502,7 @@ pub fn run() -> ! {
     let mut editing: Option<Editing> = None;
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
-        let _keep = &awake;
+        let _keep = (&awake, &shortcuts);
         match event {
             Event::NewEvents(StartCause::Init) => {
                 // On macOS the icon may only be created once the event loop runs.
@@ -587,6 +595,11 @@ pub fn run() -> ! {
             Event::UserEvent(UserEvent::Setting(change)) => {
                 let (Some(eng), Some(s)) = (&engine, &status) else { return };
                 change_setting(change, eng, s, editing.as_mut(), &mut settings_window);
+            }
+            Event::UserEvent(UserEvent::Step(by)) => {
+                if let Some(eng) = &engine {
+                    step_desktop(by, eng, editing.as_mut());
+                }
             }
             Event::UserEvent(UserEvent::Menu(e)) => {
                 let Some(eng) = &engine else { return };
@@ -794,15 +807,7 @@ pub fn run() -> ! {
                     return;
                 }
                 if e.id == items.previous_desktop.id() || e.id == items.next_desktop.id() {
-                    let by = if e.id == items.next_desktop.id() { 1 } else { -1 };
-                    match editing.as_mut() {
-                        Some(ed) => {
-                            let n = ed.desktops.len() as i64;
-                            edit_desktop(ed, eng, (ed.editor.desktop as i64 + by as i64).rem_euclid(n) as usize);
-                            eng.edit(Some((ed.editor.view(), ed.fraction)));
-                        }
-                        None => eng.switch(Move::By(by)),
-                    }
+                    step_desktop(if e.id == items.next_desktop.id() { 1 } else { -1 }, eng, editing.as_mut());
                     return;
                 }
                 if e.id == items.settings.id() {
@@ -908,6 +913,18 @@ fn edit_desktop(ed: &mut Editing, eng: &Engine, index: usize) {
     let board = ed.editor.board;
     ed.editor = Editor::new(board, index, ed.desktops.get(index).map(|d| d.get(board)).unwrap_or_default());
     eng.set_desktops(ed.desktops.clone(), index);
+}
+
+/// Goes to the next desktop (1) or the one before (-1): the one edited, or the one shown.
+fn step_desktop(by: i32, eng: &Engine, editing: Option<&mut Editing>) {
+    match editing {
+        Some(ed) => {
+            let n = ed.desktops.len() as i64;
+            edit_desktop(ed, eng, (ed.editor.desktop as i64 + by as i64).rem_euclid(n) as usize);
+            eng.edit(Some((ed.editor.view(), ed.fraction)));
+        }
+        None => eng.switch(Move::By(by)),
+    }
 }
 
 /// Starts editing the desktop chosen, also while its fallback is shown, on the

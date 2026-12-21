@@ -191,3 +191,12 @@ impl SettingsWindow {
 
     pub fn show_login(&self) {}
 }
+
+/// No keyboard shortcuts yet, so the menu shows none.
+pub struct DesktopShortcuts;
+
+impl DesktopShortcuts {
+    pub fn new(_on_press: impl Fn(i32) + 'static) -> Self {
+        Self
+    }
+}
