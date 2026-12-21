@@ -334,6 +334,7 @@ pub struct Strings {
     pub window_off: &'static str,
     pub window_strip: &'static str,
     pub window_square: &'static str,
+    pub window_opacity: &'static str,
     pub appearance: &'static str,
     pub language: &'static str,
     /// The two fonts, the choice of one not listed, and a dialog for it.
@@ -856,6 +857,7 @@ pub static EN: Strings = Strings {
     window_off: "Off",
     window_strip: "Strip (Same as Panel)",
     window_square: "Square (This Mac Only)",
+    window_opacity: "Opacity",
     appearance: "Appearance",
     language: "Language",
     font_chinese_title: "Font for Chinese",
@@ -1039,6 +1041,7 @@ pub static EN: Strings = Strings {
 # show      off, strip (the panel's picture) or square (a square picture)
 # last      what it showed before it was turned off, for the menu to turn it on again
 # size      75, 50 or 25 (percent of 1920 x 400 or 400 x 400 points)
+# opacity   100 (the default), 75, 50 or 25 percent: less, and what is under the window shows through
 # position  where it was left: [x, y] in points from the top left of the main screen
 #
 # [font]    the fonts every widget writes in, by their family names as Font Book shows them;
@@ -1421,6 +1424,7 @@ pub static ZH_HANS: Strings = Strings {
     window_off: "关闭",
     window_strip: "横条（同 USB 屏幕）",
     window_square: "方块（仅本机）",
+    window_opacity: "不透明度",
     appearance: "外观",
     language: "语言",
     font_chinese_title: "中文字体",
@@ -1601,6 +1605,7 @@ pub static ZH_HANS: Strings = Strings {
 # show      off（关闭）、strip（横条，与 USB 屏幕相同）、square（方块）
 # last      关闭前显示的是什么，在菜单里重新打开时恢复
 # size      75、50 或 25（1920 x 400 或 400 x 400 点的百分比）
+# opacity   不透明度，100（默认）、75、50、25（百分比）；数字越小越透
 # position  上次放的位置：[x, y]，从主屏幕左上角算起，单位为点
 #
 # [font]    所有小组件用的字体，写字体册里显示的字体名称（字体族）；没有安装的用默认字体

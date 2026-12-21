@@ -24,6 +24,8 @@ pub enum Change {
     Calibrate,
     Window(WindowKind),
     WindowSize(u32),
+    /// How opaque the floating window is, in percent.
+    WindowOpacity(u32),
     /// Minutes each desktop shows before the next one's turn; 0 for never.
     Rotation(u32),
     /// Whether the desktop at this place takes its turn.

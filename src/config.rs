@@ -304,6 +304,8 @@ pub struct WindowSettings {
     pub last: WindowKind,
     /// Percent of the picture's size in points (1920 x 400 or 400 x 400): 75, 50 or 25.
     pub size: u32,
+    /// How opaque it is, in percent: 100, 75, 50 or 25. Less, and what is under it shows through.
+    pub opacity: u32,
     /// Top-left corner where the window was left, in points from the top left
     /// of the main screen. None until it is first moved.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -312,6 +314,12 @@ pub struct WindowSettings {
 
 impl WindowSettings {
     pub const SIZES: [u32; 3] = [75, 50, 25];
+    pub const OPACITIES: [u32; 4] = [100, 75, 50, 25];
+
+    /// The opacity in percent, the nearest allowed one for a value typed by hand.
+    pub fn opacity(&self) -> u32 {
+        Self::OPACITIES.into_iter().min_by_key(|o| o.abs_diff(self.opacity)).unwrap_or(100)
+    }
 
     /// Has the window show `kind`, remembering what it showed when that is nothing.
     pub fn choose(&mut self, kind: WindowKind) {
@@ -339,7 +347,7 @@ impl WindowSettings {
 
 impl Default for WindowSettings {
     fn default() -> Self {
-        Self { show: WindowKind::Off, last: WindowKind::Off, size: 50, position: None }
+        Self { show: WindowKind::Off, last: WindowKind::Off, size: 50, opacity: 100, position: None }
     }
 }
 
@@ -700,6 +708,16 @@ mod tests {
         assert_eq!(Appearance::Light.resolve(|| panic!("not asked")), Mode::Light);
         assert_eq!(Appearance::Auto.resolve(|| true), Mode::Dark);
         assert_eq!(Appearance::Auto.resolve(|| false), Mode::Light);
+    }
+
+    #[test]
+    fn the_window_is_opaque_unless_said_otherwise() {
+        let of = |text: &str| toml::from_str::<Settings>(text).unwrap().window.opacity();
+        assert_eq!(of("[window]\nshow = \"strip\"\n"), 100);
+        assert_eq!(of("[window]\nopacity = 25\n"), 25);
+        // Never quite invisible, whatever is typed.
+        assert_eq!(of("[window]\nopacity = 0\n"), 25);
+        assert_eq!(of("[window]\nopacity = 60\n"), 50);
     }
 
     #[test]

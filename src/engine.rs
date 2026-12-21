@@ -117,6 +117,8 @@ enum Command {
     Font(FontSettings),
     Window(WindowKind),
     WindowSize(u32),
+    /// How opaque the floating window is, in percent.
+    WindowOpacity(u32),
     WindowMoved((i32, i32)),
     /// Pixels per point of the screen the floating window is on.
     Backing(f64),
@@ -196,6 +198,10 @@ impl Engine {
                             Ok(Command::Font(f)) => w.change(|s| s.font = f),
                             Ok(Command::Window(k)) => w.change(|s| s.window.choose(k)),
                             Ok(Command::WindowSize(n)) => w.change(|s| s.window.size = n),
+                            Ok(Command::WindowOpacity(n)) => {
+                                w.change(|s| s.window.opacity = n);
+                                false
+                            }
                             Ok(Command::WindowMoved(p)) => {
                                 w.change(|s| s.window.position = Some(p));
                                 false
@@ -312,6 +318,10 @@ impl Engine {
 
     pub fn set_window_size(&self, percent: u32) {
         let _ = self.tx.send(Command::WindowSize(percent));
+    }
+
+    pub fn set_window_opacity(&self, percent: u32) {
+        let _ = self.tx.send(Command::WindowOpacity(percent));
     }
 
     /// Remembers where the floating window was left.

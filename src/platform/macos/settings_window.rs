@@ -409,6 +409,7 @@ struct Contents {
     rotate: Retained<NSButton>,
     window: Choice<WindowKind>,
     window_size: Choice<u32>,
+    window_opacity: Choice<u32>,
     rotation: Choice<u32>,
     rotating: Vec<Retained<NSButton>>,
     claude: Replies,
@@ -464,6 +465,9 @@ impl Contents {
         floating.row(&(t.field)(t.window_show), &window.button);
         let window_size = make.choice(WindowSettings::SIZES.map(|n| Some((n, format!("{n}%"), true))).to_vec(), Change::WindowSize);
         floating.row(&(t.field)(t.size), &window_size.button);
+        let opacities = WindowSettings::OPACITIES.map(|n| Some((n, format!("{n}%"), true)));
+        let window_opacity = make.choice(opacities.to_vec(), Change::WindowOpacity);
+        floating.row(&(t.field)(t.window_opacity), &window_opacity.button);
 
         let desktops = Form::new(mtm);
         let rotation = make.choice(rotation_items(t, s.rotation), Change::Rotation);
@@ -515,6 +519,7 @@ impl Contents {
             rotate,
             window,
             window_size,
+            window_opacity,
             rotation,
             rotating,
             claude,
@@ -544,6 +549,7 @@ impl Contents {
         check(&self.rotate, s.rotate_180);
         self.window.select(&s.window.show);
         self.window_size.select(&((s.window.fraction() * 100.0).round() as u32));
+        self.window_opacity.select(&s.window.opacity());
         if !self.rotation.select(&s.rotation) {
             self.rotation.fill(rotation_items(t, s.rotation));
             self.rotation.select(&s.rotation);

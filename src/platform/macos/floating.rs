@@ -466,6 +466,9 @@ impl FloatingWindow {
         if self.editing.is_some() {
             return;
         }
+        if let Some(p) = &self.panel {
+            p.window.setAlphaValue(s.opacity() as f64 / 100.0);
+        }
         if s.show == WindowKind::Off {
             if let Some(p) = self.panel.as_mut().filter(|p| p.shown.0 != WindowKind::Off) {
                 p.window.orderOut(None);
@@ -490,7 +493,9 @@ impl FloatingWindow {
             }
         };
         if self.panel.is_none() {
-            self.panel = Some(self.create());
+            let panel = self.create();
+            panel.window.setAlphaValue(s.opacity() as f64 / 100.0);
+            self.panel = Some(panel);
         }
         let Some(panel) = self.panel.as_mut() else { return };
         panel.shown = shown;
@@ -554,6 +559,8 @@ impl FloatingWindow {
         let f = floating::snap(Frame::new(cx - fw / 2.0, cy - fh / 2.0, fw, fh), area);
         let rect = NSRect::new(NSPoint::new(f.x, f.y), NSSize::new(f.w, f.h));
         panel.view.ivars().editing.set(true);
+        // To see what one is doing; `apply` makes it as opaque as it was when editing ends.
+        panel.window.setAlphaValue(1.0);
         panel.shown = (WindowKind::Strip, 0);
         panel.shadow_stale = true;
         at_once(|| {

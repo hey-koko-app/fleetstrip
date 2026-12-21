@@ -886,6 +886,7 @@ fn change_setting(change: Change, eng: &Engine, s: &Status, editing: Option<&mut
         Change::Front(_) => {}
         Change::Window(kind) => eng.set_window(kind),
         Change::WindowSize(percent) => eng.set_window_size(percent),
+        Change::WindowOpacity(percent) => eng.set_window_opacity(percent),
         Change::Rotation(minutes) => eng.set_rotation(minutes),
         Change::Rotating(i, on) => match editing {
             Some(ed) => {
