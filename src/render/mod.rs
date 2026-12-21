@@ -229,6 +229,13 @@ pub struct Canvas {
     reuse_base: bool,
     /// The picture as it was before a switch to another, faded out over the new one.
     held: Option<Pixmap>,
+    /// Where the pixmap's top left corner is in the layout: not (0, 0) while
+    /// drawing on a layer, which covers only part of it.
+    origin: (f32, f32),
+    /// Drawing on a layer: cards are drawn whatever the base holds, and not kept in it.
+    in_layer: bool,
+    /// Whether something drawn is on its way and wants the next picture soon.
+    moving: bool,
 }
 
 impl Canvas {
@@ -251,6 +258,9 @@ impl Canvas {
             base_key: String::new(),
             reuse_base: false,
             held: None,
+            origin: (0.0, 0.0),
+            in_layer: false,
+            moving: false,
         })
     }
 
@@ -259,7 +269,40 @@ impl Canvas {
     }
 
     fn transform(&self) -> Transform {
-        Transform::from_scale(self.scale, self.scale)
+        let k = self.scale;
+        Transform::from_row(k, 0.0, 0.0, k, -self.origin.0 * k, -self.origin.1 * k)
+    }
+
+    /// Asks for the next picture soon, for something on its way.
+    pub fn keep_moving(&mut self) {
+        self.moving = true;
+    }
+
+    /// Whether anything drawn since asked asked for the next picture soon.
+    pub fn take_moving(&mut self) -> bool {
+        std::mem::take(&mut self.moving)
+    }
+
+    /// Draws what `draw` draws on a layer of its own, then lays the part of it
+    /// within `clip` on the picture, moved `dx` across and cut to `clip`.
+    pub fn layer(&mut self, clip: Rect, dx: f32, draw: impl FnOnce(&mut Canvas)) {
+        let k = self.scale;
+        // The layer's edges on whole pixels of the picture.
+        let (x0, y0) = (((clip.x - self.origin.0) * k).floor(), ((clip.y - self.origin.1) * k).floor());
+        let (x1, y1) = (((clip.max_x() - self.origin.0) * k).ceil(), ((clip.max_y() - self.origin.1) * k).ceil());
+        let Some(layer) = Pixmap::new((x1 - x0).max(1.0) as u32, (y1 - y0).max(1.0) as u32) else { return };
+        let picture = std::mem::replace(&mut self.pixmap, layer);
+        let kept = (self.origin, self.in_layer);
+        (self.origin, self.in_layer) = ((self.origin.0 + x0 / k, self.origin.1 + y0 / k), true);
+        draw(self);
+        (self.origin, self.in_layer) = kept;
+        let layer = std::mem::replace(&mut self.pixmap, picture);
+        // Only where the moved layer and the clip overlap: beyond the layer's edge there is nothing.
+        let shift = (dx * k).round();
+        let (left, right) = (x0.max(x0 + shift), x1.min(x1 + shift));
+        let (Some(area), true) = (tiny_skia::Rect::from_ltrb(left, y0, right, y1), left < right) else { return };
+        let shader = Pattern::new(layer.as_ref(), SpreadMode::Pad, FilterQuality::Nearest, 1.0, Transform::from_translate(x0 + shift, y0));
+        self.pixmap.fill_rect(area, &Paint { shader, ..Default::default() }, Transform::identity(), None);
     }
 
     pub fn theme(&self) -> &'static Theme {
@@ -396,7 +439,8 @@ impl Canvas {
             Align::Right => x - w,
         };
         let k = self.scale;
-        self.fonts.draw_by(&mut self.pixmap, s, left * k, y * k, st.size * k, st.weight, &|px| ink(px / k));
+        let (ox, oy) = self.origin;
+        self.fonts.draw_by(&mut self.pixmap, s, (left - ox) * k, (y - oy) * k, st.size * k, st.weight, &|px| ink(px / k));
         w
     }
 
@@ -456,6 +500,10 @@ impl Canvas {
     }
 
     pub fn card(&mut self, r: Rect, border: Rgba, line_width: f32) {
+        if self.in_layer {
+            self.draw_card(r, border, line_width);
+            return;
+        }
         if self.reuse_base {
             return;
         }

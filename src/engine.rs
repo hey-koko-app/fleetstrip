@@ -397,6 +397,8 @@ struct Worker {
     showing_name: Option<String>,
     /// When another desktop came on show: the old picture fades out and the new one's name shows.
     switched: Option<Instant>,
+    /// Whether a widget drawn last is on its way, such as a page turning, and wants pictures between the seconds.
+    widgets_moving: std::cell::Cell<bool>,
     weather: weather::Client,
     stocks: stocks::Client,
     air: air::Client,
@@ -471,6 +473,7 @@ impl Worker {
             lingering: Vec::new(),
             showing_name: None,
             switched: None,
+            widgets_moving: std::cell::Cell::new(false),
             weather: weather::Client::new(),
             stocks: stocks::Client::new(),
             air: air::Client::new(),
@@ -815,9 +818,11 @@ impl Worker {
     }
 
     /// Whether a picture moves at full pace: a video plays, a picture fades
-    /// into the next, or another desktop came on show.
+    /// into the next, another desktop came on show, or a widget's page turns.
     fn moving(&self) -> bool {
-        self.switched.is_some_and(|t| t.elapsed() < TOAST + 2 * self.frame_time()) || self.media.animating(Instant::now())
+        self.switched.is_some_and(|t| t.elapsed() < TOAST + 2 * self.frame_time())
+            || self.media.animating(Instant::now())
+            || self.widgets_moving.get()
     }
 
     /// The time between pictures while one moves, or None: every `frame_time`
@@ -850,6 +855,7 @@ impl Worker {
     /// `sample_ms` is how long the readings took, for FLEETSTRIP_TIMING.
     fn present(&mut self, sample_ms: f64) {
         self.repaint = false;
+        self.widgets_moving.set(false);
         let sampled = Instant::now();
         let shared = self.draw_window();
         let window_drawn = Instant::now();
@@ -949,6 +955,9 @@ impl Worker {
                 }
                 self.paint_switch(canvas);
             }
+        }
+        if canvas.take_moving() {
+            self.widgets_moving.set(true);
         }
     }
 

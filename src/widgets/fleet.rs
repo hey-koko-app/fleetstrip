@@ -1,6 +1,6 @@
 //! Widgets about the other machines.
 
-use super::{Data, NARROW, ONE_ROW, first_shown, pct, reading, s};
+use super::{Data, NARROW, ONE_ROW, pages, pct, reading, s, turn};
 use crate::fleet::{Alert, Fleet, Llm, Unit};
 use crate::i18n::Strings;
 use crate::layout::GAP;
@@ -362,20 +362,19 @@ fn compact(c: &mut Canvas, t: &Strings, u: &Unit, r: Rect) {
 
 // MARK: The other machines
 
-/// How a group of machines is split into cards: the cards shown now, and where.
-fn slots<'a>(d: &Data<'a>, pinned: &[&str], r: Rect) -> Vec<(&'a Unit, Rect)> {
-    let Some(fleet) = d.fleet else { return Vec::new() };
+/// How a group of machines is split into cards: the machines no other widget
+/// shows, and where the cards of a page go.
+fn slots<'a>(d: &Data<'a>, pinned: &[&str], r: Rect) -> (Vec<&'a Unit>, Vec<Rect>) {
+    let Some(fleet) = d.fleet else { return (Vec::new(), Vec::new()) };
     let units: Vec<&Unit> = fleet.units.iter().filter(|u| !pinned.iter().any(|p| u.name.eq_ignore_ascii_case(p) || u.id == *p)).collect();
     if units.is_empty() {
-        return Vec::new();
+        return (units, Vec::new());
     }
     // Full cards where they fit, else small ones.
     let (min_w, min_h) = if r.w >= 230.0 && r.h >= 236.0 { (230.0, 236.0) } else { (150.0, 150.0) };
     let fit = |len: f32, min: f32| (((len + GAP) / (min + GAP)).floor() as usize).max(1);
     let (mut cols, mut rows) = (fit(r.w, min_w), fit(r.h, min_h));
     let per_page = cols * rows;
-    let first = first_shown(units.len(), per_page, d.now);
-    let shown: Vec<&Unit> = units.iter().skip(first).take(per_page).copied().collect();
     // With a single page, fewer machines get larger cards.
     if units.len() < per_page {
         let n = units.len();
@@ -389,40 +388,52 @@ fn slots<'a>(d: &Data<'a>, pinned: &[&str], r: Rect) -> Vec<(&'a Unit, Rect)> {
     }
     let w = (r.w - GAP * (cols as f32 - 1.0)) / cols as f32;
     let h = (r.h - GAP * (rows as f32 - 1.0)) / rows as f32;
-    shown
-        .into_iter()
-        .enumerate()
-        .map(|(i, u)| {
+    let cells = (0..per_page.min(units.len()))
+        .map(|i| {
             let (col, row) = (i % cols, i / cols);
             let x0 = (r.x + (w + GAP) * col as f32).round();
             let y0 = (r.y + (h + GAP) * row as f32).round();
             let x1 = (r.x + (w + GAP) * col as f32 + w).round();
             let y1 = (r.y + (h + GAP) * row as f32 + h).round();
-            (u, Rect::new(x0, y0, x1 - x0, y1 - y0))
+            Rect::new(x0, y0, x1 - x0, y1 - y0)
         })
-        .collect()
+        .collect();
+    (units, cells)
 }
 
 pub fn machines_chrome(d: &Data, pinned: &[&str], r: Rect, key: &mut String) {
-    for (u, cell) in slots(d, pinned, r) {
-        key.push_str(&format!("{:.0},{:.0},{:.0},{:.0}", cell.x, cell.y, cell.w, cell.h));
-        key.push(alert_char(u));
+    let (units, cells) = slots(d, pinned, r);
+    match pages(units.len(), cells.len(), d) {
+        // While a page turns its cards move, drawn each time: none are kept.
+        (_, Some(_)) => key.push('~'),
+        (first, None) => {
+            for (u, cell) in units.iter().skip(first).zip(&cells) {
+                key.push_str(&format!("{:.0},{:.0},{:.0},{:.0}", cell.x, cell.y, cell.w, cell.h));
+                key.push(alert_char(u));
+            }
+        }
     }
 }
 
 /// The machines no other widget of the layout shows, one card each; more than
 /// fit take turns.
 pub fn machines(c: &mut Canvas, t: &Strings, d: &Data, pinned: &[&str], r: Rect) {
-    let cards = slots(d, pinned, r);
-    if cards.is_empty() {
+    let (units, cells) = slots(d, pinned, r);
+    if units.is_empty() {
         c.plain_card(r);
         let th = c.theme();
         let word = if d.fleet.is_some_and(|f| !f.units.is_empty()) { t.no_other_machines } else { t.no_machines };
         c.text_max(word, r.mid_x(), r.mid_y() + 8.0, s(22.0).color(th.ink3).center(), r.w - 32.0);
         return;
     }
-    for (u, cell) in cards {
-        card(c, t, u, d.history.get(&u.id), cell);
+    let page = |c: &mut Canvas, first: usize| {
+        for (u, cell) in units.iter().skip(first).zip(&cells) {
+            card(c, t, u, d.history.get(&u.id), *cell);
+        }
+    };
+    match pages(units.len(), cells.len(), d) {
+        (first, Some((before, k))) => turn(c, r, k, |c| page(c, before), |c| page(c, first)),
+        (first, None) => page(c, first),
     }
 }
 
@@ -444,7 +455,10 @@ mod tests {
         let (local, history, weather, quotes) = (Default::default(), HashMap::new(), HashMap::new(), HashMap::new());
         let r = Board::Strip.rect([4, 1], [6, 3]);
         let mut seen = Vec::new();
-        for unix in (5..60).step_by(10) {
+        // Pages a few seconds into each turn, then three moments of turning to the third.
+        let moments = (5..60).step_by(10).map(|s| (s, s * 1000)).chain([(20, 20_000), (20, 20_300), (20, 20_700)]);
+        let mut turns = Vec::new();
+        for (unix, moment) in moments {
             let now = LocalTime { unix, year: 1970, month: 1, day: 1, hour: 0, minute: 0, second: 0, weekday: 4, offset: 0 };
             let d = Data {
                 local: &local,
@@ -452,7 +466,7 @@ mod tests {
                 history: &history,
                 llm_history: &crate::metrics::History::default(),
                 now: &now,
-                moment: 0,
+                moment,
                 weather: &weather,
                 air: &HashMap::new(),
                 quotes: &quotes,
@@ -467,13 +481,22 @@ mod tests {
                 media: &crate::media::Book::new(),
                 zones: &crate::zones::Book::new(),
             };
-            let shown: Vec<String> = slots(&d, &[], r).iter().map(|(u, _)| u.name.clone()).collect();
+            let (units, cells) = slots(&d, &[], r);
+            let (first, turning) = pages(units.len(), cells.len(), &d);
+            let shown: Vec<&str> = units.iter().skip(first).zip(&cells).map(|(u, _)| u.name.as_str()).collect();
             assert_eq!(shown.len(), 2, "{shown:?}");
             seen.push(shown.join(" "));
+            turns.push(turning);
         }
         assert_eq!(
             seen[..3],
             ["DGX-Spark0 DGX-Spark1", "DGX-Spark2 DGX-Spark3", "DGX-Spark3 RTX5090"],
         );
+        // Half way through the turn, from the page before; not at its very start, nor once it is done.
+        assert!(turns[..6].iter().all(Option::is_none));
+        assert_eq!(turns[6], None);
+        assert!(matches!(turns[7], Some((2, k)) if (0.4..0.6).contains(&k)), "{:?}", turns[7]);
+        assert_eq!(turns[8], None);
     }
 }
+

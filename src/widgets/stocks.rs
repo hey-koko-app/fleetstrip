@@ -1,7 +1,7 @@
 //! The stocks widget: one quote at a time when small, a list when larger.
 //! Quotes that do not all fit take turns.
 
-use super::{Data, NARROW, ONE_ROW, first_shown, s};
+use super::{Data, NARROW, ONE_ROW, pages, s, turn};
 use crate::feeds::stocks::{Quote, clean};
 use crate::i18n::Strings;
 use crate::layout::DEFAULT_SYMBOLS;
@@ -69,27 +69,40 @@ pub fn draw(c: &mut Canvas, _t: &Strings, d: &Data, symbols: &[String], r: Rect)
     }
     let ink = if d.red_rises { Ink { up: th.critical, down: th.good } } else { Ink { up: th.good, down: th.critical } };
     let quote = |s: &str| d.quotes.get(s).and_then(|q| q.as_ref());
+    // Inside the card's edge, where quotes turn over.
+    let inside = r.inset(2.0, 2.0);
     if r.h < ONE_ROW || r.w < NARROW {
-        let one = &list[first_shown(list.len(), 1, d.now)];
-        if r.h < ONE_ROW && r.w >= NARROW {
-            row(c, &ink, one, quote(one), r, true);
-        } else if r.h < ONE_ROW {
-            small(c, &ink, one, quote(one), r);
-        } else {
-            tile(c, &ink, one, quote(one), r);
+        let one = |c: &mut Canvas, i: usize| {
+            let one = &list[i];
+            if r.h < ONE_ROW && r.w >= NARROW {
+                row(c, &ink, one, quote(one), r, true);
+            } else if r.h < ONE_ROW {
+                small(c, &ink, one, quote(one), r);
+            } else {
+                tile(c, &ink, one, quote(one), r);
+            }
+        };
+        match pages(list.len(), 1, d) {
+            (i, Some((before, k))) => turn(c, inside, k, |c| one(c, before), |c| one(c, i)),
+            (i, None) => one(c, i),
         }
         return;
     }
     // As many rows as fit, each at least 58 high; fewer quotes get taller rows.
     let rows = (((r.h - 12.0) / 58.0).floor() as usize).clamp(1, list.len());
-    let first = first_shown(list.len(), rows, d.now);
     let h = (r.h - 12.0) / rows as f32;
-    for (i, sym) in list.iter().skip(first).take(rows).enumerate() {
-        let cell = Rect::new(r.x, r.y + 6.0 + h * i as f32, r.w, h);
-        if i > 0 {
-            c.rule(r.x + 20.0, cell.y, r.w - 40.0);
+    let page = |c: &mut Canvas, first: usize| {
+        for (i, sym) in list.iter().skip(first).take(rows).enumerate() {
+            let cell = Rect::new(r.x, r.y + 6.0 + h * i as f32, r.w, h);
+            if i > 0 {
+                c.rule(r.x + 20.0, cell.y, r.w - 40.0);
+            }
+            row(c, &ink, sym, quote(sym), cell, h >= 76.0);
         }
-        row(c, &ink, sym, quote(sym), cell, h >= 76.0);
+    };
+    match pages(list.len(), rows, d) {
+        (first, Some((before, k))) => turn(c, inside, k, |c| page(c, before), |c| page(c, first)),
+        (first, None) => page(c, first),
     }
 }
 

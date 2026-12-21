@@ -35,6 +35,8 @@ const TWO_ROWS: f32 = 236.0;
 const NARROW: f32 = 300.0;
 /// Pages of machines or quotes that do not all fit take turns this often.
 const PAGE_SECONDS: i64 = 10;
+/// How long turning to the next page takes, in milliseconds.
+const TURN_MS: i64 = 600;
 const GIB: f64 = 1_073_741_824.0;
 
 /// Everything widgets show.
@@ -220,6 +222,34 @@ fn first_shown(n: usize, per_page: usize, now: &LocalTime) -> usize {
     }
     let page = now.unix.div_euclid(PAGE_SECONDS).rem_euclid(n.div_ceil(per_page) as i64) as usize;
     (page * per_page).min(n - per_page)
+}
+
+/// Like `first_shown`, and while the page is being turned to: the first item
+/// of the page before, and how far the turn has gone, from 0 to 1, easing in and out.
+fn pages(n: usize, per_page: usize, d: &Data) -> (usize, Option<(usize, f32)>) {
+    let first = first_shown(n, per_page, d.now);
+    // At the very moment of a page's turn, as a picture made for that second is, the page itself.
+    let since = d.moment - d.now.unix.div_euclid(PAGE_SECONDS) * PAGE_SECONDS * 1000;
+    if since <= 0 || since >= TURN_MS {
+        return (first, None);
+    }
+    let before = first_shown(n, per_page, &LocalTime { unix: d.now.unix - PAGE_SECONDS, ..*d.now });
+    if before == first {
+        return (first, None);
+    }
+    let p = since as f32 / TURN_MS as f32;
+    let eased = if p < 0.5 { 4.0 * p * p * p } else { 1.0 - (2.0 - 2.0 * p).powi(3) / 2.0 };
+    (first, Some((before, eased)))
+}
+
+/// Turns from one page to the next, `k` of the way: the page `before` draws
+/// slides out to the left as the one `after` draws comes in from the right,
+/// both cut to `r`. Asks for the next picture soon, until the turn is done.
+fn turn(c: &mut Canvas, r: Rect, k: f32, before: impl FnOnce(&mut Canvas), after: impl FnOnce(&mut Canvas)) {
+    let span = r.w + crate::layout::GAP;
+    c.keep_moving();
+    c.layer(r, -k * span, before);
+    c.layer(r, (1.0 - k) * span, after);
 }
 
 #[cfg(test)]
