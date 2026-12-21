@@ -49,6 +49,7 @@ pub struct Settings {
     pub language: Language,
     pub appearance: Appearance,
     pub font: FontSettings,
+    pub rotation: RotationSettings,
     /// The desktop chosen, by name; the first when none has this name.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub current_desktop: String,
@@ -105,6 +106,19 @@ impl TemperatureUnit {
             TemperatureUnit::Fahrenheit => true,
         }
     }
+}
+
+/// Desktops taking turns on show.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RotationSettings {
+    /// How long each desktop shows before the next one's turn, in minutes; 0 for never.
+    pub minutes: u32,
+}
+
+impl RotationSettings {
+    /// The choices the menu offers.
+    pub const CHOICES: [u32; 4] = [0, 5, 10, 20];
 }
 
 /// The fonts every widget writes in, by their family names as Font Book shows
@@ -499,6 +513,7 @@ mod tests {
             language: Language::ZhHans,
             appearance: Appearance::Dark,
             font: FontSettings { chinese: "Songti SC".into(), latin: "New York".into() },
+            rotation: RotationSettings { minutes: 10 },
             display: DisplaySettings { orientation: Orientation::Vertical, rotate_180: true, ..Default::default() },
             window: WindowSettings { show: WindowKind::Square, size: 25, position: Some((1200, -40)) },
             machines: vec![

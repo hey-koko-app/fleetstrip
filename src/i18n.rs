@@ -406,6 +406,10 @@ pub struct Strings {
     pub desktop_fleet: &'static str,
     pub desktop_alone: &'static str,
     pub new_desktop: &'static str,
+    /// Desktops taking turns: the menu, how often ("Off", "Every 5 Minutes"), and the desktops that do.
+    pub rotation: &'static str,
+    pub rotation_every: fn(u32) -> String,
+    pub rotation_desktops: &'static str,
     pub duplicate_desktop: &'static str,
     pub rename_desktop: &'static str,
     pub delete_desktop: &'static str,
@@ -957,6 +961,9 @@ pub static EN: Strings = Strings {
     desktop_fleet: "Fleet",
     desktop_alone: "This Mac",
     new_desktop: "New Desktop…",
+    rotation: "Take Turns",
+    rotation_every: |m| if m == 0 { "Off".into() } else { format!("Every {m} Minutes") },
+    rotation_desktops: "Desktops That Take Turns",
     duplicate_desktop: "Duplicate Desktop",
     rename_desktop: "Rename Desktop…",
     delete_desktop: "Delete Desktop…",
@@ -992,6 +999,10 @@ pub static EN: Strings = Strings {
 # language    auto (match the system), en, zh-Hans
 # appearance  auto (match the system), light, dark
 # current_desktop  the desktop shown, by name: chosen in the menu, or by swiping on the floating window
+#
+# [rotation]  desktops taking turns on show, those whose rotate is not false
+# minutes   how long each shows before the next: 5, 10 or 20; 0 (the default) for never.
+#           A desktop chosen that does not take turns stays on.
 #
 # [[machines]]  the other machines, read over SSH; one table per machine.
 # ssh        where to connect, as ssh takes it: a Host from ~/.ssh/config or user@host
@@ -1036,6 +1047,7 @@ pub static EN: Strings = Strings {
 # name      its name
 # fallback  the desktop shown instead while no machine answers; left out, none
 # preset    the built-in layouts of its pictures not changed: fleet or alone; left out, empty
+# rotate    false to sit out when desktops take turns; left out, it takes its turn
 #
 # [[desktops.strip]]  one table per widget of a picture of the desktop above.
 #   Pictures: strip (the panel lying, 20 x 4 cells), standing (on its end, 4 x 20),
@@ -1506,6 +1518,9 @@ pub static ZH_HANS: Strings = Strings {
     desktop_fleet: "机群",
     desktop_alone: "本机",
     new_desktop: "新建桌面…",
+    rotation: "自动轮换",
+    rotation_every: |m| if m == 0 { "关闭".into() } else { format!("每 {m} 分钟") },
+    rotation_desktops: "参与轮换的桌面",
     duplicate_desktop: "复制当前桌面",
     rename_desktop: "重命名桌面…",
     delete_desktop: "删除桌面…",
@@ -1541,6 +1556,10 @@ pub static ZH_HANS: Strings = Strings {
 # language    auto（跟随系统）、en、zh-Hans
 # appearance  auto（跟随系统）、light、dark
 # current_desktop  显示的桌面的名字：在菜单里选，或者在悬浮窗上滑动切换
+#
+# [rotation]  桌面自动轮换，轮到的是 rotate 不为 false 的桌面
+# minutes   每个桌面显示几分钟再换下一个：5、10 或 20；0（默认）为不轮换。
+#           选中一个不参与轮换的桌面时，就停在它上面
 #
 # [[machines]]  其他机器，通过 SSH 读取；每台机器写一段。
 # ssh        连接目标，写法同 ssh 命令：~/.ssh/config 里的 Host，或 user@host
@@ -1584,6 +1603,7 @@ pub static ZH_HANS: Strings = Strings {
 # name      桌面的名字
 # fallback  机器都连不上时改显示的桌面；不写则不切换
 # preset    没改过的画面用哪套自带布局：fleet（机群）或 alone（本机）；不写则是空的
+# rotate    false 则不参与自动轮换；不写则参与
 #
 # [[desktops.strip]]  上面那个桌面的某个画面上的小组件，每个一段。
 #   画面：strip（横放的屏幕，20 x 4 格）、standing（竖放，4 x 20）、square（方块悬浮窗，4 x 4）。

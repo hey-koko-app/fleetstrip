@@ -1,7 +1,9 @@
 //! The menu bar app: an icon with a menu, the floating window, and the engine
 //! behind them; editing layouts and desktops in the floating window.
 
-use crate::config::{self, Appearance, FontSettings, ReplySettings, Language, Orientation, TemperatureUnit, WindowKind, WindowSettings};
+use crate::config::{
+    self, Appearance, FontSettings, ReplySettings, Language, Orientation, RotationSettings, TemperatureUnit, WindowKind, WindowSettings,
+};
 use crate::desktop::{self, Desktop};
 use crate::editor::{Editor, Target};
 use crate::engine::{Engine, Frame, Move, PanelState, Replies, Status};
@@ -60,6 +62,11 @@ struct Items {
     previous_desktop: MenuItem,
     next_desktop: MenuItem,
     new_desktop: MenuItem,
+    /// Desktops taking turns: how often, then each desktop and whether it takes its turn.
+    rotation: Submenu,
+    rotation_times: Vec<(u32, CheckMenuItem)>,
+    rotation_header: MenuItem,
+    rotation_desktops: Vec<CheckMenuItem>,
     appearance: Submenu,
     appearances: Vec<(Appearance, CheckMenuItem)>,
     /// The fonts: the Chinese ones offered and one of the user's own, then the same for letters and digits.
@@ -125,6 +132,10 @@ impl Items {
             next_desktop: MenuItem::new(t.next_desktop, true, None),
             // A new desktop opens in the editor, which only the floating window has.
             new_desktop: MenuItem::new(t.new_desktop, floating::SUPPORTED, None),
+            rotation: Submenu::new(t.rotation, true),
+            rotation_times: RotationSettings::CHOICES.iter().map(|&m| (m, CheckMenuItem::new((t.rotation_every)(m), true, false, None))).collect(),
+            rotation_header: MenuItem::new(t.rotation_desktops, false, None),
+            rotation_desktops: Vec::new(),
             appearance: Submenu::new(t.appearance, true),
             appearances: vec![
                 (Appearance::Auto, CheckMenuItem::new(t.match_system, true, false, None)),
@@ -264,6 +275,11 @@ impl Items {
         self.previous_desktop.set_text(t.previous_desktop);
         self.next_desktop.set_text(t.next_desktop);
         self.new_desktop.set_text(t.new_desktop);
+        self.rotation.set_text(t.rotation);
+        for (m, item) in &self.rotation_times {
+            item.set_text((t.rotation_every)(*m));
+        }
+        self.rotation_header.set_text(t.rotation_desktops);
         self.window.set_text(t.floating_window);
         for (k, item) in &self.window_kinds {
             item.set_text(match k {
@@ -351,6 +367,27 @@ impl Items {
         if changed(|a, b| a.font == b.font && a.lang == b.lang) {
             self.check_fonts(t, &s.font);
         }
+        if changed(|a, b| a.rotation == b.rotation && a.rotating == b.rotating) {
+            self.check_rotation(s);
+        }
+    }
+
+    /// Checks how often desktops take turns, and which take theirs.
+    fn check_rotation(&self, s: &Status) {
+        for (m, item) in &self.rotation_times {
+            item.set_checked(*m == s.rotation);
+        }
+        for (i, item) in self.rotation_desktops.iter().enumerate() {
+            item.set_checked(s.rotating.get(i).copied().unwrap_or(true));
+        }
+    }
+
+    fn rotation_time_for(&self, id: &MenuId) -> Option<u32> {
+        self.rotation_times.iter().find(|(_, i)| i.id() == id).map(|(m, _)| *m)
+    }
+
+    fn rotating_for(&self, id: &MenuId) -> Option<usize> {
+        self.rotation_desktops.iter().position(|i| i.id() == id)
     }
 
     /// Checks the fonts in use: one listed, or the item for others, named.
@@ -407,11 +444,24 @@ impl Items {
                 &self.next_desktop,
                 &PredefinedMenuItem::separator(),
                 &self.new_desktop,
+                &PredefinedMenuItem::separator(),
+                &self.rotation,
             ]);
+            // Taking turns: how often, then a check for each desktop.
+            while self.rotation.remove_at(0).is_some() {}
+            for (_, item) in &self.rotation_times {
+                let _ = self.rotation.append(item);
+            }
+            let _ = self.rotation.append_items(&[&PredefinedMenuItem::separator(), &self.rotation_header]);
+            self.rotation_desktops = s.desktops.iter().map(|n| CheckMenuItem::new(n, true, false, None)).collect();
+            for item in &self.rotation_desktops {
+                let _ = self.rotation.append(item);
+            }
             if !wanted.1.is_empty() {
                 let _ = self.desktop.append_items(&[&PredefinedMenuItem::separator(), &MenuItem::new(&wanted.1, false, None)]);
             }
             self.desktop_made = wanted;
+            self.check_rotation(s);
         }
         self.check_desktop(s.desktop);
         self.previous_desktop.set_enabled(s.desktops.len() > 1);
@@ -1132,6 +1182,27 @@ pub fn run() -> ! {
                             eng.edit(Some((ed.editor.view(), ed.fraction)));
                         }
                         None => eng.switch(Move::To(i)),
+                    }
+                    return;
+                }
+                if let Some(m) = items.rotation_time_for(&e.id) {
+                    for (other, item) in &items.rotation_times {
+                        item.set_checked(*other == m);
+                    }
+                    eng.set_rotation(m);
+                    return;
+                }
+                if let Some(i) = items.rotating_for(&e.id) {
+                    // The click has turned the check over already.
+                    let on = items.rotation_desktops[i].is_checked();
+                    match editing.as_mut() {
+                        Some(ed) => {
+                            if let Some(d) = ed.desktops.get_mut(i) {
+                                d.rotate = on;
+                            }
+                            keep(eng, ed);
+                        }
+                        None => eng.set_rotating(i, on),
                     }
                     return;
                 }

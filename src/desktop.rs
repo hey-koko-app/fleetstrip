@@ -1,7 +1,8 @@
 //! Desktops: named sets of layouts, one for each picture, shown one at a time
 //! and switched between as a whole. FleetStrip comes with two: the fleet, and
 //! this machine alone, which the fleet's desktop falls back to while no
-//! machine answers. The user can add, copy, rename, remove and reorder them.
+//! machine answers. The user can add, copy, rename, remove and reorder them,
+//! and have those they choose take turns on show.
 
 use crate::layout::{self, Board, Layouts, Placed, Preset};
 use serde::{Deserialize, Serialize};
@@ -23,12 +24,23 @@ pub struct Desktop {
     pub standing: Option<Vec<Placed>>,
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "layout::lenient")]
     pub square: Option<Vec<Placed>>,
+    /// Whether it takes its turn when the desktops take turns on show.
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub rotate: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_yes(b: &bool) -> bool {
+    *b
 }
 
 impl Desktop {
     /// A desktop with nothing on it.
     pub fn empty(name: &str) -> Self {
-        Self { name: name.into(), fallback: String::new(), preset: None, strip: None, standing: None, square: None }
+        Self { name: name.into(), fallback: String::new(), preset: None, strip: None, standing: None, square: None, rotate: true }
     }
 
     fn slot(&self, board: Board) -> &Option<Vec<Placed>> {
@@ -110,6 +122,19 @@ pub fn step(desktops: &[Desktop], from: usize, by: i32, fleet_answers: bool) -> 
     from
 }
 
+/// The desktop to choose when the next one's turn comes, after `current`:
+/// the next that takes turns and shows something other than what is shown
+/// now. None while the one chosen does not take turns itself, as when the
+/// user chose it to stay on, or when no other would show anything new.
+pub fn next_turn(desktops: &[Desktop], current: usize, fleet_answers: bool) -> Option<usize> {
+    if !desktops.get(current)?.rotate {
+        return None;
+    }
+    let now = shown(desktops, current, fleet_answers);
+    let n = desktops.len();
+    (1..n).map(|k| (current + k) % n).find(|&i| desktops[i].rotate && shown(desktops, i, fleet_answers) != now)
+}
+
 /// `name` if no other desktop than `skip` has it, else `name 2`, `name 3`…
 pub fn unique(desktops: &[Desktop], name: &str, skip: Option<usize>) -> String {
     let taken = |n: &str| desktops.iter().enumerate().any(|(i, d)| Some(i) != skip && d.name == n);
@@ -184,6 +209,33 @@ mod tests {
 
     fn two() -> Vec<Desktop> {
         builtin("Fleet", "This Mac", &Layouts::default())
+    }
+
+    #[test]
+    fn desktops_that_take_turns_come_on_in_order() {
+        let mut d = two();
+        d.push(Desktop::empty("Photos"));
+        d.push(Desktop { rotate: false, ..Desktop::empty("Stocks") });
+        // Fleet, This Mac, Photos, then round again; never Stocks.
+        assert_eq!(next_turn(&d, 0, true), Some(1));
+        assert_eq!(next_turn(&d, 1, true), Some(2));
+        assert_eq!(next_turn(&d, 2, true), Some(0));
+        // Chosen to stay on, it stays.
+        assert_eq!(next_turn(&d, 3, true), None);
+        // With no machine answering the fleet's desktop shows This Mac, and This
+        // Mac itself, showing the same, is passed over.
+        assert_eq!(next_turn(&d, 2, false), Some(0));
+        assert_eq!(next_turn(&d, 0, false), Some(2));
+        // Only one that takes turns: none to go to.
+        d[1].rotate = false;
+        d[2].rotate = false;
+        assert_eq!(next_turn(&d, 0, true), None);
+        // Written only when it does not take turns.
+        let text = toml::to_string(&d[1]).unwrap();
+        assert!(text.contains("rotate = false"), "{text}");
+        assert!(!toml::to_string(&d[0]).unwrap().contains("rotate"));
+        let back: Desktop = toml::from_str("name = \"A\"").unwrap();
+        assert!(back.rotate);
     }
 
     #[test]

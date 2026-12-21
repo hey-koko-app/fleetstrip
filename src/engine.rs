@@ -61,6 +61,9 @@ pub struct Status {
     /// The machines of the fleet, by the names they are shown with.
     pub units: Vec<String>,
     pub claude: ReplySettings,
+    /// Minutes each desktop shows before the next one's turn, 0 for never; and which take turns, in order.
+    pub rotation: u32,
+    pub rotating: Vec<bool>,
     pub codex: ReplySettings,
 }
 
@@ -113,6 +116,10 @@ enum Command {
     Click((f64, f64)),
     Claude(ReplySettings),
     Codex(ReplySettings),
+    /// Minutes each desktop shows before the next one's turn; 0 for never.
+    Rotation(u32),
+    /// Whether the desktop at this place takes its turn.
+    Rotating(usize, bool),
     Stop,
 }
 
@@ -201,6 +208,19 @@ impl Engine {
                                 w.switch(m);
                                 true
                             }
+                            Ok(Command::Rotation(minutes)) => {
+                                w.change(|s| s.rotation.minutes = minutes);
+                                w.next_turn = Instant::now() + w.turn_time();
+                                false
+                            }
+                            Ok(Command::Rotating(i, on)) => {
+                                w.change(|s| {
+                                    if let Some(d) = s.desktops_mut().get_mut(i) {
+                                        d.rotate = on;
+                                    }
+                                });
+                                false
+                            }
                             Ok(Command::Click(point)) => w.click(point),
                             Ok(Command::Claude(c)) => {
                                 w.change(|s| s.claude = c);
@@ -269,6 +289,16 @@ impl Engine {
 
     pub fn set_font(&self, font: FontSettings) {
         let _ = self.tx.send(Command::Font(font));
+    }
+
+    /// How many minutes each desktop shows before the next one's turn; 0 for never.
+    pub fn set_rotation(&self, minutes: u32) {
+        let _ = self.tx.send(Command::Rotation(minutes));
+    }
+
+    /// Whether the desktop at `index` takes its turn.
+    pub fn set_rotating(&self, index: usize, on: bool) {
+        let _ = self.tx.send(Command::Rotating(index, on));
     }
 
     pub fn set_window(&self, kind: WindowKind) {
@@ -403,6 +433,8 @@ struct Worker {
     /// for by the switch under way.
     slide: i32,
     slide_asked: Option<i32>,
+    /// When the next desktop's turn comes, while desktops take turns.
+    next_turn: Instant,
     /// Whether a widget drawn last is on its way, such as a page turning, and wants pictures between the seconds.
     widgets_moving: std::cell::Cell<bool>,
     weather: weather::Client,
@@ -481,6 +513,7 @@ impl Worker {
             switched: None,
             slide: 1,
             slide_asked: None,
+            next_turn: Instant::now(),
             widgets_moving: std::cell::Cell::new(false),
             weather: weather::Client::new(),
             stocks: stocks::Client::new(),
@@ -574,6 +607,30 @@ impl Worker {
         changed
     }
 
+    /// How long each desktop shows while desktops take turns, or a long time when they do not.
+    fn turn_time(&self) -> Duration {
+        match self.store.current.rotation.minutes {
+            0 => Duration::from_secs(365 * 86_400),
+            m => Duration::from_secs(m as u64 * 60),
+        }
+    }
+
+    /// Brings on the next desktop when its turn comes: not while a layout is
+    /// edited, nor while the one chosen does not take turns.
+    fn take_turns(&mut self) {
+        let now = Instant::now();
+        // Turns made shorter in the settings file come sooner.
+        self.next_turn = self.next_turn.min(now + self.turn_time());
+        if self.store.current.rotation.minutes == 0 || self.edit.is_some() || now < self.next_turn {
+            return;
+        }
+        self.next_turn = now + self.turn_time();
+        if let Some(to) = desktop::next_turn(&self.desktops, self.current(), self.fleet_answers) {
+            self.slide_asked = Some(1);
+            self.switch(Move::To(to));
+        }
+    }
+
     /// Notices another desktop on show: what the widgets of the one left need
     /// is read on for a while, and the old picture fades out under the new
     /// desktop's name. Not while a layout is edited, nor just after starting.
@@ -586,6 +643,8 @@ impl Worker {
         let before = self.showing_name.as_ref().and_then(|n| self.desktops.iter().position(|d| &d.name == n));
         self.showing_name = name;
         let now = Instant::now();
+        // A desktop on show gets its full turn, however it came on.
+        self.next_turn = now + self.turn_time();
         let asked = self.slide_asked.take();
         if first {
             return;
@@ -742,6 +801,8 @@ impl Worker {
             showing: self.showing(),
             units: self.machines_now.iter().flat_map(|f| f.units.iter().map(|u| u.name.clone())).collect(),
             claude: s.claude,
+            rotation: s.rotation.minutes,
+            rotating: self.desktops.iter().map(|d| d.rotate).collect(),
             codex: s.codex,
         }
     }
@@ -782,6 +843,7 @@ impl Worker {
         self.machines_now = fleet;
         self.fleet_answers = shows_fleet;
         self.note_switch();
+        self.take_turns();
         if self.switched.is_some_and(|t| t.elapsed() > TOAST + 2 * self.frame_time()) {
             self.switched = None;
         }
