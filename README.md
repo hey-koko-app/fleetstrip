@@ -227,8 +227,8 @@ yet; to build from source you need [Rust](https://rustup.rs) and the Xcode
 command line tools:
 
 ```sh
-git clone https://github.com/hey-koko-app/fleetstrip.git
-cd fleetstrip
+git clone https://github.com/hey-koko-app/koko-fleetstrip.git
+cd koko-fleetstrip
 scripts/bundle-macos.sh
 open target/release/FleetStrip.app
 ```

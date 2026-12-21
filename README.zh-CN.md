@@ -217,8 +217,8 @@
 [Rust](https://rustup.rs) 和 Xcode 命令行工具：
 
 ```sh
-git clone https://github.com/hey-koko-app/fleetstrip.git
-cd fleetstrip
+git clone https://github.com/hey-koko-app/koko-fleetstrip.git
+cd koko-fleetstrip
 scripts/bundle-macos.sh
 open target/release/FleetStrip.app
 ```
