@@ -1,5 +1,6 @@
-//! The menu bar app: an icon with a menu, the floating window, and the engine
-//! behind them; editing layouts and desktops in the floating window.
+//! The menu bar app: an icon with a menu, the floating window, the settings
+//! window, and the engine behind them; editing layouts and desktops in the
+//! floating window.
 
 use crate::config::{
     self, Appearance, FontSettings, ReplySettings, Language, Orientation, RotationSettings, TemperatureUnit, WindowKind, WindowSettings,
@@ -12,6 +13,7 @@ use crate::floating::Pointer;
 use crate::i18n::{Lang, Strings};
 use crate::layout::{Board, Fit, Kind, Preset, Speed, Widget};
 use crate::panel::trofeo::Identity;
+use crate::settings_window::{self, CHINESE_FONTS, Change, LATIN_FONTS, Script};
 use crate::{floating, icon, platform};
 use platform::LoginItem;
 use tao::event::{Event, StartCause};
@@ -27,6 +29,8 @@ enum UserEvent {
     Frame(Frame),
     /// The floating window was moved or clicked.
     Window(floating::Event),
+    /// Something was chosen in the settings window.
+    Setting(Change),
     /// Claude Code sessions or Codex threads replied, and a notification or sound is wanted.
     Replied(Replies),
 }
@@ -158,7 +162,7 @@ impl Items {
             latin_other: CheckMenuItem::new(t.font_other, true, false, None),
             language: Submenu::new(t.language, true),
             languages,
-            settings: MenuItem::new(t.edit_settings, true, None),
+            settings: MenuItem::new(t.settings, true, Some(Accelerator::new(Modifiers::META, Code::Comma))),
             login: CheckMenuItem::new(
                 t.start_at_login,
                 login_state != LoginItem::Unavailable,
@@ -304,7 +308,7 @@ impl Items {
         }
         self.language.set_text(t.language);
         self.languages[0].1.set_text(t.match_system);
-        self.settings.set_text(t.edit_settings);
+        self.settings.set_text(t.settings);
         self.login.set_text(t.start_at_login);
         self.quit.set_text(t.quit);
     }
@@ -580,21 +584,6 @@ fn connected_line(t: &Strings, identity: Option<&Identity>) -> String {
     parts.join(" · ")
 }
 
-/// The Chinese fonts the menu offers: their family names, and what they are called in Chinese.
-const CHINESE_FONTS: [(&str, &str); 8] = [
-    ("Yuanti SC", "圆体"),
-    ("PingFang SC", "苹方"),
-    ("Hiragino Sans GB", "冬青黑体"),
-    ("Lantinghei SC", "兰亭黑"),
-    ("Songti SC", "宋体"),
-    ("Kaiti SC", "楷体"),
-    ("Hannotate SC", "手札体"),
-    ("HanziPen SC", "翩翩体"),
-];
-
-/// The fonts for letters and digits the menu offers.
-const LATIN_FONTS: [&str; 5] = ["SF Pro Rounded", "New York", "Avenir Next", "Helvetica Neue", "SF Mono"];
-
 /// Asks for a font not in the menu by its family name, until one installed is
 /// named. Its name as the system writes it; None if cancelled.
 fn ask_font(t: &Strings, title: &str, current: &str) -> Option<String> {
@@ -856,6 +845,10 @@ pub fn run() -> ! {
     let mut window = platform::FloatingWindow::new(move |e| {
         let _ = proxy.send_event(UserEvent::Window(e));
     });
+    let proxy = event_loop.create_proxy();
+    let mut settings_window = platform::SettingsWindow::new(move |c| {
+        let _ = proxy.send_event(UserEvent::Setting(c));
+    });
     let awake = platform::keep_awake();
 
     let settings = config::Store::open().current;
@@ -891,6 +884,7 @@ pub fn run() -> ! {
                     items.relabel(lang.strings(), editing.is_some());
                 }
                 items.show(&s);
+                settings_window.show(&s);
                 window.apply(&s.window);
                 let ok = s.panel == PanelState::Connected;
                 if shown_ok != Some(ok) {
@@ -963,6 +957,10 @@ pub fn run() -> ! {
                     (floating::Event::Swipe(by), None) => eng.switch(Move::By(by)),
                     (floating::Event::Swipe(_), Some(_)) => {}
                 }
+            }
+            Event::UserEvent(UserEvent::Setting(change)) => {
+                let (Some(eng), Some(s)) = (&engine, &status) else { return };
+                change_setting(change, eng, s, editing.as_mut(), &mut settings_window);
             }
             Event::UserEvent(UserEvent::Menu(e)) => {
                 let Some(eng) = &engine else { return };
@@ -1257,8 +1255,10 @@ pub fn run() -> ! {
                     items.check_window(kind, n);
                     eng.set_window_size(n);
                 } else if e.id == items.settings.id() {
-                    if let Some(p) = config::path() {
-                        platform::open_for_editing(&p);
+                    if !settings_window::SUPPORTED {
+                        open_settings_file();
+                    } else if let Some(s) = &status {
+                        settings_window.open(s);
                     }
                 } else if e.id == items.login.id() {
                     let state = platform::set_login_item(items.login.is_checked()).unwrap_or_else(|err| {
@@ -1277,6 +1277,71 @@ pub fn run() -> ! {
             _ => {}
         }
     })
+}
+
+/// Does what was chosen in the settings window.
+fn change_setting(change: Change, eng: &Engine, s: &Status, editing: Option<&mut Editing>, window: &mut platform::SettingsWindow) {
+    match change {
+        Change::Language(l) => eng.set_language(l),
+        Change::Appearance(a) => eng.set_appearance(a),
+        Change::Font(script, family) => {
+            let t = s.lang.strings();
+            let mut font = s.font.clone();
+            let (title, one) = match script {
+                Script::Chinese => (t.font_chinese_title, &mut font.chinese),
+                Script::Latin => (t.font_latin_title, &mut font.latin),
+            };
+            match family.or_else(|| ask_font(t, title, one)) {
+                Some(family) => {
+                    *one = family;
+                    eng.set_font(font);
+                }
+                // Cancelled: the window goes back to the font in use.
+                None => window.show(s),
+            }
+        }
+        Change::StartAtLogin(on) => {
+            if let Err(err) = platform::set_login_item(on) {
+                eprintln!("FleetStrip: login item not changed: {err}");
+            }
+            window.show_login();
+        }
+        Change::OpenFile => open_settings_file(),
+        Change::Brightness(percent) => eng.set_brightness(percent),
+        Change::Orientation(o) => eng.set_orientation(o),
+        Change::Rotate(on) => eng.set_rotate(on),
+        Change::Calibrate => eng.calibrate(15),
+        Change::Window(kind) => eng.set_window(kind),
+        Change::WindowSize(percent) => eng.set_window_size(percent),
+        Change::Rotation(minutes) => eng.set_rotation(minutes),
+        Change::Rotating(i, on) => match editing {
+            Some(ed) => {
+                if let Some(d) = ed.desktops.get_mut(i) {
+                    d.rotate = on;
+                }
+                keep(eng, ed);
+            }
+            None => eng.set_rotating(i, on),
+        },
+        Change::Claude(c) => {
+            if c.notify && !s.claude.notify {
+                platform::ask_to_notify();
+            }
+            eng.set_claude(c);
+        }
+        Change::Codex(c) => {
+            if c.notify && !s.codex.notify {
+                platform::ask_to_notify();
+            }
+            eng.set_codex(c);
+        }
+    }
+}
+
+fn open_settings_file() {
+    if let Some(p) = config::path() {
+        platform::open_for_editing(&p);
+    }
 }
 
 /// A point of the window's picture, given as fractions, in the layout's units.

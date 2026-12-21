@@ -176,3 +176,18 @@ impl FloatingWindow {
         None
     }
 }
+
+/// No settings window yet: `settings_window::SUPPORTED` is false, so the menu opens the settings file.
+pub struct SettingsWindow;
+
+impl SettingsWindow {
+    pub fn new(_on_change: impl Fn(crate::settings_window::Change) + 'static) -> Self {
+        Self
+    }
+
+    pub fn open(&mut self, _status: &crate::engine::Status) {}
+
+    pub fn show(&mut self, _status: &crate::engine::Status) {}
+
+    pub fn show_login(&self) {}
+}

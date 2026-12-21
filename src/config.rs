@@ -117,7 +117,7 @@ pub struct RotationSettings {
 }
 
 impl RotationSettings {
-    /// The choices the menu offers.
+    /// The choices the settings window offers.
     pub const CHOICES: [u32; 4] = [0, 5, 10, 20];
 }
 

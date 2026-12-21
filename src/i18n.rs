@@ -340,9 +340,23 @@ pub struct Strings {
     pub temperature_unit_name: fn(TemperatureUnit) -> &'static str,
     pub light: &'static str,
     pub dark: &'static str,
+    /// Opens the settings window; there, the settings file, and what else is in it.
+    pub settings: &'static str,
     pub edit_settings: &'static str,
+    pub edit_settings_note: &'static str,
     pub start_at_login: &'static str,
     pub quit: &'static str,
+
+    // Settings window
+    /// What a control is for, before it: "Language:".
+    pub field: fn(&str) -> String,
+    /// The tabs, besides the floating window's.
+    pub settings_general: &'static str,
+    pub settings_panel: &'static str,
+    pub settings_desktops: &'static str,
+    pub settings_notifications: &'static str,
+    /// What the floating window shows.
+    pub window_show: &'static str,
 
     // Menu: editing layouts
     pub edit_layout: &'static str,
@@ -859,9 +873,18 @@ pub static EN: Strings = Strings {
     },
     light: "Light",
     dark: "Dark",
-    edit_settings: "Edit Settings…",
+    settings: "Settings…",
+    edit_settings: "Edit Settings File…",
+    edit_settings_note: "The machines and a few more settings are listed in this file. Changes apply a few seconds after saving.",
     start_at_login: "Start at Login",
     quit: "Quit FleetStrip",
+
+    field: |s| format!("{s}:"),
+    settings_general: "General",
+    settings_panel: "Panel",
+    settings_desktops: "Desktops",
+    settings_notifications: "Notifications",
+    window_show: "Show",
 
     edit_layout: "Edit Layout…",
     done_editing: "Done Editing",
@@ -1419,9 +1442,18 @@ pub static ZH_HANS: Strings = Strings {
     },
     light: "浅色",
     dark: "深色",
-    edit_settings: "编辑设置…",
+    settings: "设置…",
+    edit_settings: "编辑设置文件…",
+    edit_settings_note: "机器列表和另外几项设置写在这个文件里，保存后几秒内生效。",
     start_at_login: "登录时自动启动",
     quit: "退出 FleetStrip",
+
+    field: |s| format!("{s}："),
+    settings_general: "通用",
+    settings_panel: "屏幕",
+    settings_desktops: "桌面",
+    settings_notifications: "通知",
+    window_show: "显示",
 
     edit_layout: "编辑布局…",
     done_editing: "完成编辑",

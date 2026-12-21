@@ -36,7 +36,7 @@ pub enum PanelState {
     Problem(PanelError),
 }
 
-/// What the menu shows. Sent whenever it changes.
+/// What the menu and the settings window show. Sent whenever it changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
     pub panel: PanelState,
@@ -129,7 +129,7 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// `on_status` hears what the menu shows; `on_frame` gets the floating
+    /// `on_status` hears what the menu and the settings window show; `on_frame` gets the floating
     /// window's pictures; `on_reply` hears of Claude Code sessions and Codex threads that replied.
     pub fn start(
         on_status: impl Fn(Status) + Send + 'static,

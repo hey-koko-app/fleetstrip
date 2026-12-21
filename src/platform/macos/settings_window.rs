@@ -1,0 +1,613 @@
+//! The settings window on macOS: a tab per subject in its toolbar, each a form
+//! of AppKit's own controls. It is made when first opened, follows the
+//! settings while it is open, and is made again in another language, or when
+//! the desktops it lists change.
+
+use crate::config::{Appearance, BRIGHTNESS_MIN, Language, Orientation, ReplySettings, RotationSettings, WindowKind, WindowSettings};
+use crate::engine::Status;
+use crate::i18n::{Lang, Strings};
+use crate::platform::{self, LoginItem};
+use crate::settings_window::{BRIGHTNESS_STEP, CHINESE_FONTS, Change, LATIN_FONTS, Script, snap};
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2_app_kit::{
+    NSApplication, NSBackingStoreType, NSButton, NSColor, NSControl, NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags,
+    NSFont, NSGridCell, NSGridCellPlacement, NSGridRowAlignment, NSGridView, NSImage, NSLayoutConstraint, NSLayoutConstraintOrientation,
+    NSLineBreakMode, NSMenuItem, NSPopUpButton, NSResponder, NSSlider, NSStackView, NSTabViewController, NSTabViewControllerTabStyle, NSTabViewItem,
+    NSTextAlignment, NSTextField, NSView, NSViewController, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask, NSWindowToolbarStyle,
+};
+use objc2_foundation::{NSArray, NSObject, NSPoint, NSRect, NSSize, NSString};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+/// Widths in points of the labels, of the controls beside them, and of a pop-up button or slider among these.
+const LABELS: f64 = 190.0;
+const CONTROLS: f64 = 290.0;
+const CONTROL: f64 = 220.0;
+/// Room around a form, between a label and its control, between rows, and above a new group of rows.
+const MARGIN: f64 = 24.0;
+const GAP: f64 = 8.0;
+const ROWS: f64 = 10.0;
+const GROUPS: f64 = 14.0;
+
+type OnChange = Rc<dyn Fn(Change)>;
+
+define_class!(
+    // SAFETY: NSObject has no subclassing requirements, and Action does not implement Drop.
+    /// What a control does when it is used. Controls do not keep theirs: the form does.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Box<dyn Fn()>]
+    struct Action;
+
+    impl Action {
+        #[unsafe(method(act:))]
+        fn act(&self, _sender: Option<&AnyObject>) {
+            (self.ivars())();
+        }
+    }
+);
+
+define_class!(
+    // SAFETY: the superclass is initialized with its designated initializer; Window does not implement Drop.
+    /// The window. A menu bar app has no main menu to give it ⌘W, so it answers that itself.
+    #[unsafe(super(NSWindow, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Box<dyn Fn()>]
+    struct Window;
+
+    impl Window {
+        #[unsafe(method(performKeyEquivalent:))]
+        fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
+            let held = NSEventModifierFlags::Command | NSEventModifierFlags::Shift | NSEventModifierFlags::Option | NSEventModifierFlags::Control;
+            let close = event.modifierFlags().intersection(held) == NSEventModifierFlags::Command
+                && event.charactersIgnoringModifiers().is_some_and(|c| c.to_string().eq_ignore_ascii_case("w"));
+            if close {
+                self.performClose(None);
+            }
+            // SAFETY: the superclass's own method, with the event it was given.
+            close || unsafe { msg_send![super(self), performKeyEquivalent: event] }
+        }
+
+        /// Comes to the front, also back from System Settings, where the login item may have changed.
+        #[unsafe(method(becomeKeyWindow))]
+        fn become_key_window(&self) {
+            // SAFETY: the superclass's own method.
+            let _: () = unsafe { msg_send![super(self), becomeKeyWindow] };
+            (self.ivars())();
+        }
+    }
+);
+
+/// A pop-up button and the value of each of its items, which carry their
+/// places in `values` as tags.
+struct Choice<T> {
+    button: Retained<NSPopUpButton>,
+    values: Rc<RefCell<Vec<T>>>,
+}
+
+/// An item of a pop-up button: its value, its title and whether it can be chosen; None for a line between items.
+type Item<T> = Option<(T, String, bool)>;
+
+impl<T: PartialEq> Choice<T> {
+    fn fill(&self, items: Vec<Item<T>>) {
+        self.button.removeAllItems();
+        let Some(menu) = self.button.menu() else { return };
+        let mtm = self.button.mtm();
+        let mut values = self.values.borrow_mut();
+        values.clear();
+        for item in items {
+            let Some((value, title, enabled)) = item else {
+                menu.addItem(&NSMenuItem::separatorItem(mtm));
+                continue;
+            };
+            let item = NSMenuItem::new(mtm);
+            item.setTitle(&NSString::from_str(&title));
+            item.setTag(values.len() as isize);
+            item.setEnabled(enabled);
+            menu.addItem(&item);
+            values.push(value);
+        }
+    }
+
+    /// Shows `value` as chosen; false if there is no item for it.
+    fn select(&self, value: &T) -> bool {
+        let at = self.values.borrow().iter().position(|v| v == value);
+        at.is_some_and(|i| self.button.selectItemWithTag(i as isize))
+    }
+}
+
+/// A form being made: rows of a label on the left and a control on the right.
+struct Form {
+    grid: Retained<NSGridView>,
+    mtm: MainThreadMarker,
+}
+
+impl Form {
+    fn new(mtm: MainThreadMarker) -> Self {
+        let grid = NSGridView::gridViewWithNumberOfColumns_rows(2, 0, mtm);
+        grid.setTranslatesAutoresizingMaskIntoConstraints(false);
+        grid.setRowSpacing(ROWS);
+        grid.setColumnSpacing(GAP);
+        grid.setRowAlignment(NSGridRowAlignment::FirstBaseline);
+        Self { grid, mtm }
+    }
+
+    fn row(&self, label: &str, control: &NSView) {
+        let label = NSTextField::labelWithString(&NSString::from_str(label), self.mtm);
+        self.grid.addRowWithViews(&NSArray::from_slice(&[&*label as &NSView, control]));
+    }
+
+    /// A control under the one before, without a label.
+    fn under(&self, control: &NSView) {
+        let empty = NSGridCell::emptyContentView(self.mtm);
+        self.grid.addRowWithViews(&NSArray::from_slice(&[&*empty, control]));
+    }
+
+    /// Small grey text under a control.
+    fn note(&self, text: &str) {
+        let note = NSTextField::wrappingLabelWithString(&NSString::from_str(text), self.mtm);
+        note.setFont(Some(&NSFont::systemFontOfSize(NSFont::smallSystemFontSize())));
+        note.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        note.setSelectable(false);
+        note.setPreferredMaxLayoutWidth(CONTROLS);
+        self.under(&note);
+    }
+
+    /// Sets the last row a little apart from the rows above it.
+    fn new_group(&self) {
+        self.grid.rowAtIndex(self.grid.numberOfRows() - 1).setTopPadding(GROUPS);
+    }
+
+    /// The form as a tab of the window.
+    fn tab(self, title: &str, symbol: &str) -> Retained<NSTabViewItem> {
+        let (labels, controls) = (self.grid.columnAtIndex(0), self.grid.columnAtIndex(1));
+        labels.setXPlacement(NSGridCellPlacement::Trailing);
+        labels.setWidth(LABELS);
+        controls.setXPlacement(NSGridCellPlacement::Leading);
+        controls.setWidth(CONTROLS);
+        let view = NSView::initWithFrame(NSView::alloc(self.mtm), NSRect::ZERO);
+        view.addSubview(&self.grid);
+        NSLayoutConstraint::activateConstraints(&NSArray::from_retained_slice(&[
+            self.grid.topAnchor().constraintEqualToAnchor_constant(&view.topAnchor(), MARGIN),
+            view.bottomAnchor().constraintEqualToAnchor_constant(&self.grid.bottomAnchor(), MARGIN),
+            self.grid.leadingAnchor().constraintEqualToAnchor_constant(&view.leadingAnchor(), MARGIN),
+            view.trailingAnchor().constraintEqualToAnchor_constant(&self.grid.trailingAnchor(), MARGIN),
+        ]));
+        let title = NSString::from_str(title);
+        let controller = NSViewController::new(self.mtm);
+        controller.setView(&view);
+        controller.setTitle(Some(&title));
+        // The window takes this size when the tab is chosen.
+        controller.setPreferredContentSize(view.fittingSize());
+        let item = NSTabViewItem::tabViewItemWithViewController(&controller);
+        item.setLabel(&title);
+        item.setImage(NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(symbol), Some(&title)).as_deref());
+        item
+    }
+}
+
+/// Makes the controls, and keeps what they do.
+struct Maker {
+    mtm: MainThreadMarker,
+    on_change: OnChange,
+    actions: Vec<Retained<Action>>,
+}
+
+impl Maker {
+    /// Has `control` do `act` when it is used.
+    fn on(&mut self, control: &NSControl, act: impl Fn() + 'static) {
+        let action = Action::alloc(self.mtm).set_ivars(Box::new(act));
+        // SAFETY: NSObject's init; the action outlives the control, both kept by `Contents`.
+        let action: Retained<Action> = unsafe { msg_send![super(action), init] };
+        unsafe {
+            control.setTarget(Some(&action));
+            control.setAction(Some(sel!(act:)));
+        }
+        self.actions.push(action);
+    }
+
+    fn choice<T: Clone + PartialEq + 'static>(&mut self, items: Vec<Item<T>>, change: impl Fn(T) -> Change + 'static) -> Choice<T> {
+        let button = NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(self.mtm), NSRect::ZERO, false);
+        button.setAutoenablesItems(false);
+        button.widthAnchor().constraintEqualToConstant(CONTROL).setActive(true);
+        let choice = Choice { button, values: Rc::default() };
+        choice.fill(items);
+        let (button, values, on_change) = (choice.button.clone(), choice.values.clone(), self.on_change.clone());
+        self.on(&choice.button, move || {
+            let chosen = values.borrow().get(button.selectedTag() as usize).cloned();
+            if let Some(value) = chosen {
+                on_change(change(value));
+            }
+        });
+        choice
+    }
+
+    fn checkbox(&mut self, title: &str) -> Retained<NSButton> {
+        // SAFETY: neither target nor action; `on` sets them.
+        let button = unsafe { NSButton::checkboxWithTitle_target_action(&NSString::from_str(title), None, None, self.mtm) };
+        // A title too long, as a desktop's name may be, is cut rather than widening the window.
+        button.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+        button.setContentCompressionResistancePriority_forOrientation(250.0, NSLayoutConstraintOrientation::Horizontal);
+        button
+    }
+
+    /// A checkbox which says whether it is on.
+    fn toggle(&mut self, title: &str, change: impl Fn(bool) -> Change + 'static) -> Retained<NSButton> {
+        let button = self.checkbox(title);
+        let (b, on_change) = (button.clone(), self.on_change.clone());
+        self.on(&button, move || on_change(change(is_on(&b))));
+        button
+    }
+
+    /// The two checkboxes for what happens when a session replies.
+    fn replies(&mut self, notify: &str, sound: &str, change: fn(ReplySettings) -> Change) -> Replies {
+        let r = Replies { notify: self.checkbox(notify), sound: self.checkbox(sound) };
+        for button in [&r.notify, &r.sound] {
+            let (n, s, on_change) = (r.notify.clone(), r.sound.clone(), self.on_change.clone());
+            self.on(button, move || on_change(change(ReplySettings { notify: is_on(&n), sound: is_on(&s) })));
+        }
+        r
+    }
+
+    fn button(&mut self, title: &str, change: Change) -> Retained<NSButton> {
+        // SAFETY: neither target nor action; `on` sets them.
+        let button = unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str(title), None, None, self.mtm) };
+        let on_change = self.on_change.clone();
+        self.on(&button, move || on_change(change.clone()));
+        button
+    }
+
+    /// The brightness slider with its value beside it, told all along while it is dragged.
+    fn brightness(&mut self) -> Brightness {
+        let slider = NSSlider::new(self.mtm);
+        slider.setMinValue(BRIGHTNESS_MIN as f64);
+        slider.setMaxValue(100.0);
+        slider.setContinuous(true);
+        slider.widthAnchor().constraintEqualToConstant(CONTROL).setActive(true);
+        let value = NSTextField::labelWithString(&NSString::from_str("100%"), self.mtm);
+        value.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        value.setAlignment(NSTextAlignment::Right);
+        // As wide as the widest value, so that nothing moves as it changes.
+        value.widthAnchor().constraintEqualToConstant(value.fittingSize().width.ceil()).setActive(true);
+        let row = NSStackView::stackViewWithViews(&NSArray::from_slice(&[&*slider as &NSView, &value]), self.mtm);
+        row.setSpacing(GAP);
+        let b = Brightness { slider, value, row };
+        let (slider, value, on_change) = (b.slider.clone(), b.value.clone(), self.on_change.clone());
+        self.on(&b.slider, move || {
+            let percent = snap(slider.doubleValue(), (BRIGHTNESS_MIN, 100), BRIGHTNESS_STEP);
+            slider.setDoubleValue(percent as f64);
+            value.setStringValue(&percent_text(percent));
+            on_change(Change::Brightness(percent));
+        });
+        b
+    }
+}
+
+struct Replies {
+    notify: Retained<NSButton>,
+    sound: Retained<NSButton>,
+}
+
+impl Replies {
+    fn show(&self, s: ReplySettings) {
+        check(&self.notify, s.notify);
+        check(&self.sound, s.sound);
+    }
+}
+
+struct Brightness {
+    slider: Retained<NSSlider>,
+    value: Retained<NSTextField>,
+    row: Retained<NSStackView>,
+}
+
+impl Brightness {
+    /// Shows a value set elsewhere, unless a mouse button is down: a knob being dragged is not pulled back.
+    fn show(&self, percent: u32) {
+        if NSEvent::pressedMouseButtons() == 0 {
+            self.slider.setDoubleValue(percent as f64);
+            self.value.setStringValue(&percent_text(percent));
+        }
+    }
+}
+
+fn percent_text(percent: u32) -> Retained<NSString> {
+    NSString::from_str(&format!("{percent}%"))
+}
+
+fn is_on(button: &NSButton) -> bool {
+    button.state() == NSControlStateValueOn
+}
+
+fn check(button: &NSButton, on: bool) {
+    button.setState(if on { NSControlStateValueOn } else { NSControlStateValueOff });
+}
+
+/// The items for a script's fonts: those offered, greyed out where this Mac
+/// lacks them, one more for `chosen` if it is another, and one to ask for others.
+fn font_items(t: &Strings, script: Script, chosen: &str) -> Vec<Item<Option<String>>> {
+    let offered: Vec<(&str, &str)> = match script {
+        Script::Chinese => CHINESE_FONTS.map(|(family, chinese)| (family, (t.named)(family, chinese))).to_vec(),
+        Script::Latin => LATIN_FONTS.map(|family| (family, family)).to_vec(),
+    };
+    let mut items: Vec<_> = offered
+        .iter()
+        .map(|&(family, title)| Some((Some(family.to_string()), title.to_string(), platform::font_family(family).is_some())))
+        .collect();
+    if !offered.iter().any(|(family, _)| *family == chosen) {
+        items.push(Some((Some(chosen.to_string()), chosen.to_string(), true)));
+    }
+    items.push(None);
+    items.push(Some((None, t.font_other.to_string(), true)));
+    items
+}
+
+/// A font as the items have it: one offered may be written in any case in the settings file.
+fn font_as_offered(chosen: &str) -> String {
+    let mut offered = CHINESE_FONTS.iter().map(|(family, _)| *family).chain(LATIN_FONTS);
+    offered.find(|family| family.eq_ignore_ascii_case(chosen)).unwrap_or(chosen).to_string()
+}
+
+/// The items for how often desktops take turns: the choices, and `now` if the settings file has another.
+fn rotation_items(t: &Strings, now: u32) -> Vec<Item<u32>> {
+    let mut minutes = RotationSettings::CHOICES.to_vec();
+    if !minutes.contains(&now) {
+        minutes.push(now);
+        minutes.sort_unstable();
+    }
+    minutes.into_iter().map(|m| Some((m, (t.rotation_every)(m), true))).collect()
+}
+
+/// The tabs and their controls, in one language and for one list of desktops.
+struct Contents {
+    lang: Lang,
+    desktops: Vec<String>,
+    tabs: Retained<NSTabViewController>,
+    language: Choice<Language>,
+    appearance: Choice<Appearance>,
+    chinese: Choice<Option<String>>,
+    latin: Choice<Option<String>>,
+    login: Retained<NSButton>,
+    brightness: Brightness,
+    orientation: Choice<Orientation>,
+    rotate: Retained<NSButton>,
+    window: Choice<WindowKind>,
+    window_size: Choice<u32>,
+    rotation: Choice<u32>,
+    rotating: Vec<Retained<NSButton>>,
+    claude: Replies,
+    codex: Replies,
+    _actions: Vec<Retained<Action>>,
+}
+
+impl Contents {
+    fn new(mtm: MainThreadMarker, s: &Status, on_change: OnChange) -> Self {
+        let t = s.lang.strings();
+        let mut make = Maker { mtm, on_change, actions: Vec::new() };
+        let item = |title: &str| title.to_string();
+
+        let general = Form::new(mtm);
+        let mut languages = vec![Some((Language::Auto, item(t.match_system), true)), None];
+        languages.extend(Lang::ALL.map(|l| Some((Language::of(l), item(l.native_name()), true))));
+        let language = make.choice(languages, Change::Language);
+        general.row(&(t.field)(t.language), &language.button);
+        let appearances = [(Appearance::Auto, t.match_system), (Appearance::Light, t.light), (Appearance::Dark, t.dark)];
+        let appearance = make.choice(appearances.map(|(a, title)| Some((a, item(title), true))).to_vec(), Change::Appearance);
+        general.row(&(t.field)(t.appearance), &appearance.button);
+        let chinese = make.choice(font_items(t, Script::Chinese, &font_as_offered(&s.font.chinese)), |f| Change::Font(Script::Chinese, f));
+        general.row(&(t.field)(t.font_chinese_title), &chinese.button);
+        general.new_group();
+        let latin = make.choice(font_items(t, Script::Latin, &font_as_offered(&s.font.latin)), |f| Change::Font(Script::Latin, f));
+        general.row(&(t.field)(t.font_latin_title), &latin.button);
+        let login = make.toggle(t.start_at_login, Change::StartAtLogin);
+        general.under(&login);
+        general.new_group();
+        general.under(&make.button(t.edit_settings, Change::OpenFile));
+        general.new_group();
+        general.note(t.edit_settings_note);
+
+        let panel = Form::new(mtm);
+        let brightness = make.brightness();
+        panel.row(&(t.field)(t.brightness_title), &brightness.row);
+        let orientations = [(Orientation::Horizontal, t.horizontal), (Orientation::Vertical, t.vertical)];
+        let orientation = make.choice(orientations.map(|(o, title)| Some((o, item(title), true))).to_vec(), Change::Orientation);
+        panel.row(&(t.field)(t.orientation), &orientation.button);
+        let rotate = make.toggle(t.rotate, Change::Rotate);
+        panel.under(&rotate);
+        panel.under(&make.button(t.show_calibration, Change::Calibrate));
+        panel.new_group();
+
+        let floating = Form::new(mtm);
+        let kinds = [(WindowKind::Off, t.window_off), (WindowKind::Strip, t.window_strip), (WindowKind::Square, t.window_square)];
+        let window = make.choice(kinds.map(|(k, title)| Some((k, item(title), true))).to_vec(), Change::Window);
+        floating.row(&(t.field)(t.window_show), &window.button);
+        let window_size = make.choice(WindowSettings::SIZES.map(|n| Some((n, format!("{n}%"), true))).to_vec(), Change::WindowSize);
+        floating.row(&(t.field)(t.size), &window_size.button);
+
+        let desktops = Form::new(mtm);
+        let rotation = make.choice(rotation_items(t, s.rotation), Change::Rotation);
+        desktops.row(&(t.field)(t.rotation), &rotation.button);
+        let rotating: Vec<_> = s.desktops.iter().enumerate().map(|(i, name)| make.toggle(name, move |on| Change::Rotating(i, on))).collect();
+        for (i, desktop) in rotating.iter().enumerate() {
+            if i == 0 {
+                desktops.row(&(t.field)(t.rotation_desktops), desktop);
+                desktops.new_group();
+            } else {
+                desktops.under(desktop);
+            }
+        }
+
+        let replies = Form::new(mtm);
+        let claude = make.replies(t.claude_notify, t.claude_sound, Change::Claude);
+        replies.row(&(t.field)(t.claude_code), &claude.notify);
+        replies.under(&claude.sound);
+        let codex = make.replies(t.codex_notify, t.codex_sound, Change::Codex);
+        replies.row(&(t.field)(t.codex), &codex.notify);
+        replies.new_group();
+        replies.under(&codex.sound);
+
+        let tabs = NSTabViewController::new(mtm);
+        tabs.setTabStyle(NSTabViewControllerTabStyle::Toolbar);
+        for tab in [
+            general.tab(t.settings_general, "gearshape"),
+            panel.tab(t.settings_panel, "display"),
+            floating.tab(t.floating_window, "macwindow"),
+            desktops.tab(t.settings_desktops, "rectangle.stack"),
+            replies.tab(t.settings_notifications, "bell"),
+        ] {
+            tabs.addTabViewItem(&tab);
+        }
+        Self {
+            lang: s.lang,
+            desktops: s.desktops.clone(),
+            tabs,
+            language,
+            appearance,
+            chinese,
+            latin,
+            login,
+            brightness,
+            orientation,
+            rotate,
+            window,
+            window_size,
+            rotation,
+            rotating,
+            claude,
+            codex,
+            _actions: make.actions,
+        }
+    }
+
+    fn show(&self, s: &Status) {
+        let t = self.lang.strings();
+        self.language.select(&s.language);
+        self.appearance.select(&s.appearance);
+        for (script, choice, font) in [(Script::Chinese, &self.chinese, &s.font.chinese), (Script::Latin, &self.latin, &s.font.latin)] {
+            let font = font_as_offered(font);
+            if !choice.select(&Some(font.clone())) {
+                choice.fill(font_items(t, script, &font));
+                choice.select(&Some(font));
+            }
+        }
+        self.brightness.show(s.brightness);
+        self.orientation.select(&s.orientation);
+        check(&self.rotate, s.rotate_180);
+        self.window.select(&s.window.show);
+        self.window_size.select(&((s.window.fraction() * 100.0).round() as u32));
+        if !self.rotation.select(&s.rotation) {
+            self.rotation.fill(rotation_items(t, s.rotation));
+            self.rotation.select(&s.rotation);
+        }
+        for (i, desktop) in self.rotating.iter().enumerate() {
+            check(desktop, s.rotating.get(i).copied().unwrap_or(true));
+        }
+        self.claude.show(s.claude);
+        self.codex.show(s.codex);
+    }
+}
+
+/// Shows whether the app starts at login; greyed out where it cannot.
+fn show_login(button: &NSButton) {
+    let state = platform::login_item();
+    button.setEnabled(state != LoginItem::Unavailable);
+    check(button, state == LoginItem::On);
+}
+
+struct Open {
+    window: Retained<Window>,
+    contents: Contents,
+}
+
+pub struct SettingsWindow {
+    on_change: OnChange,
+    open: Option<Open>,
+    /// The checkbox for starting at login, which the window brings up to date when it comes to the front.
+    login: Rc<RefCell<Option<Retained<NSButton>>>>,
+}
+
+impl SettingsWindow {
+    /// The window, not open yet. `on_change` hears what is changed in it.
+    pub fn new(on_change: impl Fn(Change) + 'static) -> Self {
+        Self { on_change: Rc::new(on_change), open: None, login: Rc::default() }
+    }
+
+    /// Opens the window, or brings it to the front.
+    pub fn open(&mut self, s: &Status) {
+        let Some(mtm) = MainThreadMarker::new() else { return };
+        let first = self.open.is_none();
+        if first {
+            let contents = Contents::new(mtm, s, self.on_change.clone());
+            let login = self.login.clone();
+            let window = Window::alloc(mtm).set_ivars(Box::new(move || {
+                if let Some(button) = &*login.borrow() {
+                    show_login(button);
+                }
+            }));
+            let rect = NSRect::new(NSPoint::ZERO, NSSize::new(LABELS + CONTROLS, 200.0));
+            let style = NSWindowStyleMask::Titled | NSWindowStyleMask::Closable;
+            // SAFETY: NSWindow's designated initializer, on a freshly allocated window.
+            let window: Retained<Window> = unsafe {
+                msg_send![super(window), initWithContentRect: rect, styleMask: style, backing: NSBackingStoreType::Buffered, defer: true]
+            };
+            // SAFETY: the window is kept here, and only hidden when it is closed.
+            unsafe { window.setReleasedWhenClosed(false) };
+            window.setToolbarStyle(NSWindowToolbarStyle::Preference);
+            // Opened again on another Space, it comes there.
+            window.setCollectionBehavior(NSWindowCollectionBehavior::MoveToActiveSpace);
+            self.open = Some(Open { window, contents });
+            self.put_contents(0);
+        }
+        self.follow(s);
+        let Some(open) = &self.open else { return };
+        if first {
+            open.window.center();
+        }
+        // A menu bar app is not in front; the window would open behind the active app.
+        #[allow(deprecated)]
+        NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+        open.window.makeKeyAndOrderFront(None);
+    }
+
+    /// Brings the window up to date with `s` while it is open.
+    pub fn show(&mut self, s: &Status) {
+        if self.open.as_ref().is_some_and(|o| o.window.isVisible()) {
+            self.follow(s);
+        }
+    }
+
+    /// Shows whether the app starts at login, after that was changed.
+    pub fn show_login(&self) {
+        if let Some(button) = &*self.login.borrow() {
+            show_login(button);
+        }
+    }
+
+    fn follow(&mut self, s: &Status) {
+        let Some(open) = &mut self.open else { return };
+        if open.contents.lang != s.lang || open.contents.desktops != s.desktops {
+            let tab = open.contents.tabs.selectedTabViewItemIndex();
+            open.contents = Contents::new(open.window.mtm(), s, self.on_change.clone());
+            self.put_contents(tab);
+        }
+        if let Some(open) = &self.open {
+            open.contents.show(s);
+        }
+    }
+
+    /// Puts the contents, made anew, into the window, with this tab chosen.
+    fn put_contents(&self, tab: isize) {
+        let Some(open) = &self.open else { return };
+        *self.login.borrow_mut() = Some(open.contents.login.clone());
+        show_login(&open.contents.login);
+        open.contents.tabs.setSelectedTabViewItemIndex(tab);
+        open.window.setContentViewController(Some(&open.contents.tabs));
+        // The window is called what the tab shown is called.
+        let title = NSString::from_str("title");
+        let tabs: &AnyObject = &open.contents.tabs;
+        // SAFETY: both have a "title" that can be observed; the tabs live as long as the window shows them.
+        let _: () = unsafe { msg_send![&*open.window, bind: &*title, toObject: tabs, withKeyPath: &*title, options: None::<&AnyObject>] };
+    }
+}

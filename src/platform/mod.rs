@@ -1,6 +1,6 @@
 //! What differs between operating systems: fonts, the user's language and
 //! appearance, keeping the app awake, the login item, opening a file, the
-//! floating window.
+//! floating window, the settings window.
 //! Readings of the machine live in `metrics`.
 
 use std::path::PathBuf;
@@ -62,6 +62,8 @@ pub use macos::floating::FloatingWindow;
 #[cfg(target_os = "macos")]
 pub use macos::menu_slider::MenuSlider;
 #[cfg(target_os = "macos")]
+pub use macos::settings_window::SettingsWindow;
+#[cfg(target_os = "macos")]
 pub use macos::video::{Animation, Video};
 #[cfg(target_os = "macos")]
 pub use macos::{
@@ -73,8 +75,8 @@ pub use macos::{
 mod other;
 #[cfg(not(target_os = "macos"))]
 pub use other::{
-    Animation, FloatingWindow, Video, ask_text, ask_to_notify, confirm, choose_media, decode_image, fahrenheit, font_family, font_set, host_app, keep_awake,
-    login_item, notify, open_for_editing, play_sound, preferred_languages, program_path, set_login_item, system_dark, utc_offset,
+    Animation, FloatingWindow, SettingsWindow, Video, ask_text, ask_to_notify, confirm, choose_media, decode_image, fahrenheit, font_family, font_set,
+    host_app, keep_awake, login_item, notify, open_for_editing, play_sound, preferred_languages, program_path, set_login_item, system_dark, utc_offset,
 };
 
 /// Whether a locale such as "en_US" or "en-US" is of a region that measures in Fahrenheit.
