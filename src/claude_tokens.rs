@@ -7,7 +7,8 @@
 //! left out.
 //!
 //! The files are read on a thread of their own, at low priority: all of the
-//! last week at first, then only what was added to them.
+//! last 30 days at first, then only what was added to them. Claude Code itself
+//! deletes conversations not used for 30 days, unless told to keep them longer.
 
 use crate::feeds::Bell;
 use crate::timefmt::LocalTime;
@@ -21,8 +22,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// Days counted: today and the six before it.
+/// Days counted one by one: today and the six before it.
 pub const DAYS: usize = 7;
+/// Days counted together: today and the 29 before it.
+pub const MONTH: usize = 30;
 /// How often the files are looked at again.
 const EVERY: Duration = Duration::from_secs(10);
 
@@ -61,6 +64,8 @@ impl Count {
 pub struct Stats {
     /// Today first, then the days before it.
     pub days: [Count; DAYS],
+    /// The last `MONTH` days together, `days` among them.
+    pub month: Count,
     /// Today's tokens by model, most first, by the name Claude Code gives the model.
     pub models: Vec<(String, Count)>,
 }
@@ -245,12 +250,12 @@ impl Scan {
     fn step(&mut self, now: i64) -> Stats {
         let Some(root) = self.root.clone().filter(|r| r.is_dir()) else { return Stats::default() };
         self.read_prices();
-        let since = today_start(now) - (DAYS as i64 - 1) * 86_400;
+        let since = today_start(now) - (MONTH as i64 - 1) * 86_400;
         let mut seen = Vec::new();
         for path in conversations(&root) {
             let Ok(meta) = std::fs::metadata(&path) else { continue };
             let modified = meta.modified().ok().and_then(|m| m.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
-            // Not written to this week: nothing in it is counted.
+            // Not written to in all these days: nothing in it is counted.
             if modified < since && !self.files.contains_key(&path) {
                 continue;
             }
@@ -360,11 +365,14 @@ impl Scan {
         let mut models: HashMap<u16, Count> = HashMap::new();
         for r in self.records.values() {
             let d = day(r.at, today);
-            if d >= DAYS {
+            if d >= MONTH {
                 continue;
             }
             let price = self.price(r);
-            stats.days[d].add(r, price);
+            stats.month.add(r, price);
+            if d < DAYS {
+                stats.days[d].add(r, price);
+            }
             if d == 0 {
                 models.entry(r.model).or_default().add(r, price);
             }
@@ -543,8 +551,10 @@ mod tests {
             reply("a", &stamp(60), "claude-opus-5-5", 500),
             reply("b", &stamp(120), "claude-haiku-4-5-20251001", 100),
             reply("c", &stamp(120), "claude-unknown-9", 100),
-            // A week ago: not counted.
-            reply("d", &stamp(8 * 86_400), "claude-opus-5-5", 100),
+            // More than a week ago: counted in the month only.
+            reply("d", &stamp(8 * 86_400), "claude-opus-5-5", 7),
+            // More than a month ago: not counted.
+            reply("g", &stamp(31 * 86_400), "claude-opus-5-5", 9_000),
             r#"{"type":"user","message":{"role":"user","content":"hi"}}"#.to_string(),
         ]
         .join("\n");
@@ -565,12 +575,15 @@ mod tests {
         let haiku = (10.0 * 1.0 + 100.0 * 5.0 + 1000.0 * 0.0 + 100_000.0 * 0.0) / 1e6;
         assert!((t.cost - (opus + opus_sub + haiku)).abs() < 1e-9, "{}", t.cost);
         assert_eq!(stats.models[0].0, "claude-opus-5-5");
+        assert_eq!(stats.days.iter().map(|d| d.output).sum::<u64>(), 500 + 100 + 100 + 50);
+        assert_eq!(stats.month.output, 500 + 100 + 100 + 50 + 7);
 
         // The rest of the line is written: it is counted at the next step, and nothing twice.
         let mut f = std::fs::OpenOptions::new().append(true).open(dir.join("projects/-Users-me-app/s1/subagents/agent-1.jsonl")).unwrap();
         std::io::Write::write_all(&mut f, (reply("f", &stamp(10), "claude-opus-5-5", 50)[40..].to_string() + "\n").as_bytes()).unwrap();
         let again = scan.step(now);
         assert_eq!(again.days.iter().map(|d| d.output).sum::<u64>(), 500 + 100 + 100 + 50 + 50);
+        assert_eq!(again.month.output, 500 + 100 + 100 + 50 + 50 + 7);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

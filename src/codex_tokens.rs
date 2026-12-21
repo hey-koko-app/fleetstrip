@@ -9,7 +9,7 @@
 //! As OpenAI counts them, a response's input includes the part read from the
 //! cache; here that part is counted as read from the cache only.
 
-use crate::claude_tokens::{Count, DAYS, Stats, Step, day, today_start};
+use crate::claude_tokens::{Count, DAYS, MONTH, Stats, Step, day, today_start};
 use memchr::memmem::Finder;
 use serde::Deserialize;
 use serde_json::Value;
@@ -194,10 +194,13 @@ impl Scan {
         let mut models: HashMap<u16, Count> = HashMap::new();
         for r in self.records.values() {
             let d = day(r.at, today);
-            if d >= DAYS {
+            if d >= MONTH {
                 continue;
             }
-            add(&mut stats.days[d], r);
+            add(&mut stats.month, r);
+            if d < DAYS {
+                add(&mut stats.days[d], r);
+            }
             if d == 0 {
                 add(models.entry(r.model).or_default(), r);
             }
@@ -225,13 +228,13 @@ fn add(c: &mut Count, r: &Record) {
 impl Step for Scan {
     fn step(&mut self, now: i64) -> Stats {
         self.read_names();
-        let since = today_start(now) - (DAYS as i64 - 1) * 86_400;
+        let since = today_start(now) - (MONTH as i64 - 1) * 86_400;
         let mut seen = Vec::new();
         for root in self.roots.clone() {
             for path in threads(&root) {
                 let Ok(meta) = std::fs::metadata(&path) else { continue };
                 let modified = meta.modified().ok().and_then(|m| m.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
-                // Not written to this week: nothing in it is counted.
+                // Not written to in all these days: nothing in it is counted.
                 if modified < since && !self.files.contains_key(&path) {
                     continue;
                 }
@@ -303,8 +306,10 @@ mod tests {
             record("a", "2026-12-20T02:10:41.490Z", "gpt-6-luna", 13_604, 10_496, 60),
             record("a", "2026-12-20T02:10:41.490Z", "gpt-6-luna", 13_604, 10_496, 60),
             record("b", "2026-12-20T02:10:42.854Z", "gpt-5.6-terra", 13_722, 13_601, 37),
-            // A week ago: not counted.
+            // More than a week ago: counted in the month only.
             record("c", "2026-12-10T02:10:42.854Z", "gpt-6-luna", 5, 0, 5),
+            // More than a month ago: not counted.
+            record("d", "2026-11-10T02:10:42.854Z", "gpt-6-luna", 7_000, 0, 7_000),
             r#"{"timestamp":"2026-12-20T02:10:41Z","type":"response_item","payload":{"type":"message","content":"token_usage_record"}}"#.to_string(),
         ];
         std::fs::write(dir.join("sessions/2026/12/19/rollout-1.jsonl"), lines.join("\n") + "\n").unwrap();
@@ -312,6 +317,7 @@ mod tests {
         let stats = scan.step(now);
         let week: u64 = stats.days.iter().map(|d| d.total()).sum();
         assert_eq!(week, 13_664 + 13_759);
+        assert_eq!(stats.month.total(), week + 10);
         let all = stats.days.iter().fold(Count::default(), |mut a, d| {
             a.input += d.input;
             a.cache_read += d.cache_read;

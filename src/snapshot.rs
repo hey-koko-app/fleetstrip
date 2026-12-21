@@ -931,7 +931,7 @@ fn demo_tokens() -> crate::claude_tokens::Stats {
     };
     let days = [day(1.6), day(0.9), day(1.1), day(0.5), day(1.3), day(0.8), day(0.7)];
     let models = vec![("claude-opus-5-5".into(), day(1.4)), ("claude-haiku-5-5".into(), day(0.2))];
-    Stats { days, models }
+    Stats { days, month: day(24.3), models }
 }
 
 /// Sample usage: well into the 5-hour window, the week past half.
@@ -955,7 +955,7 @@ fn demo_codex_tokens() -> crate::claude_tokens::Stats {
     };
     let days = [day(1.3), day(0.6), day(1.0), day(0.0), day(0.4), day(1.5), day(0.8)];
     let models = vec![("GPT-6-Luna".into(), day(1.1)), ("GPT-5.6-Terra".into(), day(0.2))];
-    Stats { days, models }
+    Stats { days, month: day(19.2), models }
 }
 
 /// Sample Codex usage: a ChatGPT plan's 5-hour window and week.

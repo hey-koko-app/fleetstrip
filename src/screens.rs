@@ -290,7 +290,7 @@ mod tests {
         // And the tokens, counted.
         use crate::claude_tokens::{Count, Stats};
         let day = Count { input: 10, output: 1_500_000, cache_write: 5_000_000, cache_read: 290_000_000, cost: 129.0, unpriced: 0 };
-        let tokens = Stats { days: [day; crate::claude_tokens::DAYS], models: vec![("claude-opus-5-5".into(), day)] };
+        let tokens = Stats { days: [day; crate::claude_tokens::DAYS], month: day, models: vec![("claude-opus-5-5".into(), day)] };
         // Codex's, with a window of 30 days.
         let month = vec![Limit { window: Window::Span(43_200), percent: 3.0, resets_at: Some(86_400 * 20) }];
         let codex_usage = Reading { usage: Some(Usage { limits: month, fetched: 0, warning: 75.0, critical: 90.0 }), problem: None };
