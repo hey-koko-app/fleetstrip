@@ -454,6 +454,8 @@ struct Worker {
     slide_asked: Option<i32>,
     /// When the next desktop's turn comes, while desktops take turns.
     next_turn: Instant,
+    /// Whether the screen was locked when last looked at, while desktops take turns.
+    locked: bool,
     /// Whether a widget drawn last is on its way, such as a page turning, and wants pictures between the seconds.
     widgets_moving: std::cell::Cell<bool>,
     weather: weather::Client,
@@ -533,6 +535,7 @@ impl Worker {
             slide: 1,
             slide_asked: None,
             next_turn: Instant::now(),
+            locked: false,
             widgets_moving: std::cell::Cell::new(false),
             weather: weather::Client::new(),
             stocks: stocks::Client::new(),
@@ -635,15 +638,24 @@ impl Worker {
     }
 
     /// Brings on the next desktop when its turn comes: not while a layout is
-    /// edited, nor while the one chosen does not take turns.
+    /// edited, nor while the one chosen does not take turns, nor while the
+    /// screen is locked.
     fn take_turns(&mut self) {
         let now = Instant::now();
+        let turn = self.turn_time();
         // Turns made shorter in the settings file come sooner.
-        self.next_turn = self.next_turn.min(now + self.turn_time());
-        if self.store.current.rotation.minutes == 0 || self.edit.is_some() || now < self.next_turn {
+        self.next_turn = self.next_turn.min(now + turn);
+        if self.store.current.rotation.minutes == 0 || self.edit.is_some() {
             return;
         }
-        self.next_turn = now + self.turn_time();
+        let locked = platform::screen_locked();
+        if locked != self.locked {
+            eprintln!("FleetStrip: the screen is {}", if locked { "locked; no desktop takes its turn" } else { "unlocked" });
+            self.locked = locked;
+        }
+        if !turn_comes(&mut self.next_turn, now, turn, locked) {
+            return;
+        }
         if let Some(to) = desktop::next_turn(&self.desktops, self.current(), self.fleet_answers) {
             self.slide_asked = Some(1);
             self.switch(Move::To(to));
@@ -1212,6 +1224,17 @@ impl Worker {
 }
 
 /// The size of the panel's picture, in pixels, as the panel is mounted.
+/// Whether the next desktop's turn has come by `now`, and if so when the one
+/// after comes. None comes while nobody can see the desktops, as when the
+/// screen is locked: the desktop left on show gets a full turn once they can.
+fn turn_comes(next: &mut Instant, now: Instant, turn: Duration, unseen: bool) -> bool {
+    if !unseen && now < *next {
+        return false;
+    }
+    *next = now + turn;
+    !unseen
+}
+
 fn panel_size(orientation: Orientation) -> (u32, u32) {
     match orientation {
         Orientation::Horizontal => (screens::WIDTH, screens::HEIGHT),
@@ -1234,5 +1257,24 @@ mod tests {
         assert_eq!(on_show(Some(Strip), WindowKind::Strip), [Strip]);
         // No panel, but the window open.
         assert_eq!(on_show(None, WindowKind::Strip), [Strip]);
+    }
+
+    #[test]
+    fn no_turns_while_the_screen_is_locked() {
+        let turn = Duration::from_secs(300);
+        let start = Instant::now();
+        let at = |s| start + Duration::from_secs(s);
+        let mut next = at(300);
+        assert!(!turn_comes(&mut next, at(299), turn, false));
+        // Locked when the turn would come, and for an hour: none comes.
+        assert!(!turn_comes(&mut next, at(300), turn, true));
+        assert!(!turn_comes(&mut next, at(3600), turn, true));
+        // Unlocked: the desktop left on show gets a full turn first.
+        assert!(!turn_comes(&mut next, at(3601), turn, false));
+        assert!(!turn_comes(&mut next, at(3899), turn, false));
+        assert!(turn_comes(&mut next, at(3900), turn, false));
+        // And the next a full turn later.
+        assert!(!turn_comes(&mut next, at(4199), turn, false));
+        assert!(turn_comes(&mut next, at(4200), turn, false));
     }
 }

@@ -54,6 +54,10 @@ pub fn system_dark() -> bool {
     false
 }
 
+pub fn screen_locked() -> bool {
+    false
+}
+
 /// From LC_ALL or LANG, for example "en_US.UTF-8".
 pub fn fahrenheit() -> bool {
     ["LC_ALL", "LC_MEASUREMENT", "LANG"]

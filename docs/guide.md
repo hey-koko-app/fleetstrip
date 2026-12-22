@@ -221,7 +221,8 @@ one for a folder of photos.
   the right. Uncheck there the desktops that should sit out. Choosing a desktop that sits
   out keeps it on until you choose another; any desktop chosen by hand gets a
   full turn before the next comes. Desktops do not take turns while a layout
-  is edited.
+  is edited, nor while the screen is locked; once it is unlocked, the desktop
+  on show gets a full turn.
 - **When no machine answers**, a desktop can give way to another: Fleet gives
   way to This Mac, as FleetStrip always did, and comes back by itself when the
   machines do. The Desktop submenu says when this happens. Choose it for any

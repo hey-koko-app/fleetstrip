@@ -35,6 +35,11 @@ unsafe extern "C" {
 #[link(name = "ServiceManagement", kind = "framework")]
 unsafe extern "C" {}
 
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGSessionCopyCurrentDictionary() -> CFTypeRef;
+}
+
 /// The file a CFURL points to.
 fn url_path(url: CFTypeRef) -> Option<PathBuf> {
     let mut buf = [0u8; 1024];
@@ -197,6 +202,17 @@ pub fn utc_offset(zone: &str, unix: i64) -> Option<i32> {
 
 pub fn system_dark() -> bool {
     global_preference("AppleInterfaceStyle").is_some_and(|v| v.eq_ignore_ascii_case("dark"))
+}
+
+/// Whether nobody can see this user's screen: it is locked, or another user's
+/// session is in front.
+pub fn screen_locked() -> bool {
+    // SAFETY: returns a dictionary we own, or null outside a login session.
+    let Some(session) = Cf::owned(unsafe { CGSessionCopyCurrentDictionary() }) else {
+        return false;
+    };
+    let flag = |key| cf::to_f64(cf::get(session.ptr(), key));
+    flag("CGSSessionScreenIsLocked") == Some(1.0) || flag("kCGSSessionOnConsoleKey") == Some(0.0)
 }
 
 /// Whether temperatures are shown in Fahrenheit: as chosen in Language & Region,

@@ -68,7 +68,7 @@ pub use macos::video::{Animation, Video};
 #[cfg(target_os = "macos")]
 pub use macos::{
     ask_text, ask_to_notify, bold_menu_text, confirm, choose_media, decode_image, fahrenheit, font_family, font_set, host_app, keep_awake, login_item, notify,
-    open_for_editing, play_sound, preferred_languages, program_path, set_login_item, system_dark, utc_offset,
+    open_for_editing, play_sound, preferred_languages, program_path, screen_locked, set_login_item, system_dark, utc_offset,
 };
 
 #[cfg(not(target_os = "macos"))]
@@ -76,7 +76,7 @@ mod other;
 #[cfg(not(target_os = "macos"))]
 pub use other::{
     Animation, DesktopShortcuts, FloatingWindow, SettingsWindow, Video, ask_text, ask_to_notify, confirm, choose_media, decode_image, fahrenheit,
-    font_family, font_set, host_app, keep_awake, login_item, notify, open_for_editing, play_sound, preferred_languages, program_path, set_login_item, system_dark, utc_offset,
+    font_family, font_set, host_app, keep_awake, login_item, notify, open_for_editing, play_sound, preferred_languages, program_path, screen_locked, set_login_item, system_dark, utc_offset,
 };
 
 /// Whether a locale such as "en_US" or "en-US" is of a region that measures in Fahrenheit.
