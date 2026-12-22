@@ -560,6 +560,8 @@ fn demo_fleet() -> Vec<Unit> {
         ttft: Some(0.82),
         cache_hit: Some(0.94),
         context: Some(412_000.0),
+        prompt_total: Some(2_731_000_000.0),
+        generated_total: Some(48_600_000.0),
         ..Llm::default()
     }];
     let mut hot = spark(2, "worker", 95.0, 86.0, 114.0, 15.0, 101_400.0);
@@ -624,6 +626,8 @@ fn demo_units() -> Vec<Unit> {
         waiting: 2,
         ttft: Some(1.4),
         kv_cache: Some(0.63),
+        prompt_total: Some(1_204_000_000.0),
+        generated_total: Some(21_300_000.0),
         ..Llm::default()
     }];
     let mut b = spark(1, "worker", 96.0, 91.0, 112.0, 8.0, 115_214.0);

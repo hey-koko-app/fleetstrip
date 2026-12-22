@@ -706,6 +706,8 @@ impl Probe {
                 cache_hit,
                 kv_cache: c.kv_cache.map(|k| k.clamp(0.0, 1.0)),
                 context: c.context,
+                prompt_total: c.prompt,
+                generated_total: c.generated,
             });
         }
         u

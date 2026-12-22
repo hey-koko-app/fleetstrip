@@ -1,7 +1,8 @@
 //! The LLM serving widget: what the fleet's model servers do. The tokens
 //! they generate per second, together, and over the last five minutes; the
 //! tokens they read in; how long the first token takes; how much of the
-//! prompts their caches served; each server's model, requests and memory.
+//! prompts their caches served; all the tokens they read and wrote since they
+//! started; each server's model, requests and memory.
 //! Requests waiting in a queue light the card's border.
 
 use super::{Data, NARROW, ONE_ROW, TWO_ROWS, fit, pct, s, two_lines};
@@ -24,6 +25,8 @@ struct Serving<'a> {
     waiting: u32,
     ttft: Option<f64>,
     cache_hit: Option<f64>,
+    /// The tokens read in and written out since the servers started, together.
+    total: Option<f64>,
 }
 
 impl Serving<'_> {
@@ -59,6 +62,7 @@ fn serving<'a>(t: &Strings, d: &Data<'a>) -> Serving<'a> {
         waiting: servers.iter().map(|(_, l)| l.waiting).sum(),
         ttft: mean(servers.iter().filter_map(|(_, l)| l.ttft)),
         cache_hit: mean(servers.iter().filter_map(|(_, l)| l.cache_hit)),
+        total: servers.iter().filter_map(|(_, l)| l.total()).reduce(|a, b| a + b),
         servers,
     }
 }
@@ -88,6 +92,15 @@ fn seconds(v: f64) -> (String, &'static str) {
     } else {
         (format!("{v:.0}"), "s")
     }
+}
+
+/// All the tokens the servers read and wrote since they started, at (x, y), in `max`: "Total 2.78B".
+fn total(c: &mut Canvas, t: &Strings, sv: &Serving, x: f32, y: f32, max: f32) {
+    let Some(total) = sv.total else { return };
+    let th = c.theme();
+    let (n, unit) = (t.token_count)(total.max(0.0) as u64);
+    let text = if unit.is_ascii() { format!("{} {n}{unit}", t.llm_total) } else { format!("{} {n} {unit}", t.llm_total) };
+    c.text_max(&text, x, y, s(13.0).semibold().color(th.ink2), max);
 }
 
 /// The running and waiting requests, in the colour that says whether any wait; or idle.
@@ -214,7 +227,8 @@ fn card(c: &mut Canvas, t: &Strings, d: &Data, sv: &Serving, r: Rect) {
         c.text_max(&format!("{} {n} {unit}", t.llm_ttft), l, r.y + 156.0, s(15.0).color(th.ink3), w);
     }
     let x = l + w + 24.0;
-    c.text(&(t.llm_minutes)(CHART_MINUTES), right, r.y + 64.0, s(13.0).color(th.ink3).right());
+    let mw = c.text(&(t.llm_minutes)(CHART_MINUTES), right, r.y + 64.0, s(13.0).color(th.ink3).right());
+    total(c, t, sv, x, r.y + 64.0, right - x - mw - 10.0);
     chart(c, d, Rect::new(x, r.y + 76.0, right - x, r.max_y() - 16.0 - (r.y + 76.0)), 14.0);
 }
 
@@ -234,7 +248,7 @@ fn tall(c: &mut Canvas, t: &Strings, d: &Data, sv: &Serving, r: Rect) {
         (t.llm_ttft, sv.ttft.map_or_else(dash, seconds)),
         (t.llm_cache, sv.cache_hit.map_or_else(dash, |h| (pct(h * 100.0), "%"))),
     ];
-    let w = (right - l) / 4.0;
+    let w = (right - l) / figures.len() as f32;
     for (i, (label, (number, unit))) in figures.into_iter().enumerate() {
         let x = l + w * i as f32;
         c.text_max(label, x, r.y + 66.0, s(13.0).color(th.ink3), w - 8.0);
@@ -247,8 +261,9 @@ fn tall(c: &mut Canvas, t: &Strings, d: &Data, sv: &Serving, r: Rect) {
     let room = r.max_y() - 6.0 - (r.y + 132.0) - 14.0;
     let rows = (((room - LOWEST_CHART) / ROW).floor().max(0.0) as usize).min(sv.servers.len());
     let chart_h = room - ROW * rows as f32;
-    // On the right, clear of the label of the chart's top line.
-    c.text(&(t.llm_minutes)(CHART_MINUTES), right, r.y + 122.0, s(13.0).color(th.ink3).right());
+    // On the right, clear of the label of the chart's top line; the total on the left.
+    let mw = c.text(&(t.llm_minutes)(CHART_MINUTES), right, r.y + 122.0, s(13.0).color(th.ink3).right());
+    total(c, t, sv, l, r.y + 122.0, right - l - mw - 10.0);
     chart(c, d, Rect::new(l, r.y + 132.0, right - l, chart_h), 0.0);
     for (i, (unit, llm)) in sv.servers.iter().take(rows).enumerate() {
         let y = r.y + 132.0 + chart_h + 14.0 + ROW * i as f32;

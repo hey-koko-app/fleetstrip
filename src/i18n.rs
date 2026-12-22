@@ -277,6 +277,8 @@ pub struct Strings {
     pub llm_context: fn(&str) -> String,
     /// Over what the chart is drawn.
     pub llm_minutes: fn(u32) -> String,
+    /// All the tokens the servers read in and wrote out since they started.
+    pub llm_total: &'static str,
 
     // Panel: pictures and videos
     pub media_not_chosen: &'static str,
@@ -819,6 +821,7 @@ pub static EN: Strings = Strings {
     llm_kv: |p| format!("KV cache {p}"),
     llm_context: |n| format!("Context {n}"),
     llm_minutes: |n| format!("Last {n} min"),
+    llm_total: "Total",
 
     media_not_chosen: "No pictures or videos chosen",
     media_choose_hint: "Right-click in Edit Layout",
@@ -1403,6 +1406,7 @@ pub static ZH_HANS: Strings = Strings {
     llm_kv: |p| format!("KV 缓存 {p}"),
     llm_context: |n| format!("上下文 {n}"),
     llm_minutes: |n| format!("近 {n} 分钟"),
+    llm_total: "累计",
 
     media_not_chosen: "还没有选图片或视频",
     media_choose_hint: "编辑布局时右键选择",

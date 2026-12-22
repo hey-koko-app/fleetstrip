@@ -26,6 +26,19 @@ pub struct Llm {
     pub kv_cache: Option<f64>,
     /// Tokens in the context of the requests running, where the server says.
     pub context: Option<f64>,
+    /// Tokens read in and written out since the server started, where it counts them.
+    pub prompt_total: Option<f64>,
+    pub generated_total: Option<f64>,
+}
+
+impl Llm {
+    /// All the tokens it has read in and written out since it started.
+    pub fn total(&self) -> Option<f64> {
+        match (self.prompt_total, self.generated_total) {
+            (None, None) => None,
+            (p, g) => Some(p.unwrap_or(0.0) + g.unwrap_or(0.0)),
+        }
+    }
 }
 
 /// One machine. Readings are None when the source does not report them.
