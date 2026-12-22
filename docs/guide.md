@@ -90,7 +90,9 @@ Choose **Settings…** in the menu. Every change applies at once.
 
 The window stays above other windows, except the settings window while you use
 that, without taking the focus, and works without a panel. Drag it anywhere; near an edge of the screen it snaps to it. Swipe
-sideways on it to go to another desktop.
+sideways on it to go to another desktop. With the mouse over it, a × shows on
+its top-right corner, which turns the window off, and a small blue dot on its
+bottom-right corner: drag the dot to make the window 75%, 50% or 25%.
 
 **Desktops**
 
