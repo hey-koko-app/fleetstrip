@@ -14,7 +14,7 @@ how to install it, see the [README](../README.md).
 - [Each widget](#each-widget): [World Clock](#world-clock),
   [LLM Serving](#llm-serving), [Pictures & Videos](#pictures--videos),
   [Weather](#weather), [Sunrise & Sunset](#sunrise--sunset), [Air Quality](#air-quality),
-  [Stocks](#stocks), [Countdown](#countdown), [Chinese Calendar](#chinese-calendar),
+  [Stocks](#stocks), [Countdown](#countdown), [Calendar](#calendar), [Chinese Calendar](#chinese-calendar),
   [Night Sky](#night-sky),
   [Claude Code](#claude-code),
   [Claude Usage](#claude-usage), [Claude Tokens](#claude-tokens),
@@ -262,6 +262,7 @@ widgets never overlap. Each desktop has its own layout of each picture.
 | Air Quality | 2×1, 4×1, 2×2, 4×2, 4×4 |
 | Stocks | 2×1, 4×1, 2×2, 4×2, 4×3, 4×4 |
 | Countdown | 2×1, 4×1, 2×2, 4×2 |
+| Calendar: this month; on 8×4, the next one too | 2×2, 4×2, 4×4, 8×4 |
 | Chinese Calendar | 2×1, 4×1, 2×2, 4×2, 4×4 |
 | Night Sky | 2×2, 4×2, 4×4, 8×4 |
 | Claude Code | 4×1, 2×2, 4×2, 4×3, 4×4, 4×6, 8×2, 8×3, 8×4 |
@@ -506,6 +507,22 @@ widget = "countdown"
 title = "Mum's birthday"   # left out: New Year, the festival or term, or Countdown
 date = "lunar 3-8"         # left out: New Year's Day
 ```
+
+### Calendar
+
+<img src="images/widgets/calendar.webp" alt="Calendar" width="400">
+
+This month's days in a grid, a week to a row, today marked, and the weekend in
+colour. Weeks start on the day the system's region starts them (System
+Settings ▸ General ▸ Language & Region). The 4×2 card puts today beside the
+month: its weekday and number, and the next festival or solar term. The 4×4
+card fills the first and last weeks with the days of the months around, and
+8×4 shows the next month too. In Chinese, every day of the larger cards has
+under it its festival or solar term, a festival kept on the same day every year
+(New Year's Day, National Day, Christmas and the like), or else its lunar date,
+from the same tables as the Chinese calendar's. Where there is no such line,
+in English and on the smaller cards, a small dot under a day marks a festival
+(orange) or a solar term (green).
 
 ### Chinese Calendar
 

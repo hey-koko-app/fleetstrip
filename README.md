@@ -170,11 +170,15 @@ Every widget on its own:
 <br>Countdown
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/lunar.webp" alt="Chinese Calendar" width="75%">
-<br>Chinese Calendar
+<img src="docs/images/widgets/calendar.webp" alt="Calendar" width="75%">
+<br>Calendar
 </td>
 </tr>
 <tr>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/lunar.webp" alt="Chinese Calendar" width="75%">
+<br>Chinese Calendar
+</td>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/sky.webp" alt="Night Sky" width="75%">
 <br>Night Sky
@@ -183,7 +187,6 @@ Every widget on its own:
 <img src="docs/images/widgets/media.webp" alt="Pictures &amp; Videos" width="75%">
 <br>Pictures &amp; Videos
 </td>
-<td width="33%"></td>
 </tr>
 </table>
 
@@ -197,6 +200,7 @@ Every widget on its own:
 | **Air Quality** | The air quality index of any city, its particles and gases, and the day before and after |
 | **Stocks** | Quotes for any symbols, from Yahoo Finance |
 | **Countdown** | The days until New Year's Day, a festival or a date of your own, to the second on the last day |
+| **Calendar** | This month's days, today marked; in Chinese, each day's lunar date, festival or solar term |
 | **Chinese Calendar** | The lunar date, the coming solar term and the traditional festivals |
 | **Night Sky** | The sky over any city right now: the stars and constellations, the Milky Way, the moon in its phase and the planets |
 | **Claude Code** | The Claude Code sessions on this Mac, lighting up when one replies, with a notification or sound if you like |

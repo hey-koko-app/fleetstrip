@@ -162,11 +162,15 @@
 <br>倒计时
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/widgets/lunar.webp" alt="农历" width="75%">
-<br>农历
+<img src="docs/images/widgets/calendar.webp" alt="日历" width="75%">
+<br>日历
 </td>
 </tr>
 <tr>
+<td width="33%" valign="top">
+<img src="docs/images/widgets/lunar.webp" alt="农历" width="75%">
+<br>农历
+</td>
 <td width="33%" valign="top">
 <img src="docs/images/widgets/sky.webp" alt="星空" width="75%">
 <br>星空
@@ -175,7 +179,6 @@
 <img src="docs/images/widgets/media.webp" alt="图片和视频" width="75%">
 <br>图片和视频
 </td>
-<td width="33%"></td>
 </tr>
 </table>
 
@@ -189,6 +192,7 @@
 | **空气质量** | 任意城市的空气质量指数、颗粒物和气体，以及前后 24 小时的变化 |
 | **股票** | 任意代码的行情，来自 Yahoo 财经 |
 | **倒计时** | 距离新年、节日或你定的日期还有几天，最后一天精确到秒 |
+| **日历** | 这个月的日历，标出今天；每天下面写着农历、节日或节气 |
 | **农历** | 今天的农历日期、下一个节气和接下来的传统节日 |
 | **星空** | 任意城市此刻头顶的天空：星星和星座、银河、当前月相的月亮和行星 |
 | **Claude Code** | 本机的 Claude Code 会话，有会话回复时亮起，可选系统通知或提示音 |
