@@ -50,6 +50,11 @@ pub fn utc_offset(zone: &str, unix: i64) -> Option<i32> {
     Some(sign * (h * 3600 + m * 60))
 }
 
+/// The day weeks start on: Monday, as ISO 8601 has it, until the ports ask the system.
+pub fn first_weekday() -> u32 {
+    1
+}
+
 pub fn system_dark() -> bool {
     false
 }

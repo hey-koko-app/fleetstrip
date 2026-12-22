@@ -480,6 +480,7 @@ mod tests {
                 codex_tokens: None,
                 media: &crate::media::Book::new(),
                 zones: &crate::zones::Book::new(),
+                week_start: 1,
             };
             let (units, cells) = slots(&d, &[], r);
             let (first, turning) = pages(units.len(), cells.len(), &d);

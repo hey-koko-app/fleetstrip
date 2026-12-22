@@ -129,6 +129,15 @@ pub struct Strings {
     pub days_away: fn(i64) -> String,
     pub lunar_beyond: &'static str,
 
+    // The calendar
+    /// "December 2026", "2026 年 12 月"; and the month alone, "December", "12 月".
+    pub month_year: fn(i32, u32) -> String,
+    pub month_name: fn(u32) -> String,
+    /// Whether a calendar writes each day's lunar date, festival or solar term under it.
+    pub calendar_lunar: bool,
+    /// A festival kept on the same day every year, such as New Year's Day, for a calendar to name.
+    pub holiday: fn(u32, u32) -> Option<&'static str>,
+
     // The night sky
     /// Of a name given in English and in Chinese, the one to show: a star's, a constellation's.
     pub named: fn(&'static str, &'static str) -> &'static str,
@@ -463,6 +472,8 @@ pub struct Strings {
 }
 
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS_FULL: [&str; 12] =
+    ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const WEEKDAYS_EN: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const WEEKDAYS_ZH: [&str; 7] = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
 
@@ -626,6 +637,10 @@ pub static EN: Strings = Strings {
         n => format!("in {n} days"),
     },
     lunar_beyond: "Beyond the lunar tables",
+    month_year: |y, m| format!("{} {y}", MONTHS_FULL[(m as usize + 11) % 12]),
+    month_name: |m| MONTHS_FULL[(m as usize + 11) % 12].to_string(),
+    calendar_lunar: false,
+    holiday: |_, _| None,
     named: |en, _| en,
     planet: |p| match p {
         Planet::Mercury => "Mercury",
@@ -912,6 +927,7 @@ pub static EN: Strings = Strings {
         Kind::CodexUsage => "Codex Usage",
         Kind::CodexTokens => "Codex Tokens",
         Kind::Countdown => "Countdown",
+        Kind::Calendar => "Calendar",
         Kind::Lunar => "Chinese Calendar",
         Kind::Sky => "Night Sky",
         Kind::Media => "Pictures & Videos",
@@ -1075,8 +1091,8 @@ pub static EN: Strings = Strings {
 #   Pictures: strip (the panel lying, 20 x 4 cells), standing (on its end, 4 x 20),
 #   square (the square window, 4 x 4). Delete a picture's tables to get its preset's layout back.
 # widget    clock, analog-clock, world-clock, cpu, gpu, memory, sensors, network, disk, this-mac,
-#           fleet, machine, machines, llm, weather, sun, air-quality, stocks, countdown, lunar,
-#           sky, claude, claude-usage, claude-tokens, codex, codex-usage, codex-tokens or media
+#           fleet, machine, machines, llm, weather, sun, air-quality, stocks, countdown, calendar,
+#           lunar, sky, claude, claude-usage, claude-tokens, codex, codex-usage, codex-tokens or media
 # at        its top-left cell, [column, row] from [0, 0]
 # size      [columns, rows]
 # name      machine: the name of the machine to show
@@ -1202,6 +1218,20 @@ pub static ZH_HANS: Strings = Strings {
         n => format!("{n} 天后"),
     },
     lunar_beyond: "超出农历表的范围",
+    month_year: |y, m| format!("{y} 年 {m} 月"),
+    month_name: |m| format!("{m} 月"),
+    calendar_lunar: true,
+    holiday: |m, d| match (m, d) {
+        (1, 1) => Some("元旦"),
+        (2, 14) => Some("情人节"),
+        (3, 8) => Some("妇女节"),
+        (5, 1) => Some("劳动节"),
+        (6, 1) => Some("儿童节"),
+        (9, 10) => Some("教师节"),
+        (10, 1) => Some("国庆节"),
+        (12, 25) => Some("圣诞节"),
+        _ => None,
+    },
     named: |_, zh| zh,
     planet: |p| match p {
         Planet::Mercury => "水星",
@@ -1481,6 +1511,7 @@ pub static ZH_HANS: Strings = Strings {
         Kind::CodexUsage => "Codex 用量",
         Kind::CodexTokens => "Codex Token 数",
         Kind::Countdown => "倒计时",
+        Kind::Calendar => "日历",
         Kind::Lunar => "农历",
         Kind::Sky => "星空",
         Kind::Media => "图片和视频",
@@ -1640,8 +1671,8 @@ pub static ZH_HANS: Strings = Strings {
 #   画面：strip（横放的屏幕，20 x 4 格）、standing（竖放，4 x 20）、square（方块悬浮窗，4 x 4）。
 #   删掉某个画面的各段，即恢复成 preset 的布局。
 # widget    clock、analog-clock、world-clock、cpu、gpu、memory、sensors、network、disk、this-mac、
-#           fleet、machine、machines、llm、weather、sun、air-quality、stocks、countdown、lunar、
-#           sky、claude、claude-usage、claude-tokens、codex、codex-usage、codex-tokens 或 media
+#           fleet、machine、machines、llm、weather、sun、air-quality、stocks、countdown、calendar、
+#           lunar、sky、claude、claude-usage、claude-tokens、codex、codex-usage、codex-tokens 或 media
 # at        左上角所在的格子，[列, 行]，从 [0, 0] 算起
 # size      [列数, 行数]
 # name      machine：要显示的机器名

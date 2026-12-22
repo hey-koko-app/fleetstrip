@@ -3,6 +3,7 @@
 //! full-height card depending on where it is put.
 
 mod air;
+mod calendar;
 mod claude;
 mod claude_tokens;
 mod claude_usage;
@@ -70,6 +71,8 @@ pub struct Data<'a> {
     pub media: &'a crate::media::Book,
     /// The time in the places clocks show, by the place each names.
     pub zones: &'a crate::zones::Book,
+    /// The day weeks start on, as the system's region has it: 0 for Sunday, 1 for Monday.
+    pub week_start: u32,
 }
 
 /// Adds to `key` what, besides the layout, decides how a widget's cards look:
@@ -95,6 +98,7 @@ pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, w: &Widget, pinned: &[&str], 
         Widget::AnalogClock { city } => time::analog_clock(c, t, d, city, r),
         Widget::WorldClock { cities } => time::world_clock(c, t, d, cities, r),
         Widget::Countdown { title, date } => time::countdown(c, t, d, title, date, r),
+        Widget::Calendar => calendar::draw(c, t, d, r),
         Widget::Lunar => lunar::draw(c, t, d, r),
         Widget::Sky { city } => sky::draw(c, t, d, city, r),
         Widget::Cpu => local::cpu(c, t, m, r),

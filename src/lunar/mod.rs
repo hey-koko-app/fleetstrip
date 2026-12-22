@@ -168,6 +168,12 @@ impl Festival {
     }
 }
 
+/// The festival on `day`, if one falls on it.
+pub fn festival_on(day: i64) -> Option<Festival> {
+    let year = lunar(day)?.year;
+    Festival::ALL.into_iter().find(|f| f.day_in(year) == Some(day))
+}
+
 /// The festivals on `day` or after it, the nearest first, `n` at most.
 pub fn coming_festivals(day: i64, n: usize) -> Vec<(Festival, i64)> {
     let mut all: Vec<(Festival, i64)> = Festival::ALL.iter().filter_map(|&f| Some((f, f.next(day)?))).collect();
@@ -213,6 +219,15 @@ mod tests {
 
     fn day(y: i32, m: u32, d: u32) -> i64 {
         days_from_civil(y, m, d)
+    }
+
+    #[test]
+    fn festivals_are_found_by_their_day() {
+        assert_eq!(festival_on(day(2027, 2, 6)), Some(Festival::SpringFestival));
+        assert_eq!(festival_on(day(2027, 2, 5)), Some(Festival::NewYearsEve));
+        assert_eq!(festival_on(day(2027, 9, 15)), Some(Festival::MidAutumn));
+        assert_eq!(festival_on(day(2027, 4, 5)), Some(Festival::Qingming));
+        assert_eq!(festival_on(day(2026, 12, 22)), None);
     }
 
     #[test]

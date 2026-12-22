@@ -277,6 +277,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
             codex_tokens: Some(&codex_tokens),
             media: &media,
             zones: &zones,
+            // Sample pictures start weeks as people of their language mostly do.
+            week_start: if demo { u32::from(zh) } else { platform::first_weekday() },
         };
         // Editing: the first widget selected, the mouse over the first free cell (else the second widget).
         let view = edit.then(|| {

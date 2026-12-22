@@ -386,6 +386,7 @@ mod tests {
             codex_tokens: None,
             media: &crate::media::Book::new(),
             zones: &crate::zones::Book::new(),
+            week_start: 1,
         };
         let t = crate::i18n::Lang::En.strings();
         let kinds = layout::Kind::LOCAL.iter().chain(&layout::Kind::FLEET).chain(&layout::Kind::OTHER);

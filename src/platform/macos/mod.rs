@@ -200,6 +200,11 @@ pub fn utc_offset(zone: &str, unix: i64) -> Option<i32> {
     }
 }
 
+/// The day weeks start on as the system's region has it: 0 for Sunday, 1 for Monday.
+pub fn first_weekday() -> u32 {
+    objc2::rc::autoreleasepool(|_| (objc2_foundation::NSCalendar::currentCalendar().firstWeekday() as u32 + 6) % 7)
+}
+
 pub fn system_dark() -> bool {
     global_preference("AppleInterfaceStyle").is_some_and(|v| v.eq_ignore_ascii_case("dark"))
 }

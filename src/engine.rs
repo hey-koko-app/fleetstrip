@@ -482,6 +482,8 @@ struct Worker {
     air_now: air::Book,
     quotes_now: stocks::Book,
     fahrenheit: bool,
+    /// The day weeks start on, as the system's region has it.
+    week_start: u32,
     claude: claude::Tracker,
     /// Whether anything shows or tells of Claude Code sessions, so they are read.
     claude_wanted: bool,
@@ -562,6 +564,7 @@ impl Worker {
             air_now: air::Book::new(),
             quotes_now: stocks::Book::new(),
             fahrenheit: false,
+            week_start: platform::first_weekday(),
             claude: claude::Tracker::new(),
             claude_wanted: false,
             usage: claude_usage::Watcher::new(),
@@ -883,6 +886,7 @@ impl Worker {
         // The system's appearance and languages change rarely; look every few seconds.
         if self.ticks % 5 == 0 {
             self.system_dark = platform::system_dark();
+            self.week_start = platform::first_weekday();
             self.fahrenheit = self.store.current.weather.unit.fahrenheit();
             if self.store.current.language == Language::Auto && self.lang != Language::Auto.resolve() {
                 self.lang = Language::Auto.resolve();
@@ -1103,6 +1107,7 @@ impl Worker {
             air: &self.air_now,
             quotes: &self.quotes_now,
             fahrenheit: self.fahrenheit,
+            week_start: self.week_start,
             red_rises: self.store.current.stocks.rising.red(self.lang),
             claude: self.claude.sessions(),
             usage: self.usage.reading(),
