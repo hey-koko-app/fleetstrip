@@ -256,6 +256,26 @@ pub fn close_badge(th: &crate::theme::Theme, lit: bool, scale: f32) -> Option<ti
     Some(p)
 }
 
+/// The grip on the floating window's bottom-right corner, `floating::GRIP`
+/// points wide at `scale` pixels per point: a blue dot in a ring, as on a
+/// widget's corner in the layout editor, `big` under the mouse.
+pub fn resize_grip(th: &crate::theme::Theme, big: bool, scale: f32) -> Option<tiny_skia::Pixmap> {
+    use crate::floating::{GRIP, GRIP_DOT, GRIP_RING};
+    use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Transform};
+    let size = GRIP as f32;
+    let px = (size * scale).round().max(1.0) as u32;
+    let mut p = Pixmap::new(px, px)?;
+    let pick = |r: (f64, f64)| (if big { r.1 } else { r.0 }) as f32;
+    for (radius, color) in [(pick(GRIP_RING), th.card_bottom), (pick(GRIP_DOT), th.cpu)] {
+        let mut paint = Paint::default();
+        paint.set_color(color.color());
+        paint.anti_alias = true;
+        let disc = PathBuilder::from_circle(size / 2.0, size / 2.0, radius)?;
+        p.fill_path(&disc, &paint, FillRule::Winding, Transform::from_scale(scale, scale), None);
+    }
+    Some(p)
+}
+
 // MARK: Desktops
 
 /// Over a picture with no widgets: how to add some.

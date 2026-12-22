@@ -568,8 +568,12 @@ pub fn run() -> ! {
                 }
             }
             Event::UserEvent(UserEvent::Window(floating::Event::Close)) => {
-                if let (Some(eng), true) = (&engine, editing.is_some()) {
+                let Some(eng) = &engine else { return };
+                if editing.is_some() {
                     stop_editing(&mut editing, eng, &mut window, &items, lang.strings());
+                } else {
+                    // Off, as from the menu: it comes back as it was.
+                    eng.set_window(WindowKind::Off);
                 }
             }
             Event::UserEvent(UserEvent::Window(e)) => {
@@ -620,6 +624,13 @@ pub fn run() -> ! {
                     (floating::Event::Pointer(..), None) => {}
                     (floating::Event::Swipe(by), None) => eng.switch(Move::By(by)),
                     (floating::Event::Swipe(_), Some(_)) => {}
+                    (floating::Event::Hover(over), _) => window.hover(over),
+                    (floating::Event::Resize(percent), None) => {
+                        if window.resize(percent) {
+                            eng.set_window_size(percent);
+                        }
+                    }
+                    (floating::Event::Resize(_), Some(_)) => {}
                     (floating::Event::Close, _) => {}
                 }
             }

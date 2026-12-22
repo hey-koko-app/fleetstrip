@@ -183,6 +183,12 @@ impl FloatingWindow {
 
     pub fn show_picture(&mut self, _rgba: Vec<u8>, _width: u32, _height: u32, _theme: &'static crate::theme::Theme) {}
 
+    pub fn hover(&mut self, _over: bool) {}
+
+    pub fn resize(&mut self, _percent: u32) -> bool {
+        false
+    }
+
     pub fn view(&self) -> Option<*const std::ffi::c_void> {
         None
     }
