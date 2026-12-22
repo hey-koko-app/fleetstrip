@@ -908,6 +908,14 @@ fn change_setting(change: Change, eng: &Engine, s: &Status, editing: Option<&mut
             }
             None => eng.set_rotating(i, on),
         },
+        Change::RenameDesktop(i, name) => match editing {
+            Some(ed) => {
+                if desktop::rename(&mut ed.desktops, i, &name) {
+                    keep(eng, ed);
+                }
+            }
+            None => eng.rename_desktop(i, name),
+        },
         Change::Claude(c) => {
             if c.notify && !s.claude.notify {
                 platform::ask_to_notify();

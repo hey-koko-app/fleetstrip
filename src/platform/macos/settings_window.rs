@@ -1,7 +1,7 @@
 //! The settings window on macOS: a tab per subject in its toolbar, each a form
 //! of AppKit's own controls. It is made when first opened, follows the
 //! settings while it is open, and is made again in another language, or when
-//! the desktops it lists change.
+//! a desktop is added or removed.
 
 use crate::config::{Appearance, BRIGHTNESS_MIN, Language, Orientation, ReplySettings, RotationSettings, WindowKind, WindowSettings};
 use crate::engine::{self, Status};
@@ -94,6 +94,8 @@ define_class!(
 
         #[unsafe(method(close))]
         fn close(&self) {
+            // A name being typed is taken, as when its field is left.
+            self.makeFirstResponder(None);
             // SAFETY: the superclass's own method.
             let _: () = unsafe { msg_send![super(self), close] };
             (self.ivars())(false);
@@ -285,6 +287,31 @@ impl Maker {
         button
     }
 
+    /// A field with the name of the desktop at `index`, to type another over
+    /// it. That is taken on Return, or when the field is left; none, or the
+    /// same, puts back the name it had.
+    fn name(&mut self, index: usize, name: &str) -> NameField {
+        let field = NSTextField::textFieldWithString(&NSString::from_str(name), self.mtm);
+        field.widthAnchor().constraintEqualToConstant(CONTROL).setActive(true);
+        if let Some(cell) = field.cell() {
+            cell.setSendsActionOnEndEditing(true);
+        }
+        let n = NameField { field, name: Rc::new(RefCell::new(name.to_string())), settled: Rc::new(RefCell::new(name.to_string())) };
+        let (f, old, settled, on_change) = (n.field.clone(), n.name.clone(), n.settled.clone(), self.on_change.clone());
+        self.on(&n.field, move || {
+            let typed = f.stringValue().to_string();
+            let new = typed.trim();
+            if new.is_empty() || new == old.borrow().as_str() {
+                f.setStringValue(&NSString::from_str(&old.borrow()));
+                *settled.borrow_mut() = old.borrow().clone();
+                return;
+            }
+            *settled.borrow_mut() = typed.clone();
+            on_change(Change::RenameDesktop(index, new.to_string()));
+        });
+        n
+    }
+
     /// The brightness slider with its value beside it, told all along while it is dragged.
     fn brightness(&mut self) -> Brightness {
         let slider = NSSlider::new(self.mtm);
@@ -320,6 +347,30 @@ impl Replies {
     fn show(&self, s: ReplySettings) {
         check(&self.notify, s.notify);
         check(&self.sound, s.sound);
+    }
+}
+
+/// A desktop's name, which can be typed over.
+struct NameField {
+    field: Retained<NSTextField>,
+    /// The desktop's name as last told.
+    name: Rc<RefCell<String>>,
+    /// What the field held when a name was last taken from it or put in it:
+    /// while it holds something else, the user is typing.
+    settled: Rc<RefCell<String>>,
+}
+
+impl NameField {
+    /// Shows the desktop's name, unless another is being typed: it may be a
+    /// little other than the one typed, such as with a number after it.
+    fn show(&self, name: &str) {
+        let text = self.field.stringValue().to_string();
+        let typing = self.field.currentEditor().is_some() && text != *self.settled.borrow();
+        if text != name && !typing {
+            self.field.setStringValue(&NSString::from_str(name));
+            *self.settled.borrow_mut() = name.to_string();
+        }
+        *self.name.borrow_mut() = name.to_string();
     }
 }
 
@@ -394,7 +445,8 @@ fn rotation_items(t: &Strings, now: u32) -> Vec<Item<u32>> {
 /// The tabs and their controls, in one language and for one list of desktops.
 struct Contents {
     lang: Lang,
-    desktops: Vec<String>,
+    /// How many desktops it lists.
+    desktops: usize,
     tabs: Retained<NSTabViewController>,
     /// What the panel says about itself, a line each, on the first tab, whose form this is.
     panel: Retained<NSTextField>,
@@ -410,6 +462,7 @@ struct Contents {
     window: Choice<WindowKind>,
     window_size: Choice<u32>,
     window_opacity: Choice<u32>,
+    names: Vec<NameField>,
     rotation: Choice<u32>,
     rotating: Vec<Retained<NSButton>>,
     claude: Replies,
@@ -470,8 +523,19 @@ impl Contents {
         floating.row(&(t.field)(t.window_opacity), &window_opacity.button);
 
         let desktops = Form::new(mtm);
+        let names: Vec<_> = s.desktops.iter().enumerate().map(|(i, name)| make.name(i, name)).collect();
+        for (i, name) in names.iter().enumerate() {
+            if i == 0 {
+                desktops.row(&(t.field)(t.desktop_names), &name.field);
+            } else {
+                desktops.under(&name.field);
+            }
+        }
         let rotation = make.choice(rotation_items(t, s.rotation), Change::Rotation);
         desktops.row(&(t.field)(t.rotation), &rotation.button);
+        if !names.is_empty() {
+            desktops.new_group();
+        }
         let rotating: Vec<_> = s.desktops.iter().enumerate().map(|(i, name)| make.toggle(name, move |on| Change::Rotating(i, on))).collect();
         for (i, desktop) in rotating.iter().enumerate() {
             if i == 0 {
@@ -505,7 +569,7 @@ impl Contents {
         }
         Self {
             lang: s.lang,
-            desktops: s.desktops.clone(),
+            desktops: s.desktops.len(),
             tabs,
             panel: about_panel,
             general: general_form,
@@ -520,6 +584,7 @@ impl Contents {
             window,
             window_size,
             window_opacity,
+            names,
             rotation,
             rotating,
             claude,
@@ -554,7 +619,14 @@ impl Contents {
             self.rotation.fill(rotation_items(t, s.rotation));
             self.rotation.select(&s.rotation);
         }
+        for (field, name) in self.names.iter().zip(&s.desktops) {
+            field.show(name);
+        }
         for (i, desktop) in self.rotating.iter().enumerate() {
+            let name = s.desktops.get(i).map(|n| NSString::from_str(n));
+            if let Some(name) = name.filter(|n| *n != desktop.title()) {
+                desktop.setTitle(&name);
+            }
             check(desktop, s.rotating.get(i).copied().unwrap_or(true));
         }
         self.claude.show(s.claude);
@@ -679,7 +751,7 @@ impl SettingsWindow {
 
     fn follow(&mut self, s: &Status) {
         let Some(open) = &mut self.open else { return };
-        if open.contents.lang != s.lang || open.contents.desktops != s.desktops {
+        if open.contents.lang != s.lang || open.contents.desktops != s.desktops.len() {
             let tab = open.contents.tabs.selectedTabViewItemIndex();
             open.contents = Contents::new(open.window.mtm(), s, self.on_change.clone());
             self.put_contents(tab);

@@ -30,6 +30,8 @@ pub enum Change {
     Rotation(u32),
     /// Whether the desktop at this place takes its turn.
     Rotating(usize, bool),
+    /// A new name for the desktop at this place, as typed.
+    RenameDesktop(usize, String),
     Claude(ReplySettings),
     Codex(ReplySettings),
     /// Nothing changed: the window came to the front, or no longer is there.

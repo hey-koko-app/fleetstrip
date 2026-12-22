@@ -94,6 +94,7 @@ sideways on it to go to another desktop.
 
 **Desktops**
 
+- **Names**: type a new name over a desktop's and press Return.
 - **Take turns**, and the **desktops that take turns**: have the desktops come
   on one after another; see [Desktops](#desktops).
 
@@ -230,7 +231,8 @@ one for a folder of photos.
 - **Add** one with **Desktop ▸ New Desktop…** in the menu: it starts empty and
   opens in the editor, to add widgets to it.
 - **Copy, rename, remove and reorder** desktops while editing a layout, in the
-  right-click menu's **Desktop** submenu, which can add one too.
+  right-click menu's **Desktop** submenu, which can add one too. Rename them in
+  the settings window's **Desktops** tab as well.
 
 ## Widgets and layouts
 

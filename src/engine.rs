@@ -136,6 +136,8 @@ enum Command {
     Rotation(u32),
     /// Whether the desktop at this place takes its turn.
     Rotating(usize, bool),
+    /// A new name for the desktop at this place.
+    RenameDesktop(usize, String),
     Stop,
 }
 
@@ -242,6 +244,10 @@ impl Engine {
                                 });
                                 false
                             }
+                            Ok(Command::RenameDesktop(i, name)) => {
+                                w.rename_desktop(i, &name);
+                                false
+                            }
                             Ok(Command::Click(point)) => w.click(point),
                             Ok(Command::Claude(c)) => {
                                 w.change(|s| s.claude = c);
@@ -311,6 +317,11 @@ impl Engine {
     /// Whether the desktop at `index` takes its turn.
     pub fn set_rotating(&self, index: usize, on: bool) {
         let _ = self.tx.send(Command::Rotating(index, on));
+    }
+
+    /// Renames the desktop at `index`, as the editor does: a name another has gets a number.
+    pub fn rename_desktop(&self, index: usize, name: String) {
+        let _ = self.tx.send(Command::RenameDesktop(index, name));
     }
 
     pub fn set_window(&self, kind: WindowKind) {
@@ -667,6 +678,24 @@ impl Worker {
             self.slide_asked = Some(1);
             self.switch(Move::To(to));
         }
+    }
+
+    /// Renames the desktop at `index`. That is no other desktop coming on show:
+    /// nothing slides, and no name shows.
+    fn rename_desktop(&mut self, index: usize, name: &str) {
+        let mut list = self.desktops.clone();
+        let Some(old) = list.get(index).map(|d| d.name.clone()) else { return };
+        if !desktop::rename(&mut list, index, name) {
+            return;
+        }
+        if self.showing_name.as_ref() == Some(&old) {
+            self.showing_name = Some(list[index].name.clone());
+        }
+        let current = list.get(self.current()).map(|d| d.name.clone()).unwrap_or_default();
+        self.change(|s| {
+            *s.desktops_mut() = list;
+            s.current_desktop = current;
+        });
     }
 
     /// Notices another desktop on show: what the widgets of the one left need
