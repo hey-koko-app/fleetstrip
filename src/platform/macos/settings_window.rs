@@ -506,8 +506,13 @@ struct NameField {
 
 impl NameField {
     /// Shows the desktop's name, unless another is being typed: it may be a
-    /// little other than the one typed, such as with a number after it.
-    fn show(&self, name: &str) {
+    /// little other than the one typed, such as with a number after it. The
+    /// name of one of FleetStrip's own cannot be typed over.
+    fn show(&self, name: &str, own: bool, t: &Strings) {
+        if self.field.isEditable() == own {
+            self.field.setEditable(!own);
+            self.field.setToolTip(own.then(|| NSString::from_str(t.builtin_desktop)).as_deref());
+        }
         let text = self.field.stringValue().to_string();
         let typing = self.field.currentEditor().is_some() && text != *self.settled.borrow();
         if text != name && !typing {
@@ -816,8 +821,8 @@ impl Contents {
             self.rotation.fill(rotation_items(t, s.rotation));
             self.rotation.select(&s.rotation);
         }
-        for (field, name) in self.names.iter().zip(&s.desktops) {
-            field.show(name);
+        for (i, (field, name)) in self.names.iter().zip(&s.desktops).enumerate() {
+            field.show(name, s.builtin.get(i) == Some(&true), t);
         }
         for (i, desktop) in self.rotating.iter().enumerate() {
             check(desktop, s.rotating.get(i).copied().unwrap_or(true));

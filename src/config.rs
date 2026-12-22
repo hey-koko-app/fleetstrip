@@ -408,8 +408,9 @@ impl Settings {
 
     /// Brings settings an earlier version wrote up to date: FleetStrip's own
     /// desktops, while unchanged, had other names, such as in Chinese when
-    /// that was the language; once changed, they were not marked as FleetStrip's own, so
-    /// the first with each preset is taken for it.
+    /// that was the language; once changed, they were not marked as
+    /// FleetStrip's own, so the first with each preset is taken for it; and
+    /// they could be renamed.
     fn updated(mut self) -> Self {
         if self.desktops.is_empty() {
             if let Some((_, name)) = desktop::FORMER_NAMES.iter().find(|(former, _)| *former == self.current_desktop) {
@@ -420,6 +421,12 @@ impl Settings {
                 if let Some(d) = self.desktops.iter_mut().find(|d| d.preset == Some(preset)) {
                     d.builtin = true;
                 }
+            }
+        }
+        // Their names are always the same; the one chosen stays chosen under its new name.
+        for (old, new) in desktop::keep_own_names(&mut self.desktops) {
+            if self.current_desktop == old {
+                self.current_desktop = new;
             }
         }
         self
@@ -527,17 +534,24 @@ impl Store {
         }
         self.modified = modified;
         let Ok(text) = std::fs::read_to_string(path) else { return false };
-        match parse(&text) {
-            Ok(s) if s != self.current => {
-                self.current = s;
-                true
-            }
-            Ok(_) => false,
+        let written = match toml::from_str::<Settings>(&text) {
+            Ok(s) => s,
             Err(e) => {
                 eprintln!("FleetStrip: settings file not understood, keeping the last good one: {e}");
-                false
+                return false;
+            }
+        };
+        let s = written.clone().updated();
+        // Written as an earlier version had them: written again as they are now.
+        let stale = s != written;
+        let changed = s != self.current;
+        self.current = s;
+        if stale {
+            if let Err(e) = self.save() {
+                eprintln!("FleetStrip: settings not saved: {e}");
             }
         }
+        changed
     }
 
     pub fn save(&mut self) -> std::io::Result<()> {
@@ -645,6 +659,17 @@ mod tests {
         assert_eq!(chose("current_desktop = \"本机\"\n[[desktops]]\nname = \"本机\"\n"), "本机");
         assert_eq!(chose("current_desktop = \"This Mac\"\n[[desktops]]\nname = \"This Mac\"\n"), "This Mac");
         assert_eq!(chose("current_desktop = \"天气\"\n"), "天气");
+    }
+
+    #[test]
+    fn fleetstrip_s_own_desktops_keep_their_names_in_the_file() {
+        let text = "current_desktop = \"ThisMac\"\n\n[[desktops]]\nname = \"ThisMac\"\npreset = \"alone\"\nbuiltin = true\n\n\
+                    [[desktops]]\nname = \"机群 ff\"\nfallback = \"ThisMac\"\npreset = \"fleet\"\nbuiltin = true\n\n\
+                    [[desktops]]\nname = \"VideoPlay\"\n";
+        let s = parse(text).unwrap();
+        let names: Vec<_> = s.desktops.iter().map(|d| (d.name.as_str(), d.fallback.as_str())).collect();
+        assert_eq!(names, [("Local", ""), ("Fleet", "Local"), ("VideoPlay", "")]);
+        assert_eq!(s.current_desktop, "Local");
     }
 
     #[test]

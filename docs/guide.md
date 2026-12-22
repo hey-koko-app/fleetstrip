@@ -102,7 +102,7 @@ bottom-right corner: drag the dot to make the window 75%, 50% or 25%.
   are many. Check the desktops that take turns; click a name to change it, and
   press Return or click elsewhere to keep it, or Esc to leave it as it was; the
   arrows move a desktop up or down, and the bin deletes it, after asking.
-  FleetStrip's own two cannot be deleted.
+  FleetStrip's own two cannot be renamed or deleted.
 
 **Notifications**
 
@@ -239,7 +239,7 @@ one for a folder of photos.
 - **Copy, rename, remove and reorder** desktops while editing a layout, in the
   right-click menu's **Desktop** submenu, which can add one too. Rename,
   reorder and delete them in the settings window's **Desktops** tab as well.
-  FleetStrip's own two, Fleet and Local, can be renamed and moved but not
+  FleetStrip's own two, Fleet and Local, can be moved but not renamed or
   deleted.
 
 ## Widgets and layouts

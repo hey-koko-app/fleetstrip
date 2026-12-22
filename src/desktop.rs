@@ -171,18 +171,52 @@ pub fn add(desktops: &mut Vec<Desktop>, after: usize, mut desktop: Desktop) -> u
 /// Renames a desktop; fallbacks to it follow. False if the name is empty or unchanged.
 pub fn rename(desktops: &mut [Desktop], index: usize, name: &str) -> bool {
     let name = name.trim();
-    let Some(old) = desktops.get(index).map(|d| d.name.clone()) else { return false };
+    let Some(old) = desktops.get(index).filter(|d| !d.builtin).map(|d| d.name.clone()) else { return false };
     if name.is_empty() || name == old {
         return false;
     }
     let name = unique(desktops, name, Some(index));
+    set_name(desktops, index, name);
+    true
+}
+
+/// Names the desktop at `index`, and the fallbacks to it with it.
+fn set_name(desktops: &mut [Desktop], index: usize, name: String) {
+    let old = desktops[index].name.clone();
     for d in desktops.iter_mut() {
         if d.fallback == old {
             d.fallback = name.clone();
         }
     }
     desktops[index].name = name;
-    true
+}
+
+/// The name one of FleetStrip's own desktops always has; None for the user's own.
+pub fn own_name(desktop: &Desktop) -> Option<&'static str> {
+    match (desktop.builtin, desktop.preset) {
+        (true, Some(Preset::Fleet)) => Some(FLEET),
+        (true, Some(Preset::Alone)) => Some(ALONE),
+        _ => None,
+    }
+}
+
+/// Gives FleetStrip's own desktops back the names they always have, after an
+/// earlier version, or a hand in the settings file, changed them; another
+/// desktop with one of these names gets a number. Returns the names changed,
+/// old and new, in turn.
+pub fn keep_own_names(desktops: &mut [Desktop]) -> Vec<(String, String)> {
+    let mut changed = Vec::new();
+    for i in 0..desktops.len() {
+        let Some(own) = own_name(&desktops[i]).filter(|own| desktops[i].name != *own) else { continue };
+        if let Some(other) = desktops.iter().position(|d| d.name == own) {
+            let name = unique(desktops, own, None);
+            changed.push((desktops[other].name.clone(), name.clone()));
+            set_name(desktops, other, name);
+        }
+        changed.push((desktops[i].name.clone(), own.to_string()));
+        set_name(desktops, i, own.to_string());
+    }
+    changed
 }
 
 /// Whether the desktop at `index` can be deleted: not one of FleetStrip's own, nor the last one.
@@ -347,20 +381,26 @@ mod tests {
         let mut d = two();
         let i = add(&mut d, 0, Desktop::empty(" This Mac "));
         assert_eq!((i, d[1].name.as_str()), (1, "This Mac 2"));
-        assert!(rename(&mut d, 2, "Mac"));
-        // The fallback follows the rename.
-        assert_eq!(d[0].fallback, "Mac");
-        assert!(!rename(&mut d, 2, "  "));
+        // FleetStrip's own keep their names.
+        assert!(!rename(&mut d, 2, "Mac"));
+        assert_eq!(d[2].name, "This Mac");
         assert!(rename(&mut d, 1, "Mac"));
-        assert_eq!(d[1].name, "Mac 2");
+        assert!(!rename(&mut d, 1, "  "));
+        // The fallback follows the rename.
+        set_fallback(&mut d, 0, Some(1));
+        assert!(rename(&mut d, 1, "This Mac"));
+        assert_eq!((d[1].name.as_str(), d[0].fallback.as_str()), ("This Mac 2", "This Mac 2"));
+        assert!(rename(&mut d, 1, "Mac 2"));
+        assert_eq!(d[0].fallback, "Mac 2");
+        set_fallback(&mut d, 0, Some(2));
         assert_eq!(shift(&mut d, 1, -1), 0);
         assert_eq!(d[0].name, "Mac 2");
         assert_eq!(shift(&mut d, 0, -1), 0);
         set_fallback(&mut d, 0, Some(2));
-        assert_eq!(d[0].fallback, "Mac");
+        assert_eq!(d[0].fallback, "This Mac");
         set_fallback(&mut d, 0, Some(0));
         assert_eq!(d[0].fallback, "");
-        // Mac, This Mac renamed, is FleetStrip's own and stays; Mac 2, added, goes.
+        // This Mac is FleetStrip's own and stays; Mac 2, added, goes.
         assert!(!deletable(&d, 2) && deletable(&d, 0));
         assert_eq!(remove(&mut d, 2), 2);
         assert_eq!(d.len(), 3);
@@ -379,6 +419,22 @@ mod tests {
         let copy = d[0].clone();
         let i = add(&mut d, 0, copy);
         assert!(d[0].builtin && !d[i].builtin && deletable(&d, i));
+    }
+
+    #[test]
+    fn fleetstrip_s_own_desktops_get_their_names_back() {
+        let mut d = builtin("Fleet", "ThisMac", &Layouts::default());
+        d.push(Desktop { fallback: "ThisMac".into(), ..Desktop::empty("Local") });
+        let changed = keep_own_names(&mut d);
+        let names: Vec<_> = d.iter().map(|d| (d.name.as_str(), d.fallback.as_str())).collect();
+        // The user's own Local makes way, and fallbacks follow both.
+        assert_eq!(names, [("Fleet", "Local"), ("Local", ""), ("Local 2", "Local")]);
+        assert_eq!(changed, [("Local".to_string(), "Local 2".to_string()), ("ThisMac".to_string(), "Local".to_string())]);
+        assert!(keep_own_names(&mut d).is_empty());
+        // A copy is the user's own, and keeps its name.
+        let copy = d[1].clone();
+        add(&mut d, 1, copy);
+        assert!(keep_own_names(&mut d).is_empty());
     }
 
     #[test]

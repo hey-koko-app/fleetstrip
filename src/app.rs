@@ -413,7 +413,7 @@ fn edit_menu(t: &Strings, e: &Editor, target: Target, units: &[String], desktops
     let _ = d.append_items(&[
         &item(t.new_desktop, true, Action::NewDesktop),
         &item(t.duplicate_desktop, true, Action::DuplicateDesktop),
-        &item(t.rename_desktop, true, Action::RenameDesktop),
+        &item(t.rename_desktop, desktops.get(here).is_some_and(|d| !d.builtin), Action::RenameDesktop),
         &item(t.delete_desktop, desktop::deletable(desktops, here), Action::DeleteDesktop),
         &PredefinedMenuItem::separator(),
         &item(t.move_desktop_left, here > 0, Action::MoveDesktop(-1)),
