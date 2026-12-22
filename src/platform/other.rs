@@ -185,6 +185,8 @@ impl FloatingWindow {
 
     pub fn hover(&mut self, _over: bool) {}
 
+    pub fn set_language(&mut self, _t: &crate::i18n::Strings) {}
+
     pub fn resize(&mut self, _percent: u32) -> bool {
         false
     }

@@ -3,12 +3,14 @@
 //! the engine's pictures as the contents of its layer, and moves itself when
 //! dragged, snapping to the edges of the screen. With the mouse over it, a
 //! close button shows on its top-right corner and a grip on its bottom-right
-//! one, which resizes it from one allowed size to the next. A sideways swipe on
+//! one, which resizes it from one allowed size to the next and says so in a
+//! tool tip. A sideways swipe on
 //! it, or a turn of the mouse's wheel, goes to another desktop. Only the
 //! settings window goes above it, while that is in front.
 
 use crate::config::{WindowKind, WindowSettings};
 use crate::floating::{self, Event, Frame, Pointer};
+use crate::i18n::Strings;
 use crate::theme::{DARK, Theme};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -23,7 +25,7 @@ use objc2_core_graphics::{
     CGBitmapInfo, CGColor, CGColorRenderingIntent, CGColorSpace, CGDataProvider, CGImage, CGImageAlphaInfo,
     kCGColorSpaceSRGB,
 };
-use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize};
+use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize, NSString};
 use objc2_quartz_core::{CALayer, CATransaction, kCACornerCurveContinuous, kCAGravityResize};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
@@ -71,6 +73,8 @@ struct Ivars {
     /// The mouse is on the grip, or holds it: drawn larger.
     grip_lit: Cell<bool>,
     resize: Cell<Option<Resize>>,
+    /// What the grip's tool tip says.
+    tip: RefCell<Retained<NSString>>,
     /// The picture's size in layout units, and the window's in percent of it.
     picture: Cell<((u32, u32), u32)>,
     /// The trackpad gesture going on: how far the fingers went sideways, and
@@ -238,6 +242,12 @@ define_class!(
                 (self.ivars().on_event)(Event::Backing(window.backingScaleFactor()));
             }
         }
+
+        /// The grip's tool tip, asked for when the mouse rests on it.
+        #[unsafe(method_id(view:stringForToolTip:point:userData:))]
+        fn tool_tip(&self, _view: &NSView, _tag: isize, _point: NSPoint, _data: *mut c_void) -> Retained<NSString> {
+            self.ivars().tip.borrow().clone()
+        }
     }
 );
 
@@ -248,6 +258,7 @@ impl FloatView {
             grip: RefCell::new(None),
             grip_lit: Cell::new(false),
             resize: Cell::new(None),
+            tip: RefCell::new(NSString::new()),
             picture: Cell::new(((crate::screens::WIDTH, crate::screens::HEIGHT), 50)),
             swipe: Cell::new((0.0, false)),
             wheel: Cell::new(None),
@@ -325,6 +336,16 @@ impl FloatView {
         let d = floating::grip_center(self.ivars().picture.get().1 as f64 / 100.0);
         let (dx, dy) = (p.x - (self.bounds().size.width - d), p.y - d);
         dx * dx + dy * dy <= floating::GRIP_REACH * floating::GRIP_REACH
+    }
+
+    /// Puts the grip's tool tip on `rect`, in the view's points, or takes it away.
+    fn tip_at(&self, rect: Option<NSRect>) {
+        self.removeAllToolTips();
+        if let Some(rect) = rect {
+            let owner: &AnyObject = self.as_ref();
+            // SAFETY: the view owns its tool tips and outlives them; no user data.
+            unsafe { self.addToolTipRect_owner_userData(rect, owner, std::ptr::null_mut()) };
+        }
     }
 
     /// Takes the grip's two pictures, and shows the one for where the mouse is.
@@ -681,6 +702,10 @@ impl Panel {
             // Centred `d` in from the right and the bottom; the layer's y grows upward.
             self.grip.setFrame(NSRect::new(NSPoint::new(size.width - d - g / 2.0, d - g / 2.0), NSSize::new(g, g)));
         });
+        // The tool tip covers what takes the grip; while a layout is edited there is no grip.
+        let r = floating::GRIP_REACH;
+        let tip = NSRect::new(NSPoint::new(size.width - d - r, d - r), NSSize::new(2.0 * r, 2.0 * r));
+        self.view.tip_at((!self.view.ivars().editing.get()).then_some(tip));
         if self.close.parentWindow().is_some() {
             self.show_close();
         }
@@ -714,6 +739,8 @@ pub struct FloatingWindow {
     settings: Option<WindowSettings>,
     /// The number of the window it stays under for now, instead of being above all.
     under: Option<isize>,
+    /// What the grip's tool tip says, in the user's language.
+    tip: String,
 }
 
 impl FloatingWindow {
@@ -722,7 +749,15 @@ impl FloatingWindow {
         let mtm = MainThreadMarker::new().expect("the floating window lives on the main thread");
         // SAFETY: reading an immutable CoreGraphics constant.
         let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }));
-        Self { mtm, on_event: Rc::new(on_event), space, panel: None, editing: None, settings: None, under: None }
+        Self { mtm, on_event: Rc::new(on_event), space, panel: None, editing: None, settings: None, under: None, tip: String::new() }
+    }
+
+    /// Speaks the user's language in the grip's tool tip.
+    pub fn set_language(&mut self, t: &Strings) {
+        self.tip = (t.window_resize_tip)(&WindowSettings::SIZES);
+        if let Some(p) = &self.panel {
+            p.view.ivars().tip.replace(NSString::from_str(&self.tip));
+        }
     }
 
     fn create(&self) -> Panel {
@@ -756,8 +791,11 @@ impl FloatingWindow {
         window.setHasShadow(true);
         // With the default open animation the window stayed at 98% of its size, slightly blurred.
         window.setAnimationBehavior(NSWindowAnimationBehavior::None);
+        // The app is seldom in front, and the grip's tool tip shows all the same.
+        window.setAllowsToolTipsWhenApplicationIsInactive(true);
 
         let view = FloatView::new(mtm, self.on_event.clone());
+        view.ivars().tip.replace(NSString::from_str(&self.tip));
         // A layer-hosting view, so AppKit leaves the contents to us. The picture
         // is in a sublayer: AppKit sets the view's own layer to clip as the view
         // does (not at all, since macOS 14), which would leave square corners.

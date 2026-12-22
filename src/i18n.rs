@@ -347,6 +347,8 @@ pub struct Strings {
     pub window_strip: &'static str,
     pub window_square: &'static str,
     pub window_opacity: &'static str,
+    /// The tool tip on the floating window's resize dot, given the sizes it goes to.
+    pub window_resize_tip: fn(&[u32]) -> String,
     pub appearance: &'static str,
     pub language: &'static str,
     /// The two fonts, the choice of one not listed, and a dialog for it.
@@ -485,6 +487,11 @@ const WEEKDAYS_ZH: [&str; 7] = ["星期日", "星期一", "星期二", "星期�
 
 fn plural(n: u64, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// Sizes in percent, as "75% · 50% · 25%".
+fn percents(sizes: &[u32]) -> String {
+    sizes.iter().map(|n| format!("{n}%")).collect::<Vec<_>>().join(" · ")
 }
 
 /// `n` in the largest of `units` (scale, name) it reaches, to three
@@ -884,6 +891,7 @@ pub static EN: Strings = Strings {
     window_strip: "Strip (Same as Panel)",
     window_square: "Square (This Mac Only)",
     window_opacity: "Opacity",
+    window_resize_tip: |sizes| format!("Drag to resize: {}", percents(sizes)),
     appearance: "Appearance",
     language: "Language",
     font_chinese_title: "Font for Chinese",
@@ -1471,6 +1479,7 @@ pub static ZH_HANS: Strings = Strings {
     window_strip: "横条（同 USB 屏幕）",
     window_square: "方块（仅本机）",
     window_opacity: "不透明度",
+    window_resize_tip: |sizes| format!("拖动调整大小：{}", percents(sizes)),
     appearance: "外观",
     language: "语言",
     font_chinese_title: "中文字体",
@@ -1731,6 +1740,12 @@ mod tests {
         assert_eq!(zh(1_517_513), ("152".into(), "万"));
         assert_eq!(zh(15_200_000), ("1520".into(), "万"));
         assert_eq!(zh(299_859_673), ("3.00".into(), "亿"));
+    }
+
+    #[test]
+    fn the_resize_tip_lists_the_sizes() {
+        assert_eq!((EN.window_resize_tip)(&[75, 50, 25]), "Drag to resize: 75% · 50% · 25%");
+        assert_eq!((ZH_HANS.window_resize_tip)(&[75, 50, 25]), "拖动调整大小：75% · 50% · 25%");
     }
 
     #[test]

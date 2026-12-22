@@ -505,6 +505,7 @@ pub fn run() -> ! {
 
     let settings = config::Store::open().current;
     let mut lang = settings.language.resolve();
+    window.set_language(lang.strings());
     if settings.claude.notify || settings.codex.notify {
         platform::ask_to_notify();
     }
@@ -541,6 +542,7 @@ pub fn run() -> ! {
                 if s.lang != lang {
                     lang = s.lang;
                     items.relabel(lang.strings(), editing.is_some());
+                    window.set_language(lang.strings());
                 }
                 items.show(&s);
                 settings_window.show(&s);
