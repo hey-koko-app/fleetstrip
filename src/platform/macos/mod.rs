@@ -230,6 +230,39 @@ pub fn fahrenheit() -> bool {
     }
 }
 
+/// Gives text fields the keys they have in other apps: ⌘X, ⌘C, ⌘V, ⌘A, ⌘Z
+/// and ⇧⌘Z come from the Edit menu, and a menu bar app has no menu bar. This
+/// one is never shown; its commands go to the text being typed.
+pub fn edit_keys() {
+    use objc2::MainThreadOnly;
+    use objc2_app_kit::{NSApplication, NSMenu, NSMenuItem};
+    let Some(mtm) = objc2::MainThreadMarker::new() else { return };
+    let item = |title: &str, action: objc2::runtime::Sel, key: &str| {
+        // SAFETY: the selectors are the standard ones of the responder chain, which looks for whoever answers them.
+        unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(mtm), &NSString::from_str(title), Some(action), &NSString::from_str(key))
+        }
+    };
+    let edit = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str("Edit"));
+    edit.addItem(&item("Undo", objc2::sel!(undo:), "z"));
+    // An upper-case key is with ⇧.
+    edit.addItem(&item("Redo", objc2::sel!(redo:), "Z"));
+    edit.addItem(&NSMenuItem::separatorItem(mtm));
+    edit.addItem(&item("Cut", objc2::sel!(cut:), "x"));
+    edit.addItem(&item("Copy", objc2::sel!(copy:), "c"));
+    edit.addItem(&item("Paste", objc2::sel!(paste:), "v"));
+    edit.addItem(&item("Select All", objc2::sel!(selectAll:), "a"));
+    // The first menu is the app's own; the Edit menu comes after it.
+    let bar = NSMenu::new(mtm);
+    for (title, menu) in [("FleetStrip", NSMenu::new(mtm)), ("Edit", edit)] {
+        let top = NSMenuItem::new(mtm);
+        top.setTitle(&NSString::from_str(title));
+        top.setSubmenu(Some(&menu));
+        bar.addItem(&top);
+    }
+    NSApplication::sharedApplication(mtm).setMainMenu(Some(&bar));
+}
+
 /// Without this macOS throttles the timers of an app that has no window, and the
 /// panel falls back to its logo. Keep the returned token for as long as the app runs.
 pub fn keep_awake() -> Option<Box<dyn std::any::Any>> {

@@ -530,6 +530,7 @@ pub fn run() -> ! {
                     b = b.with_icon_templated(i);
                 }
                 tray = b.build().ok();
+                platform::edit_keys();
             }
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
                 if let (Some(eng), Some(ed)) = (&engine, editing.as_mut()) {

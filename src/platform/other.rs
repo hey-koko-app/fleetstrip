@@ -71,6 +71,8 @@ pub fn fahrenheit() -> bool {
         .is_some_and(|v| super::fahrenheit_region(&v))
 }
 
+pub fn edit_keys() {}
+
 pub fn keep_awake() -> Option<Box<dyn std::any::Any>> {
     None
 }
