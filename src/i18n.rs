@@ -428,12 +428,16 @@ pub struct Strings {
     pub desktop_fleet: &'static str,
     pub desktop_alone: &'static str,
     pub new_desktop: &'static str,
-    /// Desktops taking turns: how often ("Off", "Every 5 Minutes"), and the desktops that do.
+    /// Desktops taking turns: how often ("Off", "Every 5 Minutes").
     pub rotation: &'static str,
     pub rotation_every: fn(u32) -> String,
-    pub rotation_desktops: &'static str,
-    /// Over the desktops' names, which can be typed over, in the settings window.
-    pub desktop_names: &'static str,
+    /// What the checkbox before a desktop in the settings window's list says.
+    pub takes_turns: &'static str,
+    /// Under that list.
+    pub desktops_note: &'static str,
+    /// What the arrows beside a desktop's name do.
+    pub move_up: &'static str,
+    pub move_down: &'static str,
     pub duplicate_desktop: &'static str,
     pub rename_desktop: &'static str,
     pub delete_desktop: &'static str,
@@ -1001,8 +1005,10 @@ pub static EN: Strings = Strings {
     new_desktop: "New Desktop…",
     rotation: "Take turns",
     rotation_every: |m| if m == 0 { "Off".into() } else { format!("Every {m} Minutes") },
-    rotation_desktops: "Desktops that take turns",
-    desktop_names: "Names",
+    takes_turns: "Takes turns",
+    desktops_note: "Checked desktops take turns. Click a name to change it; the arrows move a desktop up or down.",
+    move_up: "Move Up",
+    move_down: "Move Down",
     duplicate_desktop: "Duplicate Desktop",
     rename_desktop: "Rename Desktop…",
     delete_desktop: "Delete Desktop…",
@@ -1583,8 +1589,10 @@ pub static ZH_HANS: Strings = Strings {
     new_desktop: "新建桌面…",
     rotation: "自动轮换",
     rotation_every: |m| if m == 0 { "关闭".into() } else { format!("每 {m} 分钟") },
-    rotation_desktops: "参与轮换的桌面",
-    desktop_names: "名称",
+    takes_turns: "参与轮换",
+    desktops_note: "勾选的桌面参与轮换。点名字可以改名，箭头可以调整顺序。",
+    move_up: "上移",
+    move_down: "下移",
     duplicate_desktop: "复制当前桌面",
     rename_desktop: "重命名桌面…",
     delete_desktop: "删除桌面…",

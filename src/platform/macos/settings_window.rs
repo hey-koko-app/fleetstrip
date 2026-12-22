@@ -14,11 +14,12 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_se
 use objc2_app_kit::{
     NSApplication, NSApplicationDidResignActiveNotification, NSBackingStoreType, NSButton, NSColor, NSControl, NSControlStateValueOff,
     NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSFont, NSGridCell, NSGridCellPlacement, NSGridRowAlignment, NSGridView, NSImage,
-    NSLayoutConstraint, NSLayoutConstraintOrientation, NSLineBreakMode, NSMenuItem, NSPopUpButton, NSResponder, NSSlider, NSStackView,
-    NSTabViewController, NSTabViewControllerTabStyle, NSTabViewItem, NSTextAlignment, NSTextField, NSView, NSViewController, NSWindow,
-    NSWindowCollectionBehavior, NSWindowStyleMask, NSWindowToolbarStyle,
+    NSBorderType, NSLayoutAttribute, NSLayoutConstraint, NSLayoutConstraintOrientation, NSLineBreakMode, NSMenuItem, NSPopUpButton,
+    NSResponder, NSScrollView, NSSlider, NSStackView, NSTabViewController, NSTabViewControllerTabStyle, NSTabViewItem, NSTextAlignment,
+    NSTextField, NSUserInterfaceLayoutOrientation, NSView, NSViewController, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSWindowToolbarStyle,
 };
-use objc2_foundation::{NSArray, NSNotification, NSNotificationCenter, NSObject, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSArray, NSEdgeInsets, NSNotification, NSNotificationCenter, NSObject, NSPoint, NSRect, NSSize, NSString};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -26,6 +27,14 @@ use std::rc::Rc;
 const LABELS: f64 = 190.0;
 const CONTROLS: f64 = 290.0;
 const CONTROL: f64 = 220.0;
+/// In the list of desktops: the height of a row, the rows shown before it
+/// scrolls, the room around the rows and between what is in a row, and the
+/// width of the arrows that move a desktop.
+const LIST_ROW: f64 = 26.0;
+const LIST_ROWS: usize = 6;
+const LIST_INSET: f64 = 4.0;
+const LIST_GAP: f64 = 6.0;
+const ARROW: f64 = 22.0;
 /// Room around a form, between a label and its control, between rows, and above a new group of rows.
 const MARGIN: f64 = 24.0;
 const GAP: f64 = 8.0;
@@ -173,6 +182,20 @@ impl Form {
         self.grid.addRowWithViews(&NSArray::from_slice(&[&*empty, control]));
     }
 
+    /// A row whose control is taller than a line, such as a list: its label
+    /// sits by the control's first line, `first_line` points from its top.
+    fn tall_row(&self, label: &str, control: &NSView, first_line: f64) {
+        let label = NSTextField::labelWithString(&NSString::from_str(label), self.mtm);
+        self.grid.addRowWithViews(&NSArray::from_slice(&[&*label as &NSView, control]));
+        let row = self.grid.rowAtIndex(self.grid.numberOfRows() - 1);
+        row.setRowAlignment(NSGridRowAlignment::None);
+        row.setYPlacement(NSGridCellPlacement::Top);
+        if let Some(cell) = self.grid.cellForView(&label) {
+            cell.setYPlacement(NSGridCellPlacement::None);
+        }
+        label.centerYAnchor().constraintEqualToAnchor_constant(&control.topAnchor(), first_line).setActive(true);
+    }
+
     /// Small grey text under a control.
     fn note(&self, text: &str) {
         let note = NSTextField::wrappingLabelWithString(&NSString::from_str(text), self.mtm);
@@ -292,7 +315,12 @@ impl Maker {
     /// same, puts back the name it had.
     fn name(&mut self, index: usize, name: &str) -> NameField {
         let field = NSTextField::textFieldWithString(&NSString::from_str(name), self.mtm);
-        field.widthAnchor().constraintEqualToConstant(CONTROL).setActive(true);
+        // Like a line of a list, until it is clicked.
+        field.setBezeled(false);
+        field.setBordered(false);
+        field.setDrawsBackground(false);
+        field.setContentHuggingPriority_forOrientation(1.0, NSLayoutConstraintOrientation::Horizontal);
+        field.setContentCompressionResistancePriority_forOrientation(250.0, NSLayoutConstraintOrientation::Horizontal);
         if let Some(cell) = field.cell() {
             cell.setSendsActionOnEndEditing(true);
         }
@@ -310,6 +338,38 @@ impl Maker {
             on_change(Change::RenameDesktop(index, new.to_string()));
         });
         n
+    }
+
+    /// An arrow that moves the desktop at `index` one place up (`by` < 0) or
+    /// down. A name being typed is taken first, for the desktop it was typed for.
+    fn arrow(&mut self, index: usize, by: i32, tip: &str, enabled: bool, rows: &Rows) -> Retained<NSButton> {
+        let (symbol, text) = if by < 0 { ("chevron.up", "↑") } else { ("chevron.down", "↓") };
+        let tip = NSString::from_str(tip);
+        let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(symbol), Some(&tip));
+        // SAFETY: neither target nor action; `on` sets them.
+        let button = unsafe {
+            match image {
+                Some(image) => NSButton::buttonWithImage_target_action(&image, None, None, self.mtm),
+                None => NSButton::buttonWithTitle_target_action(&NSString::from_str(text), None, None, self.mtm),
+            }
+        };
+        button.setToolTip(Some(&tip));
+        button.setEnabled(enabled);
+        button.setBordered(false);
+        button.widthAnchor().constraintEqualToConstant(ARROW).setActive(true);
+        let (b, on_change, rows) = (button.clone(), self.on_change.clone(), rows.clone());
+        self.on(&button, move || {
+            if let Some(window) = b.window() {
+                window.makeFirstResponder(None);
+            }
+            on_change(Change::MoveDesktop(index, by));
+            // The desktop stays in sight in a list that scrolls.
+            let to = (index as i64 + by.signum() as i64).max(0) as usize;
+            if let Some(row) = rows.borrow().get(to) {
+                row.scrollRectToVisible(row.bounds());
+            }
+        });
+        button
     }
 
     /// The brightness slider with its value beside it, told all along while it is dragged.
@@ -442,6 +502,44 @@ fn rotation_items(t: &Strings, now: u32) -> Vec<Item<u32>> {
     minutes.into_iter().map(|m| Some((m, (t.rotation_every)(m), true))).collect()
 }
 
+/// The rows of a list, a desktop's each, for its arrows to keep the desktop they move in sight.
+type Rows = Rc<RefCell<Vec<Retained<NSStackView>>>>;
+
+/// A list of rows with a border, which scrolls once it holds more than `LIST_ROWS`.
+fn list(mtm: MainThreadMarker, rows: &[Retained<NSStackView>]) -> Retained<NSScrollView> {
+    let views: Vec<&NSView> = rows.iter().map(|r| &**r as &NSView).collect();
+    let column = NSStackView::stackViewWithViews(&NSArray::from_slice(&views), mtm);
+    column.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    column.setAlignment(NSLayoutAttribute::Leading);
+    column.setSpacing(0.0);
+    // Where it scrolls, room on the right for the scroller, which would otherwise come over the arrows.
+    let right = if rows.len() > LIST_ROWS { 3.0 * LIST_INSET } else { LIST_INSET };
+    column.setEdgeInsets(NSEdgeInsets { top: LIST_INSET, left: 2.0 * LIST_INSET, bottom: LIST_INSET, right });
+    column.setTranslatesAutoresizingMaskIntoConstraints(false);
+    for row in rows {
+        row.heightAnchor().constraintEqualToConstant(LIST_ROW).setActive(true);
+        column.trailingAnchor().constraintEqualToAnchor_constant(&row.trailingAnchor(), right).setActive(true);
+    }
+    let scroll = NSScrollView::initWithFrame(NSScrollView::alloc(mtm), NSRect::ZERO);
+    scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
+    scroll.setBorderType(NSBorderType::BezelBorder);
+    scroll.setHasVerticalScroller(true);
+    scroll.setAutohidesScrollers(true);
+    scroll.setBackgroundColor(&NSColor::controlBackgroundColor());
+    scroll.setDocumentView(Some(&column));
+    let clip = scroll.contentView();
+    let shown = if rows.len() > LIST_ROWS { LIST_ROWS as f64 + 0.5 } else { rows.len().max(1) as f64 };
+    NSLayoutConstraint::activateConstraints(&NSArray::from_retained_slice(&[
+        column.topAnchor().constraintEqualToAnchor(&clip.topAnchor()),
+        column.leadingAnchor().constraintEqualToAnchor(&clip.leadingAnchor()),
+        column.trailingAnchor().constraintEqualToAnchor(&clip.trailingAnchor()),
+        scroll.widthAnchor().constraintEqualToConstant(CONTROLS),
+        // Room for the rows shown and the border; half a row more says there are more.
+        scroll.heightAnchor().constraintEqualToConstant(shown * LIST_ROW + 2.0 * LIST_INSET + 2.0),
+    ]));
+    scroll
+}
+
 /// The tabs and their controls, in one language and for one list of desktops.
 struct Contents {
     lang: Lang,
@@ -523,28 +621,29 @@ impl Contents {
         floating.row(&(t.field)(t.window_opacity), &window_opacity.button);
 
         let desktops = Form::new(mtm);
-        let names: Vec<_> = s.desktops.iter().enumerate().map(|(i, name)| make.name(i, name)).collect();
-        for (i, name) in names.iter().enumerate() {
-            if i == 0 {
-                desktops.row(&(t.field)(t.desktop_names), &name.field);
-            } else {
-                desktops.under(&name.field);
-            }
-        }
         let rotation = make.choice(rotation_items(t, s.rotation), Change::Rotation);
         desktops.row(&(t.field)(t.rotation), &rotation.button);
-        if !names.is_empty() {
-            desktops.new_group();
+        // A row for each desktop: whether it takes turns, its name, and arrows to move it.
+        let (mut rotating, mut names, mut rows) = (Vec::new(), Vec::new(), Vec::new());
+        let all_rows = Rows::default();
+        for (i, name) in s.desktops.iter().enumerate() {
+            let turns = make.toggle("", move |on| Change::Rotating(i, on));
+            turns.setToolTip(Some(&NSString::from_str(t.takes_turns)));
+            let name = make.name(i, name);
+            let up = make.arrow(i, -1, t.move_up, i > 0, &all_rows);
+            let down = make.arrow(i, 1, t.move_down, i + 1 < s.desktops.len(), &all_rows);
+            let row = NSStackView::stackViewWithViews(&NSArray::from_slice(&[&*turns as &NSView, &name.field, &up, &down]), mtm);
+            row.setSpacing(0.0);
+            row.setCustomSpacing_afterView(LIST_GAP, &turns);
+            row.setCustomSpacing_afterView(LIST_GAP, &name.field);
+            rotating.push(turns);
+            names.push(name);
+            rows.push(row);
         }
-        let rotating: Vec<_> = s.desktops.iter().enumerate().map(|(i, name)| make.toggle(name, move |on| Change::Rotating(i, on))).collect();
-        for (i, desktop) in rotating.iter().enumerate() {
-            if i == 0 {
-                desktops.row(&(t.field)(t.rotation_desktops), desktop);
-                desktops.new_group();
-            } else {
-                desktops.under(desktop);
-            }
-        }
+        desktops.tall_row(&(t.field)(t.settings_desktops), &list(mtm, &rows), 1.0 + LIST_INSET + LIST_ROW / 2.0);
+        *all_rows.borrow_mut() = rows;
+        desktops.new_group();
+        desktops.note(t.desktops_note);
 
         let replies = Form::new(mtm);
         let claude = make.replies(t.claude_notify, t.claude_sound, Change::Claude);
@@ -623,10 +722,6 @@ impl Contents {
             field.show(name);
         }
         for (i, desktop) in self.rotating.iter().enumerate() {
-            let name = s.desktops.get(i).map(|n| NSString::from_str(n));
-            if let Some(name) = name.filter(|n| *n != desktop.title()) {
-                desktop.setTitle(&name);
-            }
             check(desktop, s.rotating.get(i).copied().unwrap_or(true));
         }
         self.claude.show(s.claude);
@@ -728,6 +823,8 @@ impl SettingsWindow {
         #[allow(deprecated)]
         NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
         open.window.makeKeyAndOrderFront(None);
+        // Not into a desktop's name, as the window would on its own.
+        open.window.makeFirstResponder(None);
     }
 
     /// Brings the window up to date with `s` while it is open.
@@ -768,6 +865,7 @@ impl SettingsWindow {
         show_login(&open.contents.login);
         open.contents.tabs.setSelectedTabViewItemIndex(tab);
         open.window.setContentViewController(Some(&open.contents.tabs));
+        open.window.makeFirstResponder(None);
         // The window is called what the tab shown is called.
         let title = NSString::from_str("title");
         let tabs: &AnyObject = &open.contents.tabs;

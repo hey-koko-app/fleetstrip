@@ -96,9 +96,11 @@ bottom-right corner: drag the dot to make the window 75%, 50% or 25%.
 
 **Desktops**
 
-- **Names**: type a new name over a desktop's and press Return.
-- **Take turns**, and the **desktops that take turns**: have the desktops come
-  on one after another; see [Desktops](#desktops).
+- **Take turns**: have the desktops come on one after another; see
+  [Desktops](#desktops).
+- **Desktops**: a list with a line for each desktop, which scrolls when there
+  are many. Check the desktops that take turns; click a name to change it and
+  press Return; the arrows move a desktop up or down.
 
 **Notifications**
 
@@ -233,8 +235,8 @@ one for a folder of photos.
 - **Add** one with **Desktop ▸ New Desktop…** in the menu: it starts empty and
   opens in the editor, to add widgets to it.
 - **Copy, rename, remove and reorder** desktops while editing a layout, in the
-  right-click menu's **Desktop** submenu, which can add one too. Rename them in
-  the settings window's **Desktops** tab as well.
+  right-click menu's **Desktop** submenu, which can add one too. Rename and
+  reorder them in the settings window's **Desktops** tab as well.
 
 ## Widgets and layouts
 

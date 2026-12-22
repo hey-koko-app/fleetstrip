@@ -933,6 +933,16 @@ fn change_setting(change: Change, eng: &Engine, s: &Status, editing: Option<&mut
             }
             None => eng.rename_desktop(i, name),
         },
+        Change::MoveDesktop(i, by) => match editing {
+            Some(ed) => {
+                // The desktop edited stays the one edited, wherever it goes.
+                let edited = ed.desktops[ed.editor.desktop].name.clone();
+                desktop::shift(&mut ed.desktops, i, by);
+                ed.editor.desktop = desktop::find(&ed.desktops, &edited);
+                keep(eng, ed);
+            }
+            None => eng.move_desktop(i, by),
+        },
         Change::Claude(c) => {
             if c.notify && !s.claude.notify {
                 platform::ask_to_notify();

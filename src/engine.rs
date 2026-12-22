@@ -138,6 +138,8 @@ enum Command {
     Rotating(usize, bool),
     /// A new name for the desktop at this place.
     RenameDesktop(usize, String),
+    /// Moves the desktop at this place one place earlier (-1) or later (1).
+    MoveDesktop(usize, i32),
     Stop,
 }
 
@@ -248,6 +250,10 @@ impl Engine {
                                 w.rename_desktop(i, &name);
                                 false
                             }
+                            Ok(Command::MoveDesktop(i, by)) => {
+                                w.move_desktop(i, by);
+                                false
+                            }
                             Ok(Command::Click(point)) => w.click(point),
                             Ok(Command::Claude(c)) => {
                                 w.change(|s| s.claude = c);
@@ -322,6 +328,11 @@ impl Engine {
     /// Renames the desktop at `index`, as the editor does: a name another has gets a number.
     pub fn rename_desktop(&self, index: usize, name: String) {
         let _ = self.tx.send(Command::RenameDesktop(index, name));
+    }
+
+    /// Moves the desktop at `index` one place earlier (`by` < 0) or later.
+    pub fn move_desktop(&self, index: usize, by: i32) {
+        let _ = self.tx.send(Command::MoveDesktop(index, by));
     }
 
     pub fn set_window(&self, kind: WindowKind) {
@@ -695,6 +706,20 @@ impl Worker {
             self.showing_name = Some(list[index].name.clone());
         }
         let current = list.get(self.current()).map(|d| d.name.clone()).unwrap_or_default();
+        self.change(|s| {
+            *s.desktops_mut() = list;
+            s.current_desktop = current;
+        });
+    }
+
+    /// Moves the desktop at `index` one place earlier (`by` < 0) or later. The
+    /// one chosen stays chosen, and the one shown on show.
+    fn move_desktop(&mut self, index: usize, by: i32) {
+        let mut list = self.desktops.clone();
+        if desktop::shift(&mut list, index, by) == index {
+            return;
+        }
+        let current = self.desktops.get(self.current()).map(|d| d.name.clone()).unwrap_or_default();
         self.change(|s| {
             *s.desktops_mut() = list;
             s.current_desktop = current;

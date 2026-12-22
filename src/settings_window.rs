@@ -32,6 +32,8 @@ pub enum Change {
     Rotating(usize, bool),
     /// A new name for the desktop at this place, as typed.
     RenameDesktop(usize, String),
+    /// Moves the desktop at this place one place up (-1) or down (1).
+    MoveDesktop(usize, i32),
     Claude(ReplySettings),
     Codex(ReplySettings),
     /// Nothing changed: the window came to the front, or no longer is there.
