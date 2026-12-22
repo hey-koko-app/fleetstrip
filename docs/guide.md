@@ -289,6 +289,8 @@ square), and the panel follows each change:
 - The same menu switches to another desktop or picture, manages the desktops,
   puts the picture back to the Fleet or This Mac layout or empties it, and ends
   editing.
+- Click the × on the window's top-right corner to stop editing at once. Each
+  change is kept as you make it, so there is nothing to save.
 
 ### What is read, and when
 
