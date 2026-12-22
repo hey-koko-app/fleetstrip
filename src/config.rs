@@ -397,14 +397,24 @@ impl Settings {
         self.display.brightness.clamp(BRIGHTNESS_MIN, 100)
     }
 
-    /// The desktops: the user's, or FleetStrip's own two with the layouts an
-    /// earlier version kept.
+    /// The desktops: the user's, or FleetStrip's own two, named in English,
+    /// with the layouts an earlier version kept.
     pub fn desktops(&self) -> Vec<Desktop> {
         if !self.desktops.is_empty() {
             return self.desktops.clone();
         }
-        let t = self.language.resolve().strings();
-        desktop::builtin(t.desktop_fleet, t.desktop_alone, &self.layout)
+        desktop::builtin(desktop::FLEET, desktop::ALONE, &self.layout)
+    }
+
+    /// Brings settings an earlier version wrote up to date: FleetStrip's own
+    /// desktops, while unchanged, were named in Chinese when that was the language.
+    fn updated(mut self) -> Self {
+        if self.desktops.is_empty() {
+            if let Some((_, name)) = desktop::FORMER_NAMES.iter().find(|(former, _)| *former == self.current_desktop) {
+                self.current_desktop = name.to_string();
+            }
+        }
+        self
     }
 
     /// The desktops, made the user's own to change, with the layouts of an earlier version moved in.
@@ -420,6 +430,11 @@ impl Settings {
     pub fn has_old_layouts(&self) -> bool {
         !self.layout.is_empty()
     }
+}
+
+/// Settings as written in the file, brought up to date.
+fn parse(text: &str) -> Result<Settings, toml::de::Error> {
+    toml::from_str::<Settings>(text).map(Settings::updated)
 }
 
 fn home() -> Option<PathBuf> {
@@ -471,7 +486,7 @@ impl Store {
         if let Some(p) = s.path.clone().filter(|p| !p.exists()) {
             let old = legacy.as_ref().and_then(|l| std::fs::read_to_string(l).ok());
             let written = match &old {
-                Some(text) => match toml::from_str::<Settings>(text) {
+                Some(text) => match parse(text) {
                     Ok(settings) => {
                         s.current = settings;
                         s.save()
@@ -504,7 +519,7 @@ impl Store {
         }
         self.modified = modified;
         let Ok(text) = std::fs::read_to_string(path) else { return false };
-        match toml::from_str::<Settings>(&text) {
+        match parse(&text) {
             Ok(s) if s != self.current => {
                 self.current = s;
                 true
@@ -607,9 +622,18 @@ mod tests {
         let text = render(&s).unwrap();
         assert!(!text.contains("[[layout") && text.contains("[[desktops.strip]]\nwidget = \"claude\""), "{text}");
         assert_eq!(toml::from_str::<Settings>(&text).unwrap().desktops()[0].get(Board::Strip), d[0].get(Board::Strip));
-        // Nothing changed: FleetStrip's own two, in the language of the settings.
+        // Nothing changed: FleetStrip's own two, in English whatever the language.
         let zh: Settings = toml::from_str("language = \"zh-Hans\"\n").unwrap();
-        assert_eq!(zh.desktops()[0].name, "机群");
+        assert_eq!(zh.desktops()[1].name, "This Mac");
+    }
+
+    #[test]
+    fn a_desktop_of_fleetstrip_chosen_by_its_chinese_name_stays_chosen() {
+        let chose = |text: &str| parse(text).unwrap().current_desktop;
+        assert_eq!(chose("language = \"zh-Hans\"\ncurrent_desktop = \"本机\"\n"), "This Mac");
+        // Desktops of the user's own keep their names, Chinese or not.
+        assert_eq!(chose("current_desktop = \"本机\"\n[[desktops]]\nname = \"本机\"\n"), "本机");
+        assert_eq!(chose("current_desktop = \"天气\"\n"), "天气");
     }
 
     #[test]

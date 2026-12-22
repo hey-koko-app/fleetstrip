@@ -426,9 +426,6 @@ pub struct Strings {
     pub next_desktop: &'static str,
     /// The desktop chosen falls back to this one while no machine answers.
     pub desktop_falling_back: fn(&str) -> String,
-    /// The names of FleetStrip's own two desktops.
-    pub desktop_fleet: &'static str,
-    pub desktop_alone: &'static str,
     pub new_desktop: &'static str,
     /// Desktops taking turns: how often ("Off", "Every 5 Minutes").
     pub rotation: &'static str,
@@ -1008,8 +1005,6 @@ pub static EN: Strings = Strings {
     previous_desktop: "Previous Desktop",
     next_desktop: "Next Desktop",
     desktop_falling_back: |n| format!("Showing “{n}”: no machine answers"),
-    desktop_fleet: "Fleet",
-    desktop_alone: "This Mac",
     new_desktop: "New Desktop…",
     rotation: "Take turns",
     rotation_every: |m| if m == 0 { "Off".into() } else { format!("Every {m} Minutes") },
@@ -1593,8 +1588,6 @@ pub static ZH_HANS: Strings = Strings {
     previous_desktop: "上一个桌面",
     next_desktop: "下一个桌面",
     desktop_falling_back: |n| format!("暂时显示“{n}”：机器都连不上"),
-    desktop_fleet: "机群",
-    desktop_alone: "本机",
     new_desktop: "新建桌面…",
     rotation: "自动轮换",
     rotation_every: |m| if m == 0 { "关闭".into() } else { format!("每 {m} 分钟") },

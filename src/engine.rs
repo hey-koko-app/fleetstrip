@@ -913,12 +913,8 @@ impl Worker {
             self.system_dark = platform::system_dark();
             self.week_start = platform::first_weekday();
             self.fahrenheit = self.store.current.weather.unit.fahrenheit();
-            if self.store.current.language == Language::Auto && self.lang != Language::Auto.resolve() {
+            if self.store.current.language == Language::Auto {
                 self.lang = Language::Auto.resolve();
-                // FleetStrip's own desktops, never changed, are named in the language.
-                self.desktops = self.store.current.desktops();
-                self.note_switch();
-                self.want_feeds();
             }
         }
         self.sampler.sample();

@@ -79,6 +79,12 @@ impl Desktop {
     }
 }
 
+/// The names of the two desktops FleetStrip comes with, in English whatever
+/// the language, and what they were called in Chinese before.
+pub const FLEET: &str = "Fleet";
+pub const ALONE: &str = "This Mac";
+pub const FORMER_NAMES: [(&str, &str); 2] = [("机群", FLEET), ("本机", ALONE)];
+
 /// The two desktops FleetStrip comes with, named `fleet` and `alone`, with the
 /// layouts an earlier version kept in `legacy`.
 pub fn builtin(fleet: &str, alone: &str, legacy: &Layouts) -> Vec<Desktop> {
