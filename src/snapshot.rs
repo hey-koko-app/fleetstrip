@@ -295,7 +295,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 screens::empty(c, strings);
             }
             if let Some(v) = &view {
-                screens::overlay(c, v);
+                screens::overlay(c, v, &v.rects());
             }
         };
         let t = Instant::now();

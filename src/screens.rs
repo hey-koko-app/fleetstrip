@@ -7,6 +7,7 @@ use crate::layout::{self, Board, Placed, Widget};
 use crate::render::{Canvas, Rect, Style, Weight};
 use crate::widgets::{self, Data};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::time::{Duration, Instant};
 
 pub const WIDTH: u32 = 1920;
 pub const HEIGHT: u32 = 400;
@@ -25,7 +26,23 @@ fn standing(c: &Canvas) -> bool {
 
 /// The widgets of `items`, each in its cells.
 pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, board: Board, items: &[Placed]) {
-    let placed = layout::arrange(board, items);
+    cards(c, t, d, board, layout::arrange(board, items));
+}
+
+/// The widgets of the layout being edited, each in `rects`: in its cells, or
+/// on its way there. The one selected, which is the one dragged, goes over the
+/// others on its way.
+pub fn draw_edit(c: &mut Canvas, t: &Strings, d: &Data, view: &EditView, rects: &[Rect]) {
+    let mut placed: Vec<(&Placed, Rect)> = view.items.iter().zip(rects.iter().copied()).collect();
+    if let Some(i) = view.selected.filter(|&i| i < placed.len()) {
+        let top = placed.remove(i);
+        placed.push(top);
+    }
+    cards(c, t, d, view.board, placed);
+}
+
+/// The widgets, each in its rectangle.
+fn cards(c: &mut Canvas, t: &Strings, d: &Data, board: Board, placed: Vec<(&Placed, Rect)>) {
     let pinned: Vec<&str> = placed
         .iter()
         .filter_map(|(p, _)| match &p.widget {
@@ -35,7 +52,10 @@ pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, board: Board, items: &[Placed
         .collect();
     // Cards are redrawn only when the layout, or what decides their borders, changes.
     let mut hasher = DefaultHasher::new();
-    items.hash(&mut hasher);
+    for (p, r) in &placed {
+        p.hash(&mut hasher);
+        (r.x.to_bits(), r.y.to_bits()).hash(&mut hasher);
+    }
     let mut key = format!("{board:?} {:x}", hasher.finish());
     for (p, r) in &placed {
         key.push(' ');
@@ -74,18 +94,78 @@ pub struct EditView {
     pub ghost: Option<(usize, [u8; 2], [u8; 2], bool)>,
 }
 
-/// Over the widgets: the free cells, a handle on each widget's corner to
-/// resize it, the edge of what the mouse is over, and where a widget being
-/// dragged would land.
-pub fn overlay(c: &mut Canvas, view: &EditView) {
+impl EditView {
+    /// Where each widget is drawn when it is in its cells.
+    pub fn rects(&self) -> Vec<Rect> {
+        self.items.iter().map(|p| self.board.rect(p.at, p.size)).collect()
+    }
+}
+
+/// How long widgets of the layout being edited take to slide to other cells.
+pub const EDIT_SLIDE: Duration = Duration::from_millis(300);
+
+/// Widgets of the layout being edited sliding to other cells: since when,
+/// and where each was drawn then.
+#[derive(Clone, Debug, Default)]
+pub struct Slide(Option<(Instant, Vec<Rect>)>);
+
+impl Slide {
+    /// Where each widget of `view` is drawn at `now`: in its cells, or on its way there.
+    pub fn rects(&self, view: &EditView, now: Instant) -> Vec<Rect> {
+        let to = view.rects();
+        let Some((since, from)) = self.0.as_ref().filter(|(_, from)| from.len() == to.len()) else { return to };
+        let p = (now.saturating_duration_since(*since).as_secs_f32() / EDIT_SLIDE.as_secs_f32()).min(1.0);
+        // Easing in and out along a sine, as desktops slide; edges on whole units, to stay sharp.
+        let k = (1.0 - (std::f32::consts::PI * p).cos()) / 2.0;
+        let at = |a: f32, b: f32| (a + (b - a) * k).round();
+        from.iter()
+            .zip(to)
+            .map(|(f, t)| {
+                let (x, y) = (at(f.x, t.x), at(f.y, t.y));
+                Rect::new(x, y, at(f.max_x(), t.max_x()) - x, at(f.max_y(), t.max_y()) - y)
+            })
+            .collect()
+    }
+
+    /// When the widgets on their way get there.
+    pub fn until(&self) -> Option<Instant> {
+        self.0.as_ref().map(|(since, _)| *since + EDIT_SLIDE)
+    }
+
+    /// The layout edited went from `old` to `new` at `now`: widgets in other
+    /// cells slide there from where they are drawn. Nothing slides once
+    /// widgets come, go, change size or become others, as in another picture.
+    pub fn next(&mut self, old: Option<&EditView>, new: Option<&EditView>, now: Instant) {
+        let (Some(old), Some(new)) = (old, new) else {
+            self.0 = None;
+            return;
+        };
+        let same = old.board == new.board
+            && old.desktop == new.desktop
+            && old.items.len() == new.items.len()
+            && old.items.iter().zip(&new.items).all(|(a, b)| a.widget == b.widget && a.size == b.size);
+        if !same {
+            self.0 = None;
+        } else if old.items.iter().zip(&new.items).any(|(a, b)| a.at != b.at) {
+            self.0 = Some((now, self.rects(old, now)));
+        }
+    }
+}
+
+/// Over the widgets, each drawn in `rects`: the free cells, a handle on each
+/// widget's corner to resize it, the edge of what the mouse is over, and
+/// where a widget being dragged would land.
+pub fn overlay(c: &mut Canvas, view: &EditView, rects: &[Rect]) {
     let th = c.theme();
     let board = view.board;
     let (cols, rows) = board.grid();
     let accent = th.cpu;
+    let apart = |a: &Rect, b: &Rect| a.max_x() <= b.x || b.max_x() <= a.x || a.max_y() <= b.y || b.max_y() <= a.y;
     for y in 0..rows {
         for x in 0..cols {
-            if layout::widget_at(&view.items, [x, y]).is_none() {
-                let r = board.rect([x, y], [1, 1]);
+            let r = board.rect([x, y], [1, 1]);
+            // Not under a widget still on its way.
+            if layout::widget_at(&view.items, [x, y]).is_none() && rects.iter().all(|w| apart(&r, w)) {
                 if view.hover == Some(Hover::Cell([x, y])) {
                     c.pill(r, accent.alpha(0.12), Some(16.0));
                     c.outline(r, 16.0, accent, 1.5);
@@ -95,8 +175,7 @@ pub fn overlay(c: &mut Canvas, view: &EditView) {
             }
         }
     }
-    for (i, p) in view.items.iter().enumerate() {
-        let r = board.rect(p.at, p.size);
+    for (i, (p, &r)) in view.items.iter().zip(rects).enumerate() {
         if !board.holds(p.at, p.size) {
             continue;
         }
@@ -125,8 +204,7 @@ pub fn overlay(c: &mut Canvas, view: &EditView) {
         }
     }
     if let Some((i, at, size, ok)) = view.ghost {
-        if let Some(p) = view.items.get(i) {
-            let from = board.rect(p.at, p.size);
+        if let Some(&from) = rects.get(i) {
             c.pill(from, th.background_bottom.alpha(0.6), Some(22.0));
             let to = board.rect(at, size);
             let color = if ok { accent } else { th.critical };
@@ -240,6 +318,45 @@ fn wrap(c: &mut Canvas, text: &str, size: f32, weight: Weight, max: f32) -> Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edited_widgets_slide_to_other_cells() {
+        let view = |cpu: [u8; 2]| EditView {
+            board: Board::Strip,
+            desktop: 0,
+            items: vec![Placed::new(Widget::Clock, [0, 0], [2, 2]), Placed::new(Widget::Cpu, cpu, [2, 2])],
+            selected: None,
+            hover: None,
+            ghost: None,
+        };
+        let (a, b, c) = (view([4, 0]), view([2, 0]), view([8, 0]));
+        let cell = |v: &EditView| v.rects()[1];
+        let t = Instant::now();
+        let mut s = Slide::default();
+        s.next(None, Some(&a), t);
+        assert_eq!(s.until(), None);
+        // The CPU slides from its cells to the others, easing in and out; the clock stays.
+        s.next(Some(&a), Some(&b), t);
+        assert_eq!(s.until(), Some(t + EDIT_SLIDE));
+        assert_eq!(s.rects(&b, t)[1], cell(&a));
+        let half = s.rects(&b, t + EDIT_SLIDE / 2)[1];
+        assert_eq!(half.x, ((cell(&a).x + cell(&b).x) / 2.0).round());
+        assert!(s.rects(&b, t + EDIT_SLIDE / 4)[1].x > half.x + (cell(&a).x - half.x) / 2.0);
+        assert_eq!(s.rects(&b, t + EDIT_SLIDE), b.rects());
+        // Sent off elsewhere half way, it goes on from where it is.
+        s.next(Some(&b), Some(&c), t + EDIT_SLIDE / 2);
+        assert_eq!(s.rects(&c, t + EDIT_SLIDE / 2)[1], half);
+        // The mouse over something else: the slide goes on.
+        let lit = EditView { hover: Some(Hover::Widget(0)), ..c.clone() };
+        s.next(Some(&c), Some(&lit), t + EDIT_SLIDE);
+        assert_eq!(s.until(), Some(t + EDIT_SLIDE / 2 + EDIT_SLIDE));
+        // A widget changed size, or another layout: nothing slides.
+        let bigger = EditView { items: vec![c.items[0].clone(), Placed::new(Widget::Cpu, [2, 0], [4, 2])], ..c.clone() };
+        s.next(Some(&lit), Some(&bigger), t + EDIT_SLIDE);
+        assert_eq!((s.until(), s.rects(&bigger, t + EDIT_SLIDE)), (None, bigger.rects()));
+        s.next(Some(&a), Some(&EditView { desktop: 1, ..b.clone() }), t);
+        assert_eq!(s.until(), None);
+    }
     use crate::metrics::LocalSnapshot;
     use crate::timefmt::LocalTime;
     use std::collections::HashMap;

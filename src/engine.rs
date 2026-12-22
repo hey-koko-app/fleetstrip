@@ -211,6 +211,7 @@ impl Engine {
                                 true
                             }
                             Ok(Command::Edit(e)) => {
+                                w.edit_slide.next(w.edit.as_ref().map(|(v, _)| v), e.as_ref().map(|(v, _)| v), Instant::now());
                                 w.edit = e;
                                 w.note_switch();
                                 w.want_feeds();
@@ -380,6 +381,9 @@ const SLIDE: Duration = Duration::from_millis(700);
 /// most 25 a second, which it manages with colour at half resolution, as
 /// these pictures always have it.
 const SLIDE_FRAME: Duration = Duration::from_millis(40);
+/// The time between pictures while widgets of the layout being edited slide:
+/// they show in the floating window only, which keeps up with 60 a second.
+const EDIT_FRAME: Duration = Duration::from_millis(16);
 /// How long the new desktop's name shows, the last part fading out.
 const TOAST: Duration = Duration::from_millis(1600);
 const TOAST_FADE: Duration = Duration::from_millis(400);
@@ -431,6 +435,8 @@ struct Worker {
     backing: f64,
     /// The layout being edited, and the fraction of its size the window shows it at.
     edit: Option<(EditView, f64)>,
+    /// Its widgets sliding to other cells.
+    edit_slide: screens::Slide,
     /// The desktops, as the settings have them.
     desktops: Vec<Desktop>,
     /// Whether machines of the fleet answer, so a desktop shows rather than its fallback.
@@ -525,6 +531,7 @@ impl Worker {
             // Most Macs have a Retina screen; the window says otherwise once it is up.
             backing: 2.0,
             edit: None,
+            edit_slide: screens::Slide::default(),
             desktops: Vec::new(),
             fleet_answers: false,
             shown: (0, Vec::new()),
@@ -938,6 +945,11 @@ impl Worker {
             || self.widgets_moving.get()
     }
 
+    /// Whether widgets of the layout being edited are on their way to other cells.
+    fn edit_sliding(&self) -> bool {
+        self.edit_slide.until().is_some_and(|end| Instant::now() < end + EDIT_FRAME)
+    }
+
     /// Whether the desktop on show is coming in, the one before going.
     fn sliding(&self) -> bool {
         self.switched.is_some_and(|t| t.elapsed() < SLIDE + SLIDE_FRAME)
@@ -947,6 +959,9 @@ impl Worker {
     /// while `moving`; only a wave runs through a working session's words in
     /// the Claude Code or Codex widget, every `WAVE_FRAME`.
     fn frame_gap(&self) -> Option<Duration> {
+        if self.edit_sliding() {
+            return Some(EDIT_FRAME);
+        }
         if self.sliding() {
             return Some(SLIDE_FRAME);
         }
@@ -966,7 +981,12 @@ impl Worker {
         let gap = self.frame_gap().unwrap_or(self.frame_time());
         self.next_frame = if self.next_frame + gap > now { self.next_frame + gap } else { now + gap };
         self.media_now = self.media.book();
-        self.present(0.0);
+        // Widgets being edited slide in the floating window; the panel's picture stays as it is.
+        if self.edit_sliding() {
+            self.draw_window();
+        } else {
+            self.present(0.0);
+        }
         if self.switched.is_some_and(|t| t.elapsed() > TOAST + 2 * self.frame_time()) {
             self.switched = None;
         }
@@ -1066,8 +1086,9 @@ impl Worker {
         };
         match edit {
             Some(v) => {
-                screens::draw(canvas, strings, &data, v.board, &v.items);
-                screens::overlay(canvas, v);
+                let rects = self.edit_slide.rects(v, Instant::now());
+                screens::draw_edit(canvas, strings, &data, v, &rects);
+                screens::overlay(canvas, v, &rects);
             }
             None => {
                 // While a desktop comes in, its picture as first drawn moves: it is not drawn again.
