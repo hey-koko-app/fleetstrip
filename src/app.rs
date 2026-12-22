@@ -515,7 +515,11 @@ pub fn run() -> ! {
     let mut status: Option<Status> = None;
     let mut editing: Option<Editing> = None;
     event_loop.run(move |event, _, control_flow| {
-        *control_flow = ControlFlow::Wait;
+        // Awake when the widgets in the way of one being dragged are due to make way.
+        *control_flow = match editing.as_ref().and_then(|ed| ed.editor.due()) {
+            Some(due) => ControlFlow::WaitUntil(due),
+            None => ControlFlow::Wait,
+        };
         let _keep = (&awake, &shortcuts);
         match event {
             Event::NewEvents(StartCause::Init) => {
@@ -525,6 +529,13 @@ pub fn run() -> ! {
                     b = b.with_icon_templated(i);
                 }
                 tray = b.build().ok();
+            }
+            Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
+                if let (Some(eng), Some(ed)) = (&engine, editing.as_mut()) {
+                    if ed.editor.tick(std::time::Instant::now()) {
+                        eng.edit(Some((ed.editor.view(), ed.fraction)));
+                    }
+                }
             }
             Event::UserEvent(UserEvent::Status(s)) => {
                 if s.lang != lang {

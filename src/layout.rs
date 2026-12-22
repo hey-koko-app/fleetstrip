@@ -627,6 +627,57 @@ pub fn nearest_size(board: Board, items: &[Placed], index: usize, wanted: [u8; 2
     candidates.into_iter().filter(|&s| fits(board, items, Some(index), p.at, s)).min_by_key(|&s| (distance(s), s[0] as u16 * s[1] as u16))
 }
 
+/// Where the widgets in the way go when the one at `index` is dropped at `to`:
+/// each, the larger first, to the free place nearest its own, or of places as
+/// near the one nearest the place the dragged widget leaves, which is free for
+/// them too. None if nothing is in the way, or something has nowhere to go.
+pub fn make_way(board: Board, items: &[Placed], index: usize, to: [u8; 2]) -> Option<Vec<(usize, [u8; 2])>> {
+    let p = items.get(index)?;
+    if !board.holds(to, p.size) {
+        return None;
+    }
+    let mut in_way: Vec<usize> = (0..items.len()).filter(|&i| i != index && overlap(to, p.size, &items[i])).collect();
+    if in_way.is_empty() {
+        return None;
+    }
+    in_way.sort_by_key(|&i| (std::cmp::Reverse(items[i].size[0] as u16 * items[i].size[1] as u16), i));
+    let mut plan = items.to_vec();
+    plan[index].at = to;
+    let left = (p.at, p.size);
+    let mut budget = 2000;
+    set_aside(board, &mut plan, &in_way, left, &mut budget).then(|| in_way.iter().map(|&i| (i, plan[i].at)).collect())
+}
+
+/// Puts the first of `rest` in a free place, nearest its own first, then the
+/// others after it; tries further places when they would have nowhere to go,
+/// as long as `budget` lasts.
+fn set_aside(board: Board, plan: &mut [Placed], rest: &[usize], left: ([u8; 2], [u8; 2]), budget: &mut u32) -> bool {
+    let Some((&i, later)) = rest.split_first() else { return true };
+    let (from, size) = (plan[i].at, plan[i].size);
+    // Twice the centre of a block, so it stays whole.
+    let centre = |at: [u8; 2], size: [u8; 2]| [2 * at[0] as i32 + size[0] as i32, 2 * at[1] as i32 + size[1] as i32];
+    let apart = |a: [i32; 2], b: [i32; 2]| (a[0] - b[0]).pow(2) + (a[1] - b[1]).pow(2);
+    let (cols, rows) = board.grid();
+    let mut places: Vec<[u8; 2]> = (0..rows)
+        .flat_map(|y| (0..cols).map(move |x| [x, y]))
+        .filter(|&at| board.holds(at, size))
+        .filter(|&at| plan.iter().enumerate().all(|(j, q)| j == i || later.contains(&j) || !overlap(at, size, q)))
+        .collect();
+    places.sort_by_key(|&at| (apart(centre(at, size), centre(from, size)), apart(centre(at, size), centre(left.0, left.1)), at[1], at[0]));
+    for at in places {
+        if *budget == 0 {
+            break;
+        }
+        *budget -= 1;
+        plan[i].at = at;
+        if set_aside(board, plan, later, left, budget) {
+            return true;
+        }
+    }
+    plan[i].at = from;
+    false
+}
+
 /// A built-in layout of a picture.
 pub fn default_layout(board: Board, preset: Preset) -> Vec<Placed> {
     use Widget::*;
@@ -794,6 +845,29 @@ mod tests {
         // The clock next to it is in the way of anything wider than five columns.
         let machines = vec![Placed::new(Widget::Machines, [0, 0], [2, 2]), Placed::new(Widget::Clock, [5, 0], [2, 2])];
         assert_eq!(nearest_size(Board::Strip, &machines, 0, [9, 3]), Some([5, 3]));
+    }
+
+    #[test]
+    fn widgets_in_the_way_make_room_where_there_is_some() {
+        let p = Placed::new;
+        let items = vec![p(Widget::Clock, [0, 0], [2, 2]), p(Widget::Cpu, [2, 0], [2, 2])];
+        // Over part of the CPU, it moves the least way out: into a column the clock leaves.
+        assert_eq!(make_way(Board::Strip, &items, 0, [3, 0]), Some(vec![(1, [1, 0])]));
+        // Over all of it, of the places as near, the one the clock leaves.
+        assert_eq!(make_way(Board::Strip, &items, 0, [2, 0]), Some(vec![(1, [0, 0])]));
+        // Nothing in the way.
+        assert_eq!(make_way(Board::Strip, &items, 0, [6, 0]), None);
+        // In the full square, two of a size change places; on the full strip
+        // the GPU leaves three columns, too few for the clock's four.
+        assert_eq!(make_way(Board::Square, &default_layout(Board::Square, Preset::Alone), 0, [2, 2]), Some(vec![(3, [0, 0])]));
+        assert_eq!(make_way(Board::Strip, &default_layout(Board::Strip, Preset::Alone), 2, [0, 0]), None);
+        // The GPU's nearest place would leave the clock none: it takes another.
+        //   . C G G       . . . C
+        //   . C G G   →   M M M C
+        //   . C . .       . G G C
+        //   M M M .       . G G .
+        let items = vec![p(Widget::Clock, [1, 0], [1, 3]), p(Widget::Gpu, [2, 0], [2, 2]), p(Widget::Memory, [0, 3], [3, 1])];
+        assert_eq!(make_way(Board::Square, &items, 2, [0, 1]), Some(vec![(1, [1, 2]), (0, [3, 0])]));
     }
 
     #[test]

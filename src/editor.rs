@@ -3,11 +3,14 @@
 
 use crate::layout::{self, Board, Kind, Placed, Preset, Widget};
 use crate::screens::{EditView, Hover};
+use std::time::{Duration, Instant};
 
 /// How close to a widget's corner handle a press takes hold of it.
 const HANDLE_REACH: f32 = 24.0;
 /// How close to a widget's close button a press hits it.
 const CLOSE_REACH: f32 = 16.0;
+/// How long a widget dragged over others stays there before they make way.
+pub const DWELL: Duration = Duration::from_millis(500);
 
 /// Where a widget's close button is: in its top-right corner, as the resize
 /// handle is in the bottom-right one.
@@ -40,20 +43,45 @@ pub struct Editor {
     selected: Option<usize>,
     hover: Option<Hover>,
     grab: Option<Grab>,
+    /// Widgets moved out of the way of the one being dragged, and where to:
+    /// shown so, and kept so if it is dropped where it is.
+    aside: Vec<(usize, [u8; 2])>,
+    /// When the widgets in the way of the one being dragged make way, if it
+    /// stays over them till then.
+    due: Option<Instant>,
 }
 
 impl Editor {
     /// Edits `items`, leaving out widgets that are outside the grid or overlap others.
     pub fn new(board: Board, desktop: usize, items: Vec<Placed>) -> Self {
         let items = layout::arrange(board, &items).into_iter().map(|(p, _)| p.clone()).collect();
-        Self { board, desktop, items, selected: None, hover: None, grab: None }
+        Self { board, desktop, items, selected: None, hover: None, grab: None, aside: Vec::new(), due: None }
+    }
+
+    /// The layout with the widgets moved aside where they went.
+    fn with_aside(&self) -> Vec<Placed> {
+        let mut items = self.items.clone();
+        for &(i, at) in &self.aside {
+            items[i].at = at;
+        }
+        items
+    }
+
+    /// Whether the widget at `index` can be dropped at `to`, with the widgets moved aside.
+    fn lands(&self, index: usize, to: [u8; 2]) -> bool {
+        layout::fits(self.board, &self.with_aside(), Some(index), to, self.items[index].size)
     }
 
     pub fn view(&self) -> EditView {
+        let mut items = self.with_aside();
         let ghost = match self.grab {
             Some(Grab::Move { index, to, .. }) => {
+                // Once others made way, it shows where it goes, as it will be.
+                if !self.aside.is_empty() {
+                    items[index].at = to;
+                }
                 let p = &self.items[index];
-                (to != p.at).then(|| (index, to, p.size, layout::fits(self.board, &self.items, Some(index), to, p.size)))
+                (to != p.at).then(|| (index, to, p.size, self.lands(index, to)))
             }
             Some(Grab::Resize { index, size }) => (size != self.items[index].size).then(|| (index, self.items[index].at, size, true)),
             Some(Grab::Close { .. }) | None => None,
@@ -64,7 +92,7 @@ impl Editor {
             Some(Grab::Close { index, over }) => over.then_some(Hover::Close(index)),
             Some(_) => None,
         };
-        EditView { board: self.board, desktop: self.desktop, items: self.items.clone(), selected: self.selected, hover, ghost }
+        EditView { board: self.board, desktop: self.desktop, items, selected: self.selected, hover, ghost }
     }
 
     /// The mouse moved over the picture, or left it (None). Returns true if
@@ -112,6 +140,8 @@ impl Editor {
     /// The mouse went down: on a widget's close button, takes hold of a
     /// widget, or of its corner.
     pub fn press(&mut self, x: f32, y: f32) {
+        self.aside.clear();
+        self.due = None;
         if let Some(index) = self.close_at(x, y) {
             self.grab = Some(Grab::Close { index, over: true });
             return;
@@ -133,13 +163,17 @@ impl Editor {
     pub fn drag(&mut self, x: f32, y: f32) -> bool {
         let cell = self.board.cell_at(x, y);
         let (cols, rows) = self.board.grid();
+        let aside = self.aside.len();
         let next = match self.grab {
-            Some(Grab::Move { index, held, .. }) => {
+            Some(Grab::Move { index, held, to: was }) => {
                 let size = self.items[index].size;
                 let to = [
                     cell[0].saturating_sub(held[0]).min(cols.saturating_sub(size[0])),
                     cell[1].saturating_sub(held[1]).min(rows.saturating_sub(size[1])),
                 ];
+                if to != was {
+                    self.moved_over(index, to, Instant::now());
+                }
                 Some(Grab::Move { index, held, to })
             }
             Some(Grab::Resize { index, size }) => {
@@ -152,20 +186,59 @@ impl Editor {
             Some(Grab::Close { index, .. }) => Some(Grab::Close { index, over: self.close_at(x, y) == Some(index) }),
             None => None,
         };
-        let changed = next != self.grab;
+        let changed = next != self.grab || self.aside.len() != aside;
         self.grab = next;
         changed
     }
 
+    /// The widget being dragged is over somewhere else now. Widgets moved
+    /// aside stay so while it fits there only with them aside, and go back
+    /// otherwise; if it is over others, they make way once it stays a while.
+    fn moved_over(&mut self, index: usize, to: [u8; 2], now: Instant) {
+        let alone = layout::fits(self.board, &self.items, Some(index), to, self.items[index].size);
+        if alone || !self.lands(index, to) {
+            self.aside.clear();
+        }
+        self.due = (!alone && self.aside.is_empty()).then(|| now + DWELL);
+    }
+
+    /// When the widgets in the way of the one being dragged make way, if it stays put.
+    pub fn due(&self) -> Option<Instant> {
+        self.due
+    }
+
+    /// Time passed: the widgets in the way of the one being dragged make way
+    /// for it, if it stayed over them long enough and there is room. Returns
+    /// true if what is shown changed.
+    pub fn tick(&mut self, now: Instant) -> bool {
+        let (Some(due), Some(Grab::Move { index, to, .. })) = (self.due, self.grab) else { return false };
+        if now < due {
+            return false;
+        }
+        self.due = None;
+        match layout::make_way(self.board, &self.items, index, to) {
+            Some(aside) => {
+                self.aside = aside;
+                true
+            }
+            None => false,
+        }
+    }
+
     /// The mouse came up: the widget lands where it was dragged, if it fits
-    /// there, or goes if its close button was clicked. Returns true if the
+    /// there, with the widgets that made way for it where they went; or the
+    /// widget goes if its close button was clicked. Returns true if the
     /// layout changed.
     pub fn release(&mut self) -> bool {
+        let items = self.with_aside();
+        self.aside.clear();
+        self.due = None;
         match self.grab.take() {
             Some(Grab::Close { index, over: true }) => return self.remove(index),
             Some(Grab::Move { index, to, .. }) => {
                 let p = &self.items[index];
-                if to != p.at && layout::fits(self.board, &self.items, Some(index), to, p.size) {
+                if to != p.at && layout::fits(self.board, &items, Some(index), to, p.size) {
+                    self.items = items;
                     self.items[index].at = to;
                     return true;
                 }
@@ -245,6 +318,8 @@ impl Editor {
         self.selected = None;
         self.hover = None;
         self.grab = None;
+        self.aside.clear();
+        self.due = None;
     }
 }
 
@@ -286,6 +361,41 @@ mod tests {
         assert_eq!(e.view().ghost, Some((0, [3, 0], [2, 2], false)));
         assert!(!e.release());
         assert_eq!(e.items[0].at, [0, 0]);
+    }
+
+    #[test]
+    fn widgets_in_the_way_make_room_once_the_dragged_one_stays() {
+        let mut e = editor();
+        let (x, y) = middle(&e, [0, 0]);
+        e.press(x, y);
+        let (x, y) = middle(&e, [4, 0]);
+        e.drag(x, y);
+        assert_eq!(e.view().ghost, Some((0, [4, 0], [2, 2], false)));
+        // Not at once, but once it stayed: the CPU moves the least way, next
+        // to where the clock was, and the clock shows where it goes.
+        assert!(!e.tick(Instant::now()));
+        assert!(e.tick(Instant::now() + DWELL));
+        let v = e.view();
+        assert_eq!(v.ghost, Some((0, [4, 0], [2, 2], true)));
+        assert_eq!((v.items[0].at, v.items[1].at), ([4, 0], [2, 0]));
+        // Nudged where it fits only with the CPU aside, the CPU stays aside.
+        let (x, y) = middle(&e, [5, 0]);
+        e.drag(x, y);
+        assert_eq!(e.view().items[1].at, [2, 0]);
+        assert_eq!(e.due(), None);
+        // Taken where it fits anyway, the CPU goes back.
+        let (x, y) = middle(&e, [10, 0]);
+        assert!(e.drag(x, y));
+        assert_eq!(e.view().items[1].at, [4, 0]);
+        assert_eq!(e.due(), None);
+        // Dropped over the CPU once it made way, both stay so.
+        let (x, y) = middle(&e, [4, 0]);
+        e.drag(x, y);
+        assert!(e.due().is_some());
+        e.tick(Instant::now() + DWELL);
+        assert!(e.release());
+        assert_eq!((e.items[0].at, e.items[1].at), ([4, 0], [2, 0]));
+        assert_eq!((e.view().ghost, e.due()), (None, None));
     }
 
     #[test]
