@@ -194,7 +194,7 @@ Every widget on its own:
 |---|---|
 | **This Mac** | The clock (in figures, on a dial, or for a few cities at once), CPU, GPU, memory, temperature and power, network and disk, each on a card of its own or all in one |
 | **Fleet** | A summary line, one machine by name, or all the others, taking turns when they do not fit |
-| **LLM Serving** | Your model servers: tokens per second, running and queued requests, time to first token, cache hits |
+| **LLM Serving** | Your model servers: tokens per second, running and queued requests, time to first token, cache hits, tokens served in all |
 | **Weather** | The forecast for any city, from Open-Meteo |
 | **Sunrise & Sunset** | When the sun rises and sets in any city, and where it is now |
 | **Air Quality** | The air quality index of any city, its particles and gases, and the day before and after |
