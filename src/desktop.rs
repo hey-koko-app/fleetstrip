@@ -88,10 +88,11 @@ impl Desktop {
 }
 
 /// The names of the two desktops FleetStrip comes with, in English whatever
-/// the language, and what they were called in Chinese before.
+/// the language and on every system, and what they were called before: in
+/// Chinese when that was the language, and This Mac.
 pub const FLEET: &str = "Fleet";
-pub const ALONE: &str = "This Mac";
-pub const FORMER_NAMES: [(&str, &str); 2] = [("机群", FLEET), ("本机", ALONE)];
+pub const ALONE: &str = "Local";
+pub const FORMER_NAMES: [(&str, &str); 3] = [("机群", FLEET), ("本机", ALONE), ("This Mac", ALONE)];
 
 /// The two desktops FleetStrip comes with, named `fleet` and `alone`, with the
 /// layouts an earlier version kept in `legacy`.

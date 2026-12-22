@@ -407,8 +407,8 @@ impl Settings {
     }
 
     /// Brings settings an earlier version wrote up to date: FleetStrip's own
-    /// desktops, while unchanged, were named in Chinese when that was the
-    /// language; once changed, they were not marked as FleetStrip's own, so
+    /// desktops, while unchanged, had other names, such as in Chinese when
+    /// that was the language; once changed, they were not marked as FleetStrip's own, so
     /// the first with each preset is taken for it.
     fn updated(mut self) -> Self {
         if self.desktops.is_empty() {
@@ -620,7 +620,7 @@ mod tests {
         let mut s: Settings = toml::from_str(text).unwrap();
         assert!(s.has_old_layouts());
         let d = s.desktops();
-        assert_eq!((d[0].name.as_str(), d[1].name.as_str()), ("Fleet", "This Mac"));
+        assert_eq!((d[0].name.as_str(), d[1].name.as_str()), ("Fleet", "Local"));
         assert_eq!(d[0].get(Board::Strip), vec![Placed::new(Widget::Claude, [0, 0], [4, 4])]);
         // Written again unchanged, the old layouts stay.
         let again: Settings = toml::from_str(&render(&s).unwrap()).unwrap();
@@ -632,15 +632,18 @@ mod tests {
         assert_eq!(toml::from_str::<Settings>(&text).unwrap().desktops()[0].get(Board::Strip), d[0].get(Board::Strip));
         // Nothing changed: FleetStrip's own two, in English whatever the language.
         let zh: Settings = toml::from_str("language = \"zh-Hans\"\n").unwrap();
-        assert_eq!(zh.desktops()[1].name, "This Mac");
+        assert_eq!(zh.desktops()[1].name, "Local");
     }
 
     #[test]
-    fn a_desktop_of_fleetstrip_chosen_by_its_chinese_name_stays_chosen() {
+    fn a_desktop_of_fleetstrip_chosen_by_a_former_name_stays_chosen() {
         let chose = |text: &str| parse(text).unwrap().current_desktop;
-        assert_eq!(chose("language = \"zh-Hans\"\ncurrent_desktop = \"本机\"\n"), "This Mac");
-        // Desktops of the user's own keep their names, Chinese or not.
+        assert_eq!(chose("language = \"zh-Hans\"\ncurrent_desktop = \"本机\"\n"), "Local");
+        assert_eq!(chose("current_desktop = \"This Mac\"\n"), "Local");
+        assert_eq!(chose("current_desktop = \"机群\"\n"), "Fleet");
+        // Desktops of the user's own keep their names, former ones or not.
         assert_eq!(chose("current_desktop = \"本机\"\n[[desktops]]\nname = \"本机\"\n"), "本机");
+        assert_eq!(chose("current_desktop = \"This Mac\"\n[[desktops]]\nname = \"This Mac\"\n"), "This Mac");
         assert_eq!(chose("current_desktop = \"天气\"\n"), "天气");
     }
 

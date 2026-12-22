@@ -210,7 +210,7 @@ Linux. When the head is unreachable, so are the machines behind it.
 A desktop is a set of widgets with a name: one layout for the panel lying
 down, one for it standing, and one for the floating window's square. The panel
 and the floating window always show the same desktop. FleetStrip comes with
-two, **Fleet** (this Mac next to the machines) and **This Mac** (this Mac
+two, **Fleet** (this Mac next to the machines) and **Local** (this Mac
 alone); add as many as you like, such as one for your Claude Code sessions and
 one for a folder of photos.
 
@@ -231,7 +231,7 @@ one for a folder of photos.
   is edited, nor while the screen is locked; once it is unlocked, the desktop
   on show gets a full turn.
 - **When no machine answers**, a desktop can give way to another: Fleet gives
-  way to This Mac, as FleetStrip always did, and comes back by itself when the
+  way to Local, as FleetStrip always did, and comes back by itself when the
   machines do. The Desktop submenu says when this happens. Choose it for any
   desktop while editing, under **Desktop ▸ When No Machine Answers, Show**.
 - **Add** one with **Desktop ▸ New Desktop…** in the menu: it starts empty and
@@ -239,7 +239,7 @@ one for a folder of photos.
 - **Copy, rename, remove and reorder** desktops while editing a layout, in the
   right-click menu's **Desktop** submenu, which can add one too. Rename,
   reorder and delete them in the settings window's **Desktops** tab as well.
-  FleetStrip's own two, Fleet and This Mac, can be renamed and moved but not
+  FleetStrip's own two, Fleet and Local, can be renamed and moved but not
   deleted.
 
 ## Widgets and layouts
@@ -325,7 +325,7 @@ current_desktop = "Markets"  # the desktop chosen
 
 [[desktops]]
 name = "Markets"
-fallback = "This Mac"        # shown instead while no machine answers; left out, none
+fallback = "Local"           # shown instead while no machine answers; left out, none
                              # preset = "fleet" or "alone": the layout of pictures not written
 
 [[desktops.strip]]           # strip, standing or square
@@ -342,7 +342,7 @@ size = [4, 4]
 ```
 
 Layouts written by earlier versions (`[[layout.strip.fleet]]`) are moved into
-the Fleet and This Mac desktops the first time the new version runs.
+the Fleet and Local desktops the first time the new version runs.
 
 ## Each widget
 

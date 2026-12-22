@@ -1096,7 +1096,7 @@ pub static EN: Strings = Strings {
 # sound     true for a sound
 #
 # [[desktops]]  one table per desktop, in their order; written by the menu's Edit Layout….
-#               Left out: FleetStrip's own two, Fleet and This Mac.
+#               Left out: FleetStrip's own two, Fleet and Local.
 # name      its name
 # fallback  the desktop shown instead while no machine answers; left out, none
 # preset    the built-in layouts of its pictures not changed: fleet or alone; left out, empty
