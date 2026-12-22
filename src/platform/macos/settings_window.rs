@@ -9,17 +9,19 @@ use crate::i18n::{Lang, Strings};
 use crate::platform::{self, LoginItem};
 use crate::settings_window::{BRIGHTNESS_STEP, CHINESE_FONTS, Change, LATIN_FONTS, Script, snap};
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
+use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationDidResignActiveNotification, NSBackingStoreType, NSButton, NSColor, NSControl, NSControlStateValueOff,
-    NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSFont, NSGridCell, NSGridCellPlacement, NSGridRowAlignment, NSGridView, NSImage,
+    NSControlStateValueOn, NSControlTextEditingDelegate, NSEvent, NSEventModifierFlags, NSEventType, NSFont, NSGridCell, NSGridCellPlacement, NSGridRowAlignment, NSGridView, NSImage,
     NSBorderType, NSLayoutAttribute, NSLayoutConstraint, NSLayoutConstraintOrientation, NSLineBreakMode, NSMenuItem, NSPopUpButton,
     NSResponder, NSScrollView, NSSlider, NSStackView, NSTabViewController, NSTabViewControllerTabStyle, NSTabViewItem, NSTextAlignment,
-    NSTextField, NSUserInterfaceLayoutOrientation, NSView, NSViewController, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSText, NSTextField, NSTextFieldDelegate, NSUserInterfaceLayoutOrientation, NSView, NSViewController, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
     NSWindowToolbarStyle,
 };
-use objc2_foundation::{NSArray, NSEdgeInsets, NSNotification, NSNotificationCenter, NSObject, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{
+    NSArray, NSEdgeInsets, NSNotification, NSNotificationCenter, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
+};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -60,16 +62,47 @@ define_class!(
 );
 
 define_class!(
+    // SAFETY: NSObject has no subclassing requirements, and Keys does not implement Drop.
+    /// What a text field does with keys of its own, such as Escape: told the
+    /// command a key stands for, it says whether it saw to it.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Box<dyn Fn(Sel) -> bool>]
+    struct Keys;
+
+    unsafe impl NSObjectProtocol for Keys {}
+
+    unsafe impl NSControlTextEditingDelegate for Keys {
+        #[unsafe(method(control:textView:doCommandBySelector:))]
+        fn command(&self, _control: &NSControl, _editor: &AnyObject, command: Sel) -> bool {
+            (self.ivars())(command)
+        }
+    }
+
+    unsafe impl NSTextFieldDelegate for Keys {}
+);
+
+define_class!(
     // SAFETY: the superclass is initialized with its designated initializer; Window does not implement Drop.
     /// The window. A menu bar app has no main menu to give it ⌘W, so it answers
-    /// that itself. It also tells when it comes to the front, and when it is
-    /// closed or another app takes over.
+    /// that itself. A click outside a name being typed ends the typing. It
+    /// also tells when it comes to the front, and when it is closed or another
+    /// app takes over.
     #[unsafe(super(NSWindow, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[ivars = Box<dyn Fn(bool)>]
     struct Window;
 
     impl Window {
+        #[unsafe(method(sendEvent:))]
+        fn send_event(&self, event: &NSEvent) {
+            if event.r#type() == NSEventType::LeftMouseDown {
+                self.click_away(event);
+            }
+            // SAFETY: the superclass's own method, with the event it was given.
+            let _: () = unsafe { msg_send![super(self), sendEvent: event] };
+        }
+
         #[unsafe(method(performKeyEquivalent:))]
         fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
             let held = NSEventModifierFlags::Command | NSEventModifierFlags::Shift | NSEventModifierFlags::Option | NSEventModifierFlags::Control;
@@ -116,6 +149,18 @@ define_class!(
         }
     }
 );
+
+impl Window {
+    /// Ends the typing in a text field, which takes what was typed, unless the
+    /// click is in the text being typed.
+    fn click_away(&self, event: &NSEvent) {
+        let Some(editor) = self.firstResponder().and_then(|r| r.downcast::<NSText>().ok()) else { return };
+        let hit = self.contentView().and_then(|v| v.hitTest(event.locationInWindow()));
+        if !hit.is_some_and(|hit| hit.isDescendantOf(&editor)) {
+            self.makeFirstResponder(None);
+        }
+    }
+}
 
 /// A pop-up button and the value of each of its items, which carry their
 /// places in `values` as tags.
@@ -243,7 +288,8 @@ impl Form {
 struct Maker {
     mtm: MainThreadMarker,
     on_change: OnChange,
-    actions: Vec<Retained<Action>>,
+    /// The actions of the controls, and what text fields do with keys.
+    actions: Vec<Retained<NSObject>>,
 }
 
 impl Maker {
@@ -256,7 +302,7 @@ impl Maker {
             control.setTarget(Some(&action));
             control.setAction(Some(sel!(act:)));
         }
-        self.actions.push(action);
+        self.actions.push(Retained::into_super(action));
     }
 
     fn choice<T: Clone + PartialEq + 'static>(&mut self, items: Vec<Item<T>>, change: impl Fn(T) -> Change + 'static) -> Choice<T> {
@@ -312,7 +358,7 @@ impl Maker {
 
     /// A field with the name of the desktop at `index`, to type another over
     /// it. That is taken on Return, or when the field is left; none, or the
-    /// same, puts back the name it had.
+    /// same, puts back the name it had, as Escape does.
     fn name(&mut self, index: usize, name: &str) -> NameField {
         let field = NSTextField::textFieldWithString(&NSString::from_str(name), self.mtm);
         // Like a line of a list, until it is clicked.
@@ -337,6 +383,26 @@ impl Maker {
             *settled.borrow_mut() = typed.clone();
             on_change(Change::RenameDesktop(index, new.to_string()));
         });
+        let (f, old, settled) = (n.field.clone(), n.name.clone(), n.settled.clone());
+        let keys = Keys::alloc(self.mtm).set_ivars(Box::new(move |command| {
+            let Some(window) = f.window() else { return false };
+            if command == sel!(cancelOperation:) {
+                f.abortEditing();
+                let name = old.borrow().clone();
+                f.setStringValue(&NSString::from_str(&name));
+                *settled.borrow_mut() = name;
+            } else if command != sel!(insertNewline:) {
+                return false;
+            }
+            // The field is left: what is in it is taken, which after Escape is the name it had.
+            window.makeFirstResponder(None);
+            true
+        }));
+        // SAFETY: NSObject's init.
+        let keys: Retained<Keys> = unsafe { msg_send![super(keys), init] };
+        // SAFETY: the field does not keep its delegate; `Contents` keeps it as long as the field.
+        unsafe { n.field.setDelegate(Some(ProtocolObject::from_ref(&*keys))) };
+        self.actions.push(Retained::into_super(keys));
         n
     }
 
@@ -565,7 +631,7 @@ struct Contents {
     rotating: Vec<Retained<NSButton>>,
     claude: Replies,
     codex: Replies,
-    _actions: Vec<Retained<Action>>,
+    _actions: Vec<Retained<NSObject>>,
 }
 
 impl Contents {

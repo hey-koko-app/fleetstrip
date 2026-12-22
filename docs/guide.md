@@ -99,8 +99,9 @@ bottom-right corner: drag the dot to make the window 75%, 50% or 25%.
 - **Take turns**: have the desktops come on one after another; see
   [Desktops](#desktops).
 - **Desktops**: a list with a line for each desktop, which scrolls when there
-  are many. Check the desktops that take turns; click a name to change it and
-  press Return; the arrows move a desktop up or down.
+  are many. Check the desktops that take turns; click a name to change it, and
+  press Return or click elsewhere to keep it, or Esc to leave it as it was; the
+  arrows move a desktop up or down.
 
 **Notifications**
 
