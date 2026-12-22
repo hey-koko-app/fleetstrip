@@ -277,6 +277,8 @@ chosen desktop's picture for the panel (or the square, if the window shows the
 square), and the panel follows each change:
 
 - Drag a widget to move it; drag the dot at its bottom-right corner to resize it.
+  Held still over other widgets for half a second, it makes them slide out of
+  the way to the nearest free cells, the ones it leaves included, if there is room.
 - Click the × in the top-right corner of the widget under the mouse to remove it.
 - Right-click a free cell to add a widget there, or a widget for its size, its
   options (which machine, the city or cities, the symbols, the date, the
