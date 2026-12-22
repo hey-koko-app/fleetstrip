@@ -86,6 +86,7 @@ impl Items {
         let _ = menu.append_items(&[
             &self.panel_line,
             &self.fleet_line,
+            &self.about,
             &PredefinedMenuItem::separator(),
             &self.desktop,
             &self.previous_desktop,
@@ -98,7 +99,6 @@ impl Items {
             &PredefinedMenuItem::separator(),
             &self.settings,
             &PredefinedMenuItem::separator(),
-            &self.about,
             &self.quit,
         ]);
         menu
