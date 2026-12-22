@@ -34,6 +34,8 @@ pub enum Change {
     RenameDesktop(usize, String),
     /// Moves the desktop at this place one place up (-1) or down (1).
     MoveDesktop(usize, i32),
+    /// Deletes the desktop at this place, once the user says so.
+    DeleteDesktop(usize),
     Claude(ReplySettings),
     Codex(ReplySettings),
     /// Nothing changed: the window came to the front, or no longer is there.

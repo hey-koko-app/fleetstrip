@@ -409,20 +409,8 @@ impl Maker {
     /// An arrow that moves the desktop at `index` one place up (`by` < 0) or
     /// down. A name being typed is taken first, for the desktop it was typed for.
     fn arrow(&mut self, index: usize, by: i32, tip: &str, enabled: bool, rows: &Rows) -> Retained<NSButton> {
-        let (symbol, text) = if by < 0 { ("chevron.up", "↑") } else { ("chevron.down", "↓") };
-        let tip = NSString::from_str(tip);
-        let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(symbol), Some(&tip));
-        // SAFETY: neither target nor action; `on` sets them.
-        let button = unsafe {
-            match image {
-                Some(image) => NSButton::buttonWithImage_target_action(&image, None, None, self.mtm),
-                None => NSButton::buttonWithTitle_target_action(&NSString::from_str(text), None, None, self.mtm),
-            }
-        };
-        button.setToolTip(Some(&tip));
+        let button = if by < 0 { self.symbol("chevron.up", "↑", tip) } else { self.symbol("chevron.down", "↓", tip) };
         button.setEnabled(enabled);
-        button.setBordered(false);
-        button.widthAnchor().constraintEqualToConstant(ARROW).setActive(true);
         let (b, on_change, rows) = (button.clone(), self.on_change.clone(), rows.clone());
         self.on(&button, move || {
             if let Some(window) = b.window() {
@@ -435,6 +423,36 @@ impl Maker {
                 row.scrollRectToVisible(row.bounds());
             }
         });
+        button
+    }
+
+    /// A bin that deletes the desktop at `index`, once the user says so. A name being typed is taken first.
+    fn bin(&mut self, index: usize, t: &Strings) -> Retained<NSButton> {
+        let button = self.symbol("trash", "×", t.delete);
+        let (b, on_change) = (button.clone(), self.on_change.clone());
+        self.on(&button, move || {
+            if let Some(window) = b.window() {
+                window.makeFirstResponder(None);
+            }
+            on_change(Change::DeleteDesktop(index));
+        });
+        button
+    }
+
+    /// A small button in a list's row, showing a symbol, or `text` where there is none.
+    fn symbol(&self, symbol: &str, text: &str, tip: &str) -> Retained<NSButton> {
+        let tip = NSString::from_str(tip);
+        let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(symbol), Some(&tip));
+        // SAFETY: neither target nor action; `on` sets them.
+        let button = unsafe {
+            match image {
+                Some(image) => NSButton::buttonWithImage_target_action(&image, None, None, self.mtm),
+                None => NSButton::buttonWithTitle_target_action(&NSString::from_str(text), None, None, self.mtm),
+            }
+        };
+        button.setToolTip(Some(&tip));
+        button.setBordered(false);
+        button.widthAnchor().constraintEqualToConstant(ARROW).setActive(true);
         button
     }
 
@@ -519,6 +537,15 @@ impl Brightness {
 /// All there is to say about the panel, a line each: the menu may cut it short.
 fn panel_text(s: &Status) -> Retained<NSString> {
     NSString::from_str(&engine::panel_info(s.lang.strings(), &s.panel, s.panel_identity.as_ref()).join("\n"))
+}
+
+/// Whether the bin of the desktop at `index` can delete it: not one of FleetStrip's own, nor the last one.
+fn show_bin(bin: &NSButton, t: &Strings, s: &Status, index: usize) {
+    let deletable = s.desktops.len() > 1 && s.builtin.get(index) == Some(&false);
+    if bin.isEnabled() != deletable {
+        bin.setEnabled(deletable);
+        bin.setToolTip(Some(&NSString::from_str(if deletable { t.delete } else { t.builtin_desktop })));
+    }
 }
 
 fn percent_text(percent: u32) -> Retained<NSString> {
@@ -629,6 +656,7 @@ struct Contents {
     names: Vec<NameField>,
     rotation: Choice<u32>,
     rotating: Vec<Retained<NSButton>>,
+    bins: Vec<Retained<NSButton>>,
     claude: Replies,
     codex: Replies,
     _actions: Vec<Retained<NSObject>>,
@@ -690,7 +718,7 @@ impl Contents {
         let rotation = make.choice(rotation_items(t, s.rotation), Change::Rotation);
         desktops.row(&(t.field)(t.rotation), &rotation.button);
         // A row for each desktop: whether it takes turns, its name, and arrows to move it.
-        let (mut rotating, mut names, mut rows) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut rotating, mut names, mut bins, mut rows) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let all_rows = Rows::default();
         for (i, name) in s.desktops.iter().enumerate() {
             let turns = make.toggle("", move |on| Change::Rotating(i, on));
@@ -698,12 +726,15 @@ impl Contents {
             let name = make.name(i, name);
             let up = make.arrow(i, -1, t.move_up, i > 0, &all_rows);
             let down = make.arrow(i, 1, t.move_down, i + 1 < s.desktops.len(), &all_rows);
-            let row = NSStackView::stackViewWithViews(&NSArray::from_slice(&[&*turns as &NSView, &name.field, &up, &down]), mtm);
+            let bin = make.bin(i, t);
+            show_bin(&bin, t, s, i);
+            let row = NSStackView::stackViewWithViews(&NSArray::from_slice(&[&*turns as &NSView, &name.field, &up, &down, &bin]), mtm);
             row.setSpacing(0.0);
             row.setCustomSpacing_afterView(LIST_GAP, &turns);
             row.setCustomSpacing_afterView(LIST_GAP, &name.field);
             rotating.push(turns);
             names.push(name);
+            bins.push(bin);
             rows.push(row);
         }
         desktops.tall_row(&(t.field)(t.settings_desktops), &list(mtm, &rows), 1.0 + LIST_INSET + LIST_ROW / 2.0);
@@ -752,6 +783,7 @@ impl Contents {
             names,
             rotation,
             rotating,
+            bins,
             claude,
             codex,
             _actions: make.actions,
@@ -789,6 +821,9 @@ impl Contents {
         }
         for (i, desktop) in self.rotating.iter().enumerate() {
             check(desktop, s.rotating.get(i).copied().unwrap_or(true));
+        }
+        for (i, bin) in self.bins.iter().enumerate() {
+            show_bin(bin, t, s, i);
         }
         self.claude.show(s.claude);
         self.codex.show(s.codex);

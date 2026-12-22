@@ -11,7 +11,7 @@
 
 use crate::desktop::{self, Desktop};
 use crate::i18n::Lang;
-use crate::layout::Layouts;
+use crate::layout::{Layouts, Preset};
 use crate::platform;
 use crate::theme::Mode;
 use serde::{Deserialize, Serialize};
@@ -407,11 +407,19 @@ impl Settings {
     }
 
     /// Brings settings an earlier version wrote up to date: FleetStrip's own
-    /// desktops, while unchanged, were named in Chinese when that was the language.
+    /// desktops, while unchanged, were named in Chinese when that was the
+    /// language; once changed, they were not marked as FleetStrip's own, so
+    /// the first with each preset is taken for it.
     fn updated(mut self) -> Self {
         if self.desktops.is_empty() {
             if let Some((_, name)) = desktop::FORMER_NAMES.iter().find(|(former, _)| *former == self.current_desktop) {
                 self.current_desktop = name.to_string();
+            }
+        } else if !self.desktops.iter().any(|d| d.builtin) {
+            for preset in [Preset::Fleet, Preset::Alone] {
+                if let Some(d) = self.desktops.iter_mut().find(|d| d.preset == Some(preset)) {
+                    d.builtin = true;
+                }
             }
         }
         self
@@ -634,6 +642,18 @@ mod tests {
         // Desktops of the user's own keep their names, Chinese or not.
         assert_eq!(chose("current_desktop = \"本机\"\n[[desktops]]\nname = \"本机\"\n"), "本机");
         assert_eq!(chose("current_desktop = \"天气\"\n"), "天气");
+    }
+
+    #[test]
+    fn fleetstrip_s_own_desktops_written_by_an_earlier_version_are_known() {
+        let text = "[[desktops]]\nname = \"Photos\"\n\n[[desktops]]\nname = \"本机\"\npreset = \"alone\"\n\n\
+                    [[desktops]]\nname = \"机群 ff\"\npreset = \"fleet\"\n\n[[desktops]]\nname = \"Copy\"\npreset = \"alone\"\n";
+        let own: Vec<bool> = parse(text).unwrap().desktops.iter().map(|d| d.builtin).collect();
+        assert_eq!(own, [false, true, true, false]);
+        // Marked once, the marks are kept as they are.
+        let marked = text.replace("name = \"Copy\"\n", "name = \"Copy\"\nbuiltin = true\n");
+        let own: Vec<bool> = parse(&marked).unwrap().desktops.iter().map(|d| d.builtin).collect();
+        assert_eq!(own, [false, false, false, true]);
     }
 
     #[test]

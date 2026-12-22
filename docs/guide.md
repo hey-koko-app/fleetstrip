@@ -101,7 +101,8 @@ bottom-right corner: drag the dot to make the window 75%, 50% or 25%.
 - **Desktops**: a list with a line for each desktop, which scrolls when there
   are many. Check the desktops that take turns; click a name to change it, and
   press Return or click elsewhere to keep it, or Esc to leave it as it was; the
-  arrows move a desktop up or down.
+  arrows move a desktop up or down, and the bin deletes it, after asking.
+  FleetStrip's own two cannot be deleted.
 
 **Notifications**
 
@@ -236,8 +237,10 @@ one for a folder of photos.
 - **Add** one with **Desktop ▸ New Desktop…** in the menu: it starts empty and
   opens in the editor, to add widgets to it.
 - **Copy, rename, remove and reorder** desktops while editing a layout, in the
-  right-click menu's **Desktop** submenu, which can add one too. Rename and
-  reorder them in the settings window's **Desktops** tab as well.
+  right-click menu's **Desktop** submenu, which can add one too. Rename,
+  reorder and delete them in the settings window's **Desktops** tab as well.
+  FleetStrip's own two, Fleet and This Mac, can be renamed and moved but not
+  deleted.
 
 ## Widgets and layouts
 

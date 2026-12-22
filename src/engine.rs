@@ -78,6 +78,8 @@ pub struct Status {
     /// Minutes each desktop shows before the next one's turn, 0 for never; and which take turns, in order.
     pub rotation: u32,
     pub rotating: Vec<bool>,
+    /// Which desktops are FleetStrip's own, which cannot be deleted.
+    pub builtin: Vec<bool>,
     pub codex: ReplySettings,
 }
 
@@ -140,6 +142,8 @@ enum Command {
     RenameDesktop(usize, String),
     /// Moves the desktop at this place one place earlier (-1) or later (1).
     MoveDesktop(usize, i32),
+    /// Deletes the desktop at this place, unless it is one of FleetStrip's own.
+    DeleteDesktop(usize),
     Stop,
 }
 
@@ -254,6 +258,10 @@ impl Engine {
                                 w.move_desktop(i, by);
                                 false
                             }
+                            Ok(Command::DeleteDesktop(i)) => {
+                                w.delete_desktop(i);
+                                true
+                            }
                             Ok(Command::Click(point)) => w.click(point),
                             Ok(Command::Claude(c)) => {
                                 w.change(|s| s.claude = c);
@@ -333,6 +341,11 @@ impl Engine {
     /// Moves the desktop at `index` one place earlier (`by` < 0) or later.
     pub fn move_desktop(&self, index: usize, by: i32) {
         let _ = self.tx.send(Command::MoveDesktop(index, by));
+    }
+
+    /// Deletes the desktop at `index`, unless it is one of FleetStrip's own.
+    pub fn delete_desktop(&self, index: usize) {
+        let _ = self.tx.send(Command::DeleteDesktop(index));
     }
 
     pub fn set_window(&self, kind: WindowKind) {
@@ -712,6 +725,23 @@ impl Worker {
         });
     }
 
+    /// Deletes the desktop at `index`, unless it is one of FleetStrip's own.
+    /// The one chosen stays chosen; if it is this one, the one after it is.
+    fn delete_desktop(&mut self, index: usize) {
+        if !desktop::deletable(&self.desktops, index) {
+            return;
+        }
+        let mut list = self.desktops.clone();
+        let here = self.current();
+        let kept = (here != index).then(|| list[here].name.clone());
+        let next = desktop::remove(&mut list, index);
+        let current = kept.unwrap_or_else(|| list[next].name.clone());
+        self.change(|s| {
+            *s.desktops_mut() = list;
+            s.current_desktop = current;
+        });
+    }
+
     /// Moves the desktop at `index` one place earlier (`by` < 0) or later. The
     /// one chosen stays chosen, and the one shown on show.
     fn move_desktop(&mut self, index: usize, by: i32) {
@@ -898,6 +928,7 @@ impl Worker {
             claude: s.claude,
             rotation: s.rotation.minutes,
             rotating: self.desktops.iter().map(|d| d.rotate).collect(),
+            builtin: self.desktops.iter().map(|d| d.builtin).collect(),
             codex: s.codex,
         }
     }

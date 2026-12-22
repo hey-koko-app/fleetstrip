@@ -18,6 +18,10 @@ pub struct Desktop {
     /// The built-in layouts it has until they are changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preset: Option<Preset>,
+    /// Whether it is one of the two FleetStrip comes with, which can be
+    /// renamed and moved but not deleted. A copy of one is not.
+    #[serde(default, skip_serializing_if = "is_no")]
+    pub builtin: bool,
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "layout::lenient")]
     pub strip: Option<Vec<Placed>>,
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "layout::lenient")]
@@ -37,10 +41,14 @@ fn is_yes(b: &bool) -> bool {
     *b
 }
 
+fn is_no(b: &bool) -> bool {
+    !*b
+}
+
 impl Desktop {
     /// A desktop with nothing on it.
     pub fn empty(name: &str) -> Self {
-        Self { name: name.into(), fallback: String::new(), preset: None, strip: None, standing: None, square: None, rotate: true }
+        Self { name: name.into(), fallback: String::new(), preset: None, builtin: false, strip: None, standing: None, square: None, rotate: true }
     }
 
     fn slot(&self, board: Board) -> &Option<Vec<Placed>> {
@@ -89,7 +97,7 @@ pub const FORMER_NAMES: [(&str, &str); 2] = [("机群", FLEET), ("本机", ALONE
 /// layouts an earlier version kept in `legacy`.
 pub fn builtin(fleet: &str, alone: &str, legacy: &Layouts) -> Vec<Desktop> {
     let make = |name: &str, preset: Preset, fallback: &str| {
-        let mut d = Desktop { preset: Some(preset), fallback: fallback.into(), ..Desktop::empty(name) };
+        let mut d = Desktop { preset: Some(preset), fallback: fallback.into(), builtin: true, ..Desktop::empty(name) };
         for board in Board::ALL {
             d.set(board, legacy.get(board, preset));
         }
@@ -153,6 +161,7 @@ pub fn unique(desktops: &[Desktop], name: &str, skip: Option<usize>) -> String {
 /// Adds `desktop` after the one at `after`, with a name no other has. Returns its index.
 pub fn add(desktops: &mut Vec<Desktop>, after: usize, mut desktop: Desktop) -> usize {
     desktop.name = unique(desktops, desktop.name.trim(), None);
+    desktop.builtin = false;
     let at = (after + 1).min(desktops.len());
     desktops.insert(at, desktop);
     at
@@ -175,10 +184,15 @@ pub fn rename(desktops: &mut [Desktop], index: usize, name: &str) -> bool {
     true
 }
 
-/// Removes a desktop, never the last one; fallbacks to it are dropped.
+/// Whether the desktop at `index` can be deleted: not one of FleetStrip's own, nor the last one.
+pub fn deletable(desktops: &[Desktop], index: usize) -> bool {
+    desktops.len() > 1 && desktops.get(index).is_some_and(|d| !d.builtin)
+}
+
+/// Removes a desktop, if it can be deleted; fallbacks to it are dropped.
 /// Returns the index of the desktop to show instead.
 pub fn remove(desktops: &mut Vec<Desktop>, index: usize) -> usize {
-    if desktops.len() <= 1 || index >= desktops.len() {
+    if !deletable(desktops, index) {
         return index.min(desktops.len().saturating_sub(1));
     }
     let gone = desktops.remove(index);
@@ -282,7 +296,7 @@ mod tests {
         d.push(photos);
         let file = File { desktops: d };
         let text = toml::to_string(&file).unwrap();
-        assert!(text.contains("[[desktops]]\nname = \"Fleet\"\nfallback = \"This Mac\"\npreset = \"fleet\""), "{text}");
+        assert!(text.contains("[[desktops]]\nname = \"Fleet\"\nfallback = \"This Mac\"\npreset = \"fleet\"\nbuiltin = true"), "{text}");
         assert!(text.contains("[[desktops.strip]]\nwidget = \"stocks\""), "{text}");
         // Options at their defaults are left out.
         assert!(text.contains("path = \"~/Pictures/Panel\"\nat = [0, 0]"), "{text}");
@@ -345,13 +359,25 @@ mod tests {
         assert_eq!(d[0].fallback, "Mac");
         set_fallback(&mut d, 0, Some(0));
         assert_eq!(d[0].fallback, "");
-        // Removing Mac drops Fleet's fallback to it.
-        assert_eq!(remove(&mut d, 2), 1);
-        assert_eq!(d[1].fallback, "");
-        assert_eq!(remove(&mut d, 1), 0);
-        // The last one stays.
+        // Mac, This Mac renamed, is FleetStrip's own and stays; Mac 2, added, goes.
+        assert!(!deletable(&d, 2) && deletable(&d, 0));
+        assert_eq!(remove(&mut d, 2), 2);
+        assert_eq!(d.len(), 3);
+        // Removing Mac 2 drops Fleet's fallback to it.
+        set_fallback(&mut d, 1, Some(0));
         assert_eq!(remove(&mut d, 0), 0);
-        assert_eq!(d.len(), 1);
+        assert_eq!((d[0].name.as_str(), d[0].fallback.as_str()), ("Fleet", ""));
+        // FleetStrip's own two stay, and so does the last one of a user's own.
+        assert_eq!(remove(&mut d, 0), 0);
+        assert_eq!(d.len(), 2);
+        let mut one = vec![Desktop::empty("A")];
+        assert!(!deletable(&one, 0));
+        remove(&mut one, 0);
+        assert_eq!(one.len(), 1);
+        // A copy of one of FleetStrip's own is the user's.
+        let copy = d[0].clone();
+        let i = add(&mut d, 0, copy);
+        assert!(d[0].builtin && !d[i].builtin && deletable(&d, i));
     }
 
     #[test]

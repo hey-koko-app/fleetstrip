@@ -414,7 +414,7 @@ fn edit_menu(t: &Strings, e: &Editor, target: Target, units: &[String], desktops
         &item(t.new_desktop, true, Action::NewDesktop),
         &item(t.duplicate_desktop, true, Action::DuplicateDesktop),
         &item(t.rename_desktop, true, Action::RenameDesktop),
-        &item(t.delete_desktop, many, Action::DeleteDesktop),
+        &item(t.delete_desktop, desktop::deletable(desktops, here), Action::DeleteDesktop),
         &PredefinedMenuItem::separator(),
         &item(t.move_desktop_left, here > 0, Action::MoveDesktop(-1)),
         &item(t.move_desktop_right, here + 1 < desktops.len(), Action::MoveDesktop(1)),
@@ -781,7 +781,7 @@ pub fn run() -> ! {
                         Action::DeleteDesktop => {
                             let here = ed.editor.desktop;
                             let title = (t.delete_desktop_title)(&ed.desktops[here].name);
-                            if ed.desktops.len() > 1 && platform::confirm(&title, t.delete_desktop_message, t.delete, t.cancel) {
+                            if desktop::deletable(&ed.desktops, here) && platform::confirm(&title, t.delete_desktop_message, t.delete, t.cancel) {
                                 let i = desktop::remove(&mut ed.desktops, here);
                                 edit_desktop(ed, eng, i);
                             }
@@ -945,6 +945,29 @@ fn change_setting(change: Change, eng: &Engine, s: &Status, editing: Option<&mut
             }
             None => eng.move_desktop(i, by),
         },
+        Change::DeleteDesktop(i) => {
+            let t = s.lang.strings();
+            let Some(name) = s.desktops.get(i) else { return };
+            if s.builtin.get(i) != Some(&false) || !platform::confirm(&(t.delete_desktop_title)(name), t.delete_desktop_message, t.delete, t.cancel) {
+                return;
+            }
+            match editing {
+                Some(ed) if desktop::deletable(&ed.desktops, i) => {
+                    // The desktop edited stays the one edited, unless it is the one deleted.
+                    let (here, edited) = (ed.editor.desktop, ed.desktops[ed.editor.desktop].name.clone());
+                    let next = desktop::remove(&mut ed.desktops, i);
+                    if i == here {
+                        edit_desktop(ed, eng, next);
+                        eng.edit(Some((ed.editor.view(), ed.fraction)));
+                    } else {
+                        ed.editor.desktop = desktop::find(&ed.desktops, &edited);
+                        keep(eng, ed);
+                    }
+                }
+                Some(_) => {}
+                None => eng.delete_desktop(i),
+            }
+        }
         Change::Claude(c) => {
             if c.notify && !s.claude.notify {
                 platform::ask_to_notify();
