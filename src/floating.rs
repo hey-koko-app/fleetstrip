@@ -27,6 +27,8 @@ pub enum Event {
     Pointer(Pointer, (f64, f64)),
     /// A swipe or a turn of the wheel, not while editing: to the next desktop (1) or the one before (-1).
     Swipe(i32),
+    /// While a layout is edited: its close button was clicked, to stop editing.
+    Close,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +44,10 @@ pub enum Pointer {
 pub const SNAP: f64 = 24.0;
 /// Space left between a snapped window and the edge.
 pub const GAP: f64 = 8.0;
+/// How wide the close button is while a layout is edited, in points. It
+/// sits on the window's top-right corner, half outside the window, so it
+/// covers no widget's own close button.
+pub const CLOSE: f64 = 28.0;
 /// Corner radius at full size: the cards' radius plus the margin around them,
 /// so the window's corners follow the cards inside.
 const CORNER: f64 = 38.0;
@@ -93,6 +99,13 @@ pub fn edit_fraction(picture: (u32, u32), area: Frame) -> f64 {
     let (w, h) = (picture.0 as f64, picture.1 as f64);
     let most: f64 = if w.max(h) <= 400.0 { 1.0 } else { 0.75 };
     most.min((area.w - 2.0 * GAP) / w).min((area.h - 2.0 * GAP) / h)
+}
+
+/// The part of `area` a window whose layout is edited may take: room for the
+/// close button hanging over its corner is left at the far end of each axis,
+/// the top and the right where y grows upward, as on macOS.
+pub fn edit_area(area: Frame) -> Frame {
+    Frame { w: area.w - CLOSE / 2.0, h: area.h - CLOSE / 2.0, ..area }
 }
 
 /// The window's corner radius at `fraction` of the picture's size.
@@ -168,6 +181,8 @@ mod tests {
         assert_eq!(edit_fraction((400, 400), AREA), 1.0);
         let standing = edit_fraction((400, 1920), AREA);
         assert!(1920.0 * standing <= AREA.h - 2.0 * GAP && standing > 0.4);
+        // The close button on the corner leaves a 1470-point screen just room enough.
+        assert_eq!(edit_fraction((1920, 400), edit_area(AREA)), 0.75);
     }
 
     #[test]

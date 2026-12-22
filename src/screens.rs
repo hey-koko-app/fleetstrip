@@ -214,6 +214,48 @@ pub fn overlay(c: &mut Canvas, view: &EditView, rects: &[Rect]) {
     }
 }
 
+/// The button that stops editing, on the floating window's top-right corner:
+/// a widget's close button, larger, `floating::CLOSE` points across and drawn
+/// at `scale` pixels per point, with a ring in the window's border colour so
+/// it stands apart from what is behind it. Red while `lit`, under the mouse.
+pub fn close_badge(th: &crate::theme::Theme, lit: bool, scale: f32) -> Option<tiny_skia::Pixmap> {
+    use crate::theme::Rgba;
+    use tiny_skia::{FillRule, LineCap, Paint, PathBuilder, Pixmap, Stroke, Transform};
+    let size = crate::floating::CLOSE as f32;
+    let px = (size * scale).round().max(1.0) as u32;
+    let mut p = Pixmap::new(px, px)?;
+    let t = Transform::from_scale(scale, scale);
+    let paint = |c: Rgba| {
+        let mut p = Paint::default();
+        p.set_color(c.color());
+        p.anti_alias = true;
+        p
+    };
+    let mid = size / 2.0;
+    let disc = |p: &mut Pixmap, r: f32, c: Rgba| {
+        if let Some(path) = PathBuilder::from_circle(mid, mid, r) {
+            p.fill_path(&path, &paint(c), FillRule::Winding, t, None);
+        }
+    };
+    let (fill, mark) = if lit { (th.critical, Rgba::hex(0xFFFFFF)) } else { (th.ink3, th.card_bottom) };
+    disc(&mut p, mid - 0.5, th.card_bottom);
+    if let Some(path) = PathBuilder::from_circle(mid, mid, mid - 1.0) {
+        p.stroke_path(&path, &paint(th.outline), &Stroke { width: 1.0, ..Default::default() }, t, None);
+    }
+    disc(&mut p, mid - 4.0, fill);
+    let k = 4.0;
+    let mut pb = PathBuilder::new();
+    pb.move_to(mid - k, mid - k);
+    pb.line_to(mid + k, mid + k);
+    pb.move_to(mid - k, mid + k);
+    pb.line_to(mid + k, mid - k);
+    if let Some(path) = pb.finish() {
+        let stroke = Stroke { width: 2.0, line_cap: LineCap::Round, ..Default::default() };
+        p.stroke_path(&path, &paint(mark), &stroke, t, None);
+    }
+    Some(p)
+}
+
 // MARK: Desktops
 
 /// Over a picture with no widgets: how to add some.
@@ -356,6 +398,23 @@ mod tests {
         assert_eq!((s.until(), s.rects(&bigger, t + EDIT_SLIDE)), (None, bigger.rects()));
         s.next(Some(&a), Some(&EditView { desktop: 1, ..b.clone() }), t);
         assert_eq!(s.until(), None);
+    }
+
+    #[test]
+    fn the_close_badge_is_round_and_red_under_the_mouse() {
+        use crate::theme::{DARK, LIGHT};
+        for th in [&DARK, &LIGHT] {
+            let Some(off) = close_badge(th, false, 2.0) else { panic!("no badge") };
+            let Some(on) = close_badge(th, true, 2.0) else { panic!("no badge") };
+            assert_eq!((off.width(), off.height()), (56, 56));
+            // Clear past the round edge, so only the circle is seen.
+            assert_eq!(off.pixel(1, 1).map(|p| p.alpha()), Some(0));
+            // In the middle the cross; beside it the fill, grey and then red.
+            let fill = |p: &tiny_skia::Pixmap| p.pixel(28, 14).map(|p| (p.red(), p.green(), p.blue(), p.alpha()));
+            let rgb = |c: crate::theme::Rgba| ((c.r * 255.0).round() as u8, (c.g * 255.0).round() as u8, (c.b * 255.0).round() as u8, 255);
+            assert_eq!(fill(&off), Some(rgb(th.ink3)));
+            assert_eq!(fill(&on), Some(rgb(th.critical)));
+        }
     }
     use crate::metrics::LocalSnapshot;
     use crate::timefmt::LocalTime;

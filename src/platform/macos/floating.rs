@@ -7,7 +7,7 @@
 
 use crate::config::{WindowKind, WindowSettings};
 use crate::floating::{self, Event, Frame, Pointer};
-use crate::theme::Rgba;
+use crate::theme::{DARK, Theme};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
@@ -254,6 +254,127 @@ impl FloatView {
     }
 }
 
+struct CloseIvars {
+    /// Under the mouse, or pressed with the mouse still on it: drawn red.
+    lit: Cell<bool>,
+    /// The pictures' theme, which the button follows.
+    theme: Cell<&'static Theme>,
+    space: Option<CFRetained<CGColorSpace>>,
+    layer: Retained<CALayer>,
+    on_event: OnEvent,
+}
+
+define_class!(
+    // SAFETY: NSView has no subclassing requirements, and CloseView does not implement Drop.
+    #[unsafe(super(NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = CloseIvars]
+    /// The button that stops editing, in a small window of its own on the
+    /// floating window's top-right corner, half outside it.
+    struct CloseView;
+
+    impl CloseView {
+        #[unsafe(method(acceptsFirstMouse:))]
+        fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
+            true
+        }
+
+        #[unsafe(method(shouldDelayWindowOrderingForEvent:))]
+        fn should_delay_window_ordering(&self, _event: &NSEvent) -> bool {
+            true
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: &NSEvent) {
+            NSApplication::sharedApplication(self.mtm()).preventWindowOrdering();
+            self.light(self.on_it(event));
+        }
+
+        #[unsafe(method(mouseDragged:))]
+        fn mouse_dragged(&self, event: &NSEvent) {
+            self.light(self.on_it(event));
+        }
+
+        /// Let go on the button, not after sliding off it: editing stops.
+        #[unsafe(method(mouseUp:))]
+        fn mouse_up(&self, event: &NSEvent) {
+            if self.on_it(event) {
+                (self.ivars().on_event)(Event::Close);
+            }
+        }
+
+        #[unsafe(method(mouseEntered:))]
+        fn mouse_entered(&self, _event: &NSEvent) {
+            self.light(true);
+        }
+
+        #[unsafe(method(mouseExited:))]
+        fn mouse_exited(&self, _event: &NSEvent) {
+            self.light(false);
+        }
+
+        #[unsafe(method(viewDidChangeBackingProperties))]
+        fn backing_changed(&self) {
+            self.draw();
+        }
+    }
+);
+
+impl CloseView {
+    fn new(mtm: MainThreadMarker, on_event: OnEvent, space: Option<CFRetained<CGColorSpace>>) -> Retained<Self> {
+        let layer = CALayer::new();
+        // SAFETY: a plain property setter on a layer we own.
+        unsafe { layer.setContentsGravity(kCAGravityResize) };
+        let ivars = CloseIvars { lit: Cell::new(false), theme: Cell::new(&DARK), space, layer: layer.clone(), on_event };
+        let this = Self::alloc(mtm).set_ivars(ivars);
+        let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(floating::CLOSE, floating::CLOSE));
+        // SAFETY: NSView's designated initializer, on a freshly allocated view.
+        let view: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: rect] };
+        let options = NSTrackingAreaOptions::MouseEnteredAndExited | NSTrackingAreaOptions::ActiveAlways | NSTrackingAreaOptions::InVisibleRect;
+        let owner: &AnyObject = view.as_ref();
+        // SAFETY: the view owns the area and outlives it; no user info.
+        let area = unsafe {
+            NSTrackingArea::initWithRect_options_owner_userInfo(NSTrackingArea::alloc(), NSRect::ZERO, options, Some(owner), None)
+        };
+        view.addTrackingArea(&area);
+        view.setLayer(Some(&layer));
+        view.setWantsLayer(true);
+        view
+    }
+
+    /// Whether an event is on the round button, not in a corner beside it.
+    fn on_it(&self, event: &NSEvent) -> bool {
+        let p = self.convertPoint_fromView(event.locationInWindow(), None);
+        let b = self.bounds();
+        let (dx, dy) = (p.x - b.size.width / 2.0, p.y - b.size.height / 2.0);
+        (dx * dx + dy * dy).sqrt() <= floating::CLOSE / 2.0
+    }
+
+    fn light(&self, on: bool) {
+        if self.ivars().lit.replace(on) != on {
+            self.draw();
+        }
+    }
+
+    fn set_theme(&self, theme: &'static Theme) {
+        if !std::ptr::eq(self.ivars().theme.replace(theme), theme) {
+            self.draw();
+        }
+    }
+
+    fn draw(&self) {
+        let i = self.ivars();
+        let scale = self.window().map_or(2.0, |w| w.backingScaleFactor());
+        let Some(space) = &i.space else { return };
+        let Some(p) = crate::screens::close_badge(i.theme.get(), i.lit.get(), scale as f32) else { return };
+        let (w, h) = (p.width(), p.height());
+        let Some(picture) = image(space, p.take(), w, h, false) else { return };
+        let object: &AnyObject = AsRef::<CFType>::as_ref(&*picture).as_ref();
+        // SAFETY: a CGImage is what a layer's contents take.
+        at_once(|| unsafe { i.layer.setContents(Some(object)) });
+    }
+}
+
 fn frame(r: NSRect) -> Frame {
     Frame::new(r.origin.x, r.origin.y, r.size.width, r.size.height)
 }
@@ -298,8 +419,8 @@ fn placed(mtm: MainThreadMarker, saved: Option<(i32, i32)>, w: f64, h: f64) -> F
     }
 }
 
-/// An opaque RGBA picture as a CGImage, without copying the pixels.
-fn image(space: &CGColorSpace, rgba: Vec<u8>, width: u32, height: u32) -> Option<CFRetained<CGImage>> {
+/// A premultiplied RGBA picture as a CGImage, without copying the pixels.
+fn image(space: &CGColorSpace, rgba: Vec<u8>, width: u32, height: u32, opaque: bool) -> Option<CFRetained<CGImage>> {
     let (w, h) = (width as usize, height as usize);
     if rgba.len() != w * h * 4 {
         return None;
@@ -315,8 +436,9 @@ fn image(space: &CGColorSpace, rgba: Vec<u8>, width: u32, height: u32) -> Option
     // SAFETY: the provider owns the box from here and frees it through `release`.
     // If it cannot be made the box is leaked, which only happens when memory runs out.
     let provider = unsafe { CGDataProvider::with_data(info, data, len, Some(release)) }?;
-    // The alpha byte is ignored: the picture is opaque, which is cheaper to composite.
-    let info = CGBitmapInfo(CGImageAlphaInfo::NoneSkipLast.0);
+    // An opaque picture's alpha byte is ignored, which is cheaper to composite.
+    let alpha = if opaque { CGImageAlphaInfo::NoneSkipLast } else { CGImageAlphaInfo::PremultipliedLast };
+    let info = CGBitmapInfo(alpha.0);
     // SAFETY: the sizes describe the buffer exactly; no decode array.
     unsafe {
         CGImage::new(
@@ -355,8 +477,11 @@ struct Panel {
     shown: (WindowKind, u32),
     /// The shadow follows the corners once the first picture is in.
     shadow_stale: bool,
-    /// The border's colour, which follows the pictures' theme.
-    outline: Option<Rgba>,
+    /// The pictures' theme, which the border follows.
+    theme: Option<&'static Theme>,
+    /// The close button's window, on the corner while a layout is edited.
+    close: Retained<NSPanel>,
+    close_view: Retained<CloseView>,
 }
 
 impl Panel {
@@ -373,6 +498,28 @@ impl Panel {
                 self.window.orderFrontRegardless();
             }
         }
+        // The close button stays with it, above it.
+        self.close.setLevel(self.window.level());
+    }
+
+    /// Puts the close button on the window's top-right corner, half outside it.
+    fn show_close(&self) {
+        let (f, s) = (self.window.frame(), floating::CLOSE);
+        let corner = NSPoint::new(f.origin.x + f.size.width - s / 2.0, f.origin.y + f.size.height - s / 2.0);
+        self.close.setFrame_display(NSRect::new(corner, NSSize::new(s, s)), false);
+        if self.close.parentWindow().is_none() {
+            // SAFETY: the panel keeps both windows, which are never closed, only ordered out.
+            unsafe { self.window.addChildWindow_ordered(&self.close, NSWindowOrderingMode::Above) };
+        }
+        self.close_view.draw();
+    }
+
+    fn hide_close(&self) {
+        if self.close.parentWindow().is_some() {
+            self.window.removeChildWindow(&self.close);
+        }
+        self.close.orderOut(None);
+        self.close_view.ivars().lit.set(false);
     }
 }
 
@@ -447,7 +594,23 @@ impl FloatingWindow {
         view.setLayer(Some(&root));
         view.setWantsLayer(true);
         window.setContentView(Some(&view));
-        Panel { window, view, layer, shown: (WindowKind::Off, 0), shadow_stale: true, outline: None }
+
+        let size = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(floating::CLOSE, floating::CLOSE));
+        let close = NSPanel::initWithContentRect_styleMask_backing_defer(NSPanel::alloc(mtm), size, style, NSBackingStoreType::Buffered, false);
+        // SAFETY: as for the window, kept and only ordered out.
+        unsafe { close.setReleasedWhenClosed(false) };
+        close.setFloatingPanel(true);
+        close.setHidesOnDeactivate(false);
+        close.setBecomesKeyOnlyIfNeeded(true);
+        close.setCollectionBehavior(window.collectionBehavior());
+        close.setColorSpace(Some(&NSColorSpace::sRGBColorSpace()));
+        close.setOpaque(false);
+        close.setBackgroundColor(Some(&NSColor::clearColor()));
+        close.setHasShadow(true);
+        close.setAnimationBehavior(NSWindowAnimationBehavior::None);
+        let close_view = CloseView::new(mtm, self.on_event.clone(), self.space.clone());
+        close.setContentView(Some(&close_view));
+        Panel { window, view, layer, shown: (WindowKind::Off, 0), shadow_stale: true, theme: None, close, close_view }
     }
 
     /// Keeps the window right under the one with this number, or with None above all others again.
@@ -524,6 +687,7 @@ impl FloatingWindow {
             let Some(before) = self.editing.take() else { return 1.0 };
             if let Some(p) = self.panel.as_mut() {
                 p.view.ivars().editing.set(false);
+                p.hide_close();
                 p.window.orderOut(None);
                 // SAFETY: clearing the contents lets the last picture go.
                 at_once(|| unsafe { p.layer.setContents(None) });
@@ -554,6 +718,7 @@ impl FloatingWindow {
         let area = screen_at(self.mtm, NSPoint::new(cx, cy))
             .or_else(|| screens(self.mtm).into_iter().next())
             .map_or(Frame::new(0.0, 0.0, w as f64, h as f64), |sc| frame(sc.visibleFrame()));
+        let area = floating::edit_area(area);
         let fraction = floating::edit_fraction((w, h), area);
         let (fw, fh) = (w as f64 * fraction, h as f64 * fraction);
         let f = floating::snap(Frame::new(cx - fw / 2.0, cy - fh / 2.0, fw, fh), area);
@@ -569,19 +734,21 @@ impl FloatingWindow {
             panel.layer.setCornerRadius(floating::corner_at(fraction));
         });
         panel.bring_up(self.under);
+        panel.show_close();
         (self.on_event)(Event::Backing(panel.window.backingScaleFactor()));
         fraction
     }
 
-    pub fn show_picture(&mut self, rgba: Vec<u8>, width: u32, height: u32, outline: Rgba) {
+    pub fn show_picture(&mut self, rgba: Vec<u8>, width: u32, height: u32, theme: &'static Theme) {
         let (Some(panel), Some(space)) = (&mut self.panel, &self.space) else { return };
         // A picture still on its way when the window was hidden.
         if panel.shown.0 == WindowKind::Off {
             return;
         }
-        let Some(picture) = image(space, rgba, width, height) else { return };
+        let Some(picture) = image(space, rgba, width, height, true) else { return };
         let object: &AnyObject = AsRef::<CFType>::as_ref(&*picture).as_ref();
-        let border = (panel.outline != Some(outline)).then(|| {
+        let outline = theme.outline;
+        let border = (!panel.theme.is_some_and(|t| std::ptr::eq(t, theme))).then(|| {
             CGColor::new_srgb(outline.r as f64, outline.g as f64, outline.b as f64, outline.a as f64)
         });
         at_once(|| {
@@ -594,7 +761,8 @@ impl FloatingWindow {
                 panel.layer.setBorderWidth(OUTLINE);
             }
         });
-        panel.outline = Some(outline);
+        panel.theme = Some(theme);
+        panel.close_view.set_theme(theme);
         if panel.shadow_stale {
             panel.window.invalidateShadow();
             panel.shadow_stale = false;

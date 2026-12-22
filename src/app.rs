@@ -554,7 +554,7 @@ pub fn run() -> ! {
                 }
                 status = Some(s);
             }
-            Event::UserEvent(UserEvent::Frame(f)) => window.show_picture(f.rgba, f.width, f.height, f.outline),
+            Event::UserEvent(UserEvent::Frame(f)) => window.show_picture(f.rgba, f.width, f.height, f.theme),
             Event::UserEvent(UserEvent::Replied(r)) => {
                 let t = lang.strings();
                 if r.notify {
@@ -565,6 +565,11 @@ pub fn run() -> ! {
                 }
                 if r.sound {
                     platform::play_sound();
+                }
+            }
+            Event::UserEvent(UserEvent::Window(floating::Event::Close)) => {
+                if let (Some(eng), true) = (&engine, editing.is_some()) {
+                    stop_editing(&mut editing, eng, &mut window, &items, lang.strings());
                 }
             }
             Event::UserEvent(UserEvent::Window(e)) => {
@@ -615,6 +620,7 @@ pub fn run() -> ! {
                     (floating::Event::Pointer(..), None) => {}
                     (floating::Event::Swipe(by), None) => eng.switch(Move::By(by)),
                     (floating::Event::Swipe(_), Some(_)) => {}
+                    (floating::Event::Close, _) => {}
                 }
             }
             Event::UserEvent(UserEvent::Setting(change)) => {

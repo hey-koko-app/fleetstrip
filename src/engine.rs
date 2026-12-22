@@ -21,7 +21,7 @@ use crate::panel::trofeo::{Identity, TrofeoPanel};
 use crate::platform;
 use crate::render::Canvas;
 use crate::screens::{self, EditView};
-use crate::theme::{Mode, Rgba, Theme};
+use crate::theme::{Mode, Theme};
 use crate::timefmt::LocalTime;
 use crate::widgets::Data;
 use std::collections::HashMap;
@@ -91,12 +91,12 @@ pub struct Replies {
 }
 
 /// A picture for the floating window: premultiplied RGBA, opaque, with the
-/// colour of the window's border in the same theme.
+/// theme it is drawn in, for the window's border and its close button.
 pub struct Frame {
     pub rgba: Vec<u8>,
     pub width: u32,
     pub height: u32,
-    pub outline: Rgba,
+    pub theme: &'static Theme,
 }
 
 /// Which desktop to choose: one by its place, or the one so many steps on from the one shown.
@@ -1194,7 +1194,7 @@ impl Worker {
         let edit = self.edit.as_ref().map(|(v, _)| v.clone());
         let frame = |c: &Canvas| {
             let p = &c.pixmap;
-            Frame { rgba: p.data().to_vec(), width: p.width(), height: p.height(), outline: c.theme().outline }
+            Frame { rgba: p.data().to_vec(), width: p.width(), height: p.height(), theme: c.theme() }
         };
         let picture = if shared {
             let mut canvas = std::mem::replace(&mut self.canvas, Err(String::new()));
