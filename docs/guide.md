@@ -85,7 +85,7 @@ Choose **Settings…** in the menu. Every change applies at once.
 
 - **Show**: off, the strip (the panel's picture) or a square.
 - **Size**: 75%, 50% or 25% of 1920 × 400 or 400 × 400 points.
-- **Opacity**: 100% (the default), 75%, 50% or 25%. Less, and what is under the
+- **Opacity**: 100% (the default), 75% or 50%. Less, and what is under the
   window shows through. While you edit a layout the window is always opaque.
 
 The window stays above other windows, except the settings window while you use
@@ -125,7 +125,7 @@ smooth_video = true          # false: videos at 10 frames a second, colour kept 
 [window]
 show = "off"           # off, strip, square
 size = 50              # 75, 50, 25
-opacity = 100          # 100, 75, 50, 25: less shows what is under the window
+opacity = 100          # 100, 75, 50: less shows what is under the window
 ```
 
 The settings for single widgets are with each widget below.

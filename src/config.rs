@@ -304,7 +304,7 @@ pub struct WindowSettings {
     pub last: WindowKind,
     /// Percent of the picture's size in points (1920 x 400 or 400 x 400): 75, 50 or 25.
     pub size: u32,
-    /// How opaque it is, in percent: 100, 75, 50 or 25. Less, and what is under it shows through.
+    /// How opaque it is, in percent: 100, 75 or 50. Less, and what is under it shows through.
     pub opacity: u32,
     /// Top-left corner where the window was left, in points from the top left
     /// of the main screen. None until it is first moved.
@@ -314,7 +314,7 @@ pub struct WindowSettings {
 
 impl WindowSettings {
     pub const SIZES: [u32; 3] = [75, 50, 25];
-    pub const OPACITIES: [u32; 4] = [100, 75, 50, 25];
+    pub const OPACITIES: [u32; 3] = [100, 75, 50];
 
     /// The opacity in percent, the nearest allowed one for a value typed by hand.
     pub fn opacity(&self) -> u32 {
@@ -714,10 +714,10 @@ mod tests {
     fn the_window_is_opaque_unless_said_otherwise() {
         let of = |text: &str| toml::from_str::<Settings>(text).unwrap().window.opacity();
         assert_eq!(of("[window]\nshow = \"strip\"\n"), 100);
-        assert_eq!(of("[window]\nopacity = 25\n"), 25);
-        // Never quite invisible, whatever is typed.
-        assert_eq!(of("[window]\nopacity = 0\n"), 25);
+        assert_eq!(of("[window]\nopacity = 75\n"), 75);
         assert_eq!(of("[window]\nopacity = 60\n"), 50);
+        // Never too faint to read, whatever is typed.
+        assert_eq!(of("[window]\nopacity = 0\n"), 50);
     }
 
     #[test]
