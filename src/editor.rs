@@ -98,12 +98,15 @@ impl Editor {
     /// The mouse moved over the picture, or left it (None). Returns true if
     /// what it is over changed.
     pub fn hover(&mut self, point: Option<(f32, f32)>) -> bool {
-        let next = point.map(|(x, y)| match (self.close_at(x, y), self.handle_at(x, y)) {
-            (Some(i), _) => Hover::Close(i),
-            (None, Some(i)) => Hover::Handle(i),
-            (None, None) => match self.target(x, y) {
-                Target::Widget(i) => Hover::Widget(i),
-                Target::Cell(cell) => Hover::Cell(cell),
+        let next = point.and_then(|(x, y)| match (self.close_at(x, y), self.handle_at(x, y), self.card_at(x, y)) {
+            (Some(i), _, _) => Some(Hover::Close(i)),
+            (None, Some(i), _) => Some(Hover::Handle(i)),
+            (None, None, Some(i)) => Some(Hover::Widget(i)),
+            // Off the cards, where a press moves the window: a free cell
+            // lights, the space round a card does not.
+            (None, None, None) => match self.target(x, y) {
+                Target::Cell(cell) => Some(Hover::Cell(cell)),
+                Target::Widget(_) => None,
             },
         });
         let changed = next != self.hover;
@@ -118,6 +121,11 @@ impl Editor {
             let (dx, dy) = (x - (r.max_x() - 13.0), y - (r.max_y() - 13.0));
             dx * dx + dy * dy <= HANDLE_REACH * HANDLE_REACH
         })
+    }
+
+    /// The widget whose card is at (x, y), not the space round it.
+    fn card_at(&self, x: f32, y: f32) -> Option<usize> {
+        self.items.iter().position(|p| self.board.rect(p.at, p.size).contains(x, y))
     }
 
     /// The widget whose close button is at (x, y).
@@ -138,25 +146,29 @@ impl Editor {
     }
 
     /// The mouse went down: on a widget's close button, takes hold of a
-    /// widget, or of its corner.
-    pub fn press(&mut self, x: f32, y: f32) {
+    /// widget, or of its corner. Returns false if it went down on none of
+    /// them: on a free cell, or between or round the cards, where the mouse
+    /// moves the window instead.
+    pub fn press(&mut self, x: f32, y: f32) -> bool {
         self.aside.clear();
         self.due = None;
         if let Some(index) = self.close_at(x, y) {
             self.grab = Some(Grab::Close { index, over: true });
-            return;
+            return true;
         }
         if let Some(index) = self.handle_at(x, y) {
             self.grab = Some(Grab::Resize { index, size: self.items[index].size });
             self.selected = Some(index);
-            return;
+            return true;
         }
         let cell = self.board.cell_at(x, y);
-        self.grab = layout::widget_at(&self.items, cell).map(|index| {
+        let index = self.card_at(x, y);
+        self.grab = index.map(|index| {
             let at = self.items[index].at;
-            Grab::Move { index, held: [cell[0] - at[0], cell[1] - at[1]], to: at }
+            Grab::Move { index, held: [cell[0].saturating_sub(at[0]), cell[1].saturating_sub(at[1])], to: at }
         });
-        self.selected = layout::widget_at(&self.items, cell);
+        self.selected = index;
+        index.is_some()
     }
 
     /// The mouse moved with the button down. Returns true if what is shown changed.
@@ -439,6 +451,31 @@ mod tests {
         e.release();
         assert!(e.hover(None));
         assert_eq!(e.view().hover, None);
+    }
+
+    #[test]
+    fn off_the_cards_the_mouse_holds_nothing() {
+        let mut e = editor();
+        let r = e.board.rect([4, 0], [2, 2]);
+        // In the gap left of the CPU, and in the margin above it: nothing
+        // lights, and a press there holds nothing, for the window to move.
+        for (x, y) in [(r.x - 3.0, r.mid_y()), (r.mid_x(), r.y - 3.0)] {
+            e.hover(Some((x, y)));
+            assert_eq!(e.view().hover, None);
+            assert!(!e.press(x, y));
+            assert_eq!(e.view().selected, None);
+            assert!(!e.drag(x + 200.0, y + 100.0));
+            assert!(!e.release());
+        }
+        // A free cell lights, but a press on it holds nothing either.
+        let (x, y) = middle(&e, [9, 3]);
+        e.hover(Some((x, y)));
+        assert_eq!(e.view().hover, Some(Hover::Cell([9, 3])));
+        assert!(!e.press(x, y));
+        // On the card, it holds the widget.
+        assert!(e.press(r.x + 3.0, r.mid_y()));
+        assert_eq!(e.view().selected, Some(1));
+        assert_eq!(e.items, editor().items);
     }
 
     #[test]

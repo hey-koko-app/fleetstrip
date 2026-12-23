@@ -193,6 +193,8 @@ impl FloatingWindow {
         1.0
     }
 
+    pub fn move_with_mouse(&mut self) {}
+
     pub fn show_picture(&mut self, _rgba: Vec<u8>, _width: u32, _height: u32, _theme: &'static crate::theme::Theme) {}
 
     pub fn hover(&mut self, _over: bool) {}

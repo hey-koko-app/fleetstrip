@@ -607,7 +607,10 @@ pub fn run() -> ! {
                             Pointer::Move => ed.editor.hover(Some((x, y))),
                             Pointer::Leave => ed.editor.hover(None),
                             Pointer::Down => {
-                                ed.editor.press(x, y);
+                                // On no widget: the window moves with the mouse instead.
+                                if !ed.editor.press(x, y) {
+                                    window.move_with_mouse();
+                                }
                                 true
                             }
                             Pointer::Drag => ed.editor.drag(x, y),

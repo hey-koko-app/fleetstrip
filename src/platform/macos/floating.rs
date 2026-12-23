@@ -1,7 +1,8 @@
 //! The floating window on macOS: a borderless panel above other windows and on
 //! every Space, which does not take the focus from the app in front. It shows
 //! the engine's pictures as the contents of its layer, and moves itself when
-//! dragged, snapping to the edges of the screen. With the mouse over it, a
+//! dragged, snapping to the edges of the screen; while a layout is edited,
+//! only when dragged where there is no widget. With the mouse over it, a
 //! close button shows on its top-right corner and a grip on its bottom-right
 //! one, which resizes it from one allowed size to the next and says so in a
 //! tool tip. A sideways swipe on
@@ -69,6 +70,9 @@ struct GripLook {
 
 struct Ivars {
     drag: Cell<Option<Drag>>,
+    /// While a layout is edited: where the mouse went down and the window
+    /// was, to move it from there if the press was on no widget.
+    pressed: Cell<Option<Drag>>,
     grip: RefCell<Option<GripLook>>,
     /// The mouse is on the grip, or holds it: drawn larger.
     grip_lit: Cell<bool>,
@@ -82,7 +86,8 @@ struct Ivars {
     swipe: Cell<(f64, bool)>,
     /// When the mouse's wheel last switched.
     wheel: Cell<Option<Instant>>,
-    /// A layout is being edited: the mouse works on it instead of moving the window.
+    /// A layout is being edited: the mouse works on it, and moves the window
+    /// only when it goes down on no widget.
     editing: Cell<bool>,
     on_event: OnEvent,
 }
@@ -116,6 +121,8 @@ define_class!(
                 return;
             }
             if self.ivars().editing.get() {
+                let origin = self.window().map(|w| w.frame().origin);
+                self.ivars().pressed.set(origin.map(|origin| Drag { mouse: NSEvent::mouseLocation(), origin, moved: false }));
                 (self.ivars().on_event)(Event::Pointer(Pointer::Down, self.point(event)));
                 return;
             }
@@ -138,7 +145,12 @@ define_class!(
         #[unsafe(method(mouseDragged:))]
         fn mouse_dragged(&self, event: &NSEvent) {
             if self.ivars().editing.get() {
-                (self.ivars().on_event)(Event::Pointer(Pointer::Drag, self.point(event)));
+                // Held on no widget: the window moves, leaving room for its close button.
+                if self.ivars().drag.get().is_some() {
+                    self.drag_window(floating::edit_area);
+                } else {
+                    (self.ivars().on_event)(Event::Pointer(Pointer::Drag, self.point(event)));
+                }
                 return;
             }
             if let (Some(mut r), Some(window)) = (self.ivars().resize.get(), self.window()) {
@@ -154,28 +166,15 @@ define_class!(
                 }
                 return;
             }
-            let (Some(mut drag), Some(window)) = (self.ivars().drag.get(), self.window()) else { return };
-            // Screen coordinates, so the window moving under the mouse does not feed back.
-            let mouse = NSEvent::mouseLocation();
-            let size = window.frame().size;
-            let wanted = Frame::new(
-                drag.origin.x + mouse.x - drag.mouse.x,
-                drag.origin.y + mouse.y - drag.mouse.y,
-                size.width,
-                size.height,
-            );
-            let to = match screen_at(self.mtm(), mouse) {
-                Some(screen) => floating::snap(wanted, frame(screen.visibleFrame())),
-                None => wanted,
-            };
-            window.setFrameOrigin(NSPoint::new(to.x, to.y));
-            drag.moved = true;
-            self.ivars().drag.set(Some(drag));
+            self.drag_window(|area| area);
         }
 
         #[unsafe(method(mouseUp:))]
         fn mouse_up(&self, event: &NSEvent) {
             if self.ivars().editing.get() {
+                // A window moved while editing stays only until editing ends: nothing to keep.
+                self.ivars().pressed.set(None);
+                self.ivars().drag.set(None);
                 (self.ivars().on_event)(Event::Pointer(Pointer::Up, self.point(event)));
                 return;
             }
@@ -255,6 +254,7 @@ impl FloatView {
     fn new(mtm: MainThreadMarker, on_event: OnEvent) -> Retained<Self> {
         let ivars = Ivars {
             drag: Cell::new(None),
+            pressed: Cell::new(None),
             grip: RefCell::new(None),
             grip_lit: Cell::new(false),
             resize: Cell::new(None),
@@ -327,6 +327,23 @@ impl FloatView {
         self.ivars().swipe.set((0.0, true));
         // The fingers went left (the deltas turned to the fingers' way are negative): the next.
         Some(if gone < 0.0 { 1 } else { -1 })
+    }
+
+    /// Moves the window after the mouse, which is held down, snapping to the
+    /// edges of the part of the screen that `room` leaves of its visible part.
+    fn drag_window(&self, room: fn(Frame) -> Frame) {
+        let (Some(mut drag), Some(window)) = (self.ivars().drag.get(), self.window()) else { return };
+        // Screen coordinates, so the window moving under the mouse does not feed back.
+        let mouse = NSEvent::mouseLocation();
+        let size = window.frame().size;
+        let wanted = Frame::new(drag.origin.x + mouse.x - drag.mouse.x, drag.origin.y + mouse.y - drag.mouse.y, size.width, size.height);
+        let to = match screen_at(self.mtm(), mouse) {
+            Some(screen) => floating::snap(wanted, room(frame(screen.visibleFrame()))),
+            None => wanted,
+        };
+        window.setFrameOrigin(NSPoint::new(to.x, to.y));
+        drag.moved = true;
+        self.ivars().drag.set(Some(drag));
     }
 
     /// Whether an event is on the grip in the bottom-right corner (the view's
@@ -1015,6 +1032,15 @@ impl FloatingWindow {
         let over = over && p.shown.0 != WindowKind::Off;
         if p.hover != over {
             p.show_controls(over);
+        }
+    }
+
+    /// While a layout is edited: the mouse went down on no widget, so the
+    /// window moves with it from where it went down, until it comes up.
+    pub fn move_with_mouse(&mut self) {
+        if let Some(p) = self.panel.as_ref().filter(|_| self.editing.is_some()) {
+            let ivars = p.view.ivars();
+            ivars.drag.set(ivars.pressed.take());
         }
     }
 
