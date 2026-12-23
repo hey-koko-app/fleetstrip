@@ -38,8 +38,8 @@ Options:
   at the size the README shows it at.
 
 The pictures in the README come from the `demo` and `demo-widgets` modes,
-drawn inside the panel's case, and from the `widget` mode, each widget alone
-and light only. The picture in the media widget is drawn by the snapshot
+drawn inside the panel's case, from the `widget` mode, each widget alone
+and light only, and from `make-icon`, the app icon at 256 pixels. The picture in the media widget is drawn by the snapshot
 itself, so no photograph is needed. They are kept as lossless WebP, about half
 the size of PNG, made with `cwebp` (`brew install webp`):
 
@@ -58,6 +58,8 @@ for f in $out/widget-*.png; do
   name=$(basename $f .png)
   cwebp -quiet -lossless -z 9 $f -o docs/images/widgets/${name#widget-}.webp
 done
+cargo run --release --example make-icon -- $out/FleetStrip.iconset
+cwebp -quiet -lossless -z 9 $out/FleetStrip.iconset/icon_128x128@2x.png -o docs/images/icon.webp
 ```
 
 A new widget gets its pictures from the same loop. It is drawn at 4 × 2 unless

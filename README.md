@@ -1,3 +1,5 @@
+<img src="docs/images/icon.webp" alt="FleetStrip's app icon: a wide screen with four bars" width="128">
+
 # FleetStrip
 
 A live status strip for your Mac and the machines around it. FleetStrip drives
