@@ -34,6 +34,17 @@ pub enum Event {
     Hover(bool),
     /// The window's bottom-right corner was dragged to this size, in percent.
     Resize(u32),
+    /// While a layout is edited: the resize button was clicked, not dragged,
+    /// for a menu of the sizes.
+    Sizes,
+}
+
+/// The round buttons on the window's right corners, each half outside it: to
+/// close it, or to stop editing; and, while a layout is edited, to resize it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Badge {
+    Close,
+    Resize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,10 +60,10 @@ pub enum Pointer {
 pub const SNAP: f64 = 24.0;
 /// Space left between a snapped window and the edge.
 pub const GAP: f64 = 8.0;
-/// How wide the close button is, in points. It sits on the window's top-right
-/// corner, half outside the window, so it covers no widget's own close button.
-/// It is there while a layout is edited, and while the mouse is over the window.
-pub const CLOSE: f64 = 28.0;
+/// How wide the buttons on the corners are, in points. They sit half outside
+/// the window, so they cover no widget's own close button or handle. The close
+/// button is there while a layout is edited, and while the mouse is over the window.
+pub const BADGE: f64 = 28.0;
 /// The grip on the window's bottom-right corner looks like the handle on a
 /// widget's corner in the layout editor, as that shows at 75%: a blue dot in
 /// a ring. These are their radii in points, and a little larger under the mouse.
@@ -107,19 +118,40 @@ pub fn corner_radius(s: &WindowSettings) -> f64 {
     CORNER * s.fraction()
 }
 
-/// The fraction of a picture's size the window shows it at while its layout is
-/// edited: large enough to work in, and inside `area`.
-pub fn edit_fraction(picture: (u32, u32), area: Frame) -> f64 {
-    let (w, h) = (picture.0 as f64, picture.1 as f64);
-    let most: f64 = if w.max(h) <= 400.0 { 1.0 } else { 0.75 };
-    most.min((area.w - 2.0 * GAP) / w).min((area.h - 2.0 * GAP) / h)
+/// The largest fraction of a picture's size that fits in `area`.
+fn room(picture: (u32, u32), area: Frame) -> f64 {
+    ((area.w - 2.0 * GAP) / picture.0 as f64).min((area.h - 2.0 * GAP) / picture.1 as f64)
 }
 
-/// The part of `area` a window whose layout is edited may take: room for the
-/// close button hanging over its corner is left at the far end of each axis,
-/// the top and the right where y grows upward, as on macOS.
+/// The sizes, in percent and the largest first, that a picture whose layout is
+/// edited can be shown at in `area`: those that fit, or all but fit, and
+/// always the smallest.
+pub fn edit_sizes(picture: (u32, u32), area: Frame) -> Vec<u32> {
+    let room = room(picture, area) * 100.0;
+    let sizes = WindowSettings::EDIT_SIZES;
+    let least = sizes[sizes.len() - 1];
+    sizes.into_iter().filter(|&s| s == least || room >= 0.95 * s as f64).collect()
+}
+
+/// The size, in percent, to edit a picture's layout at in `area`: the one
+/// `wished` for, or else one large enough to work in; a smaller one where that
+/// does not fit.
+pub fn edit_size(picture: (u32, u32), area: Frame, wished: Option<u32>) -> u32 {
+    let wished = wished.unwrap_or(if picture.0.max(picture.1) <= 400 { 100 } else { 75 });
+    let sizes = edit_sizes(picture, area);
+    sizes.iter().copied().find(|&s| s <= wished).unwrap_or(sizes[sizes.len() - 1])
+}
+
+/// The fraction of a picture's size the window shows it at while its layout is
+/// edited at `percent`: that, or a little less to stay inside `area`.
+pub fn edit_fraction(picture: (u32, u32), area: Frame, percent: u32) -> f64 {
+    (percent as f64 / 100.0).min(room(picture, area))
+}
+
+/// The part of `area` a window whose layout is edited may take: room is left
+/// on the right, above and below for the buttons hanging over its corners.
 pub fn edit_area(area: Frame) -> Frame {
-    Frame { w: area.w - CLOSE / 2.0, h: area.h - CLOSE / 2.0, ..area }
+    Frame { x: area.x, y: area.y + BADGE / 2.0, w: area.w - BADGE / 2.0, h: area.h - BADGE }
 }
 
 /// The window's corner radius at `fraction` of the picture's size.
@@ -136,14 +168,14 @@ pub fn grip_center(fraction: f64) -> f64 {
 }
 
 /// The size, in percent, a window resized from its corner takes when the mouse
-/// asks for `w` x `h` points: the allowed size nearest to it, for a picture of
+/// asks for `w` x `h` points: the one of `sizes` nearest to it, for a picture of
 /// `layout` units. Width and height count by how long each side is, so a strip
 /// goes mostly by its width and a square by both alike.
-pub fn size_for(layout: (u32, u32), w: f64, h: f64) -> u32 {
+pub fn size_for(layout: (u32, u32), w: f64, h: f64, sizes: &[u32]) -> u32 {
     let (lw, lh) = (layout.0 as f64, layout.1 as f64);
     // The fraction that best fits both sides: the drag seen along the picture's diagonal.
     let f = (w * lw + h * lh) / (lw * lw + lh * lh).max(1.0) * 100.0;
-    WindowSettings::SIZES.into_iter().min_by(|a, b| (*a as f64 - f).abs().total_cmp(&(*b as f64 - f).abs())).unwrap_or(50)
+    sizes.iter().copied().min_by(|a, b| (*a as f64 - f).abs().total_cmp(&(*b as f64 - f).abs())).unwrap_or(50)
 }
 
 /// One axis of `snap`: the window starts at `pos` and is `len` long; the area spans `lo..hi`.
@@ -210,12 +242,38 @@ mod tests {
 
     #[test]
     fn editing_shows_the_picture_large_but_on_the_screen() {
-        assert_eq!(edit_fraction((1920, 400), AREA), 0.75);
-        assert_eq!(edit_fraction((400, 400), AREA), 1.0);
-        let standing = edit_fraction((400, 1920), AREA);
-        assert!(1920.0 * standing <= AREA.h - 2.0 * GAP && standing > 0.4);
-        // The close button on the corner leaves a 1470-point screen just room enough.
-        assert_eq!(edit_fraction((1920, 400), edit_area(AREA)), 0.75);
+        let (strip, square, standing) = ((1920, 400), (400, 400), (400, 1920));
+        let shown = |picture, area, wished| edit_fraction(picture, area, edit_size(picture, area, wished));
+        // The buttons on the corners leave a 1470-point screen just room enough.
+        let area = edit_area(AREA);
+        assert_eq!(shown(strip, area, None), 0.75);
+        assert_eq!(shown(square, area, None), 1.0);
+        let f = shown(standing, area, None);
+        assert!(1920.0 * f <= area.h - 2.0 * GAP && f > 0.4);
+        // Every button stays on the screen, on each side it can hang over.
+        assert_eq!((area.x, area.y - AREA.y, AREA.w - area.w, AREA.h - area.h), (0.0, BADGE / 2.0, BADGE / 2.0, BADGE));
+    }
+
+    #[test]
+    fn a_layout_is_edited_at_a_size_the_screen_has_room_for() {
+        let (strip, square, standing) = ((1920, 400), (400, 400), (400, 1920));
+        let screen = |w, h| edit_area(Frame::new(0.0, 0.0, w, h));
+        assert_eq!(edit_sizes(strip, screen(2560.0, 1050.0)), [100, 75, 50]);
+        assert_eq!(edit_sizes(square, screen(1470.0, 900.0)), [100, 75, 50]);
+        assert_eq!(edit_sizes(strip, screen(1470.0, 900.0)), [75, 50]);
+        // All but the full size fits: offered, and shown as large as fits.
+        let hd = screen(1920.0, 1050.0);
+        assert_eq!(edit_sizes(strip, hd), [100, 75, 50]);
+        let f = edit_fraction(strip, hd, 100);
+        assert!(f < 1.0 && f > 0.95 && 1920.0 * f <= hd.w - 2.0 * GAP + 1e-9);
+        // Not even the smallest fits: that one, as large as fits.
+        assert_eq!(edit_sizes(standing, screen(1470.0, 900.0)), [50]);
+        assert!(edit_fraction(standing, screen(1470.0, 900.0), 50) < 0.5);
+        // The size wished for, or the next smaller one there is room for.
+        assert_eq!(edit_size(strip, hd, Some(100)), 100);
+        assert_eq!(edit_size(strip, screen(1470.0, 900.0), Some(100)), 75);
+        assert_eq!(edit_size(strip, hd, Some(50)), 50);
+        assert_eq!(edit_size(strip, hd, Some(10)), 50);
     }
 
     #[test]
@@ -233,21 +291,22 @@ mod tests {
 
     #[test]
     fn resizing_from_the_corner_takes_the_nearest_size() {
+        const SIZES: [u32; 3] = WindowSettings::SIZES;
         let strip = layout(WindowKind::Strip);
         let square = layout(WindowKind::Square);
-        assert_eq!(size_for(strip, 960.0, 200.0), 50);
+        assert_eq!(size_for(strip, 960.0, 200.0, &SIZES), 50);
         // A strip goes by its width: a little taller changes nothing.
-        assert_eq!(size_for(strip, 960.0, 260.0), 50);
-        assert_eq!(size_for(strip, 1300.0, 200.0), 75);
-        assert_eq!(size_for(strip, 2400.0, 500.0), 75);
-        assert_eq!(size_for(strip, 600.0, 120.0), 25);
+        assert_eq!(size_for(strip, 960.0, 260.0, &SIZES), 50);
+        assert_eq!(size_for(strip, 1300.0, 200.0, &SIZES), 75);
+        assert_eq!(size_for(strip, 2400.0, 500.0, &SIZES), 75);
+        assert_eq!(size_for(strip, 600.0, 120.0, &SIZES), 25);
         // Halfway between two sizes is the turning point.
-        assert_eq!(size_for(square, 245.0, 245.0), 50);
-        assert_eq!(size_for(square, 255.0, 255.0), 75);
+        assert_eq!(size_for(square, 245.0, 245.0, &SIZES), 50);
+        assert_eq!(size_for(square, 255.0, 255.0, &SIZES), 75);
         // A square counts both sides alike.
-        assert_eq!(size_for(square, 300.0, 100.0), 50);
+        assert_eq!(size_for(square, 300.0, 100.0, &SIZES), 50);
         // Dragged past the window's own corner.
-        assert_eq!(size_for(square, -40.0, -40.0), 25);
+        assert_eq!(size_for(square, -40.0, -40.0, &SIZES), 25);
     }
 
     #[test]

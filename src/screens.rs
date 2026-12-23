@@ -2,6 +2,7 @@
 //! editor shows over them, and a calibration picture. In either theme and any
 //! language of `i18n`.
 
+use crate::floating::Badge;
 use crate::i18n::Strings;
 use crate::layout::{self, Board, Placed, Widget};
 use crate::render::{Canvas, Rect, Style, Weight};
@@ -214,14 +215,15 @@ pub fn overlay(c: &mut Canvas, view: &EditView, rects: &[Rect]) {
     }
 }
 
-/// The button that stops editing, on the floating window's top-right corner:
-/// a widget's close button, larger, `floating::CLOSE` points across and drawn
-/// at `scale` pixels per point, with a ring in the window's border colour so
-/// it stands apart from what is behind it. Red while `lit`, under the mouse.
-pub fn close_badge(th: &crate::theme::Theme, lit: bool, scale: f32) -> Option<tiny_skia::Pixmap> {
+/// A button on a corner of the floating window: round like a widget's close
+/// button, but larger, `floating::BADGE` points across and drawn at `scale`
+/// pixels per point, with a ring in the window's border colour so it stands
+/// apart from what is behind it. A cross closes, and is red while `lit`, under
+/// the mouse; an arrow along the diagonal resizes, and is blue then.
+pub fn badge(kind: Badge, th: &crate::theme::Theme, lit: bool, scale: f32) -> Option<tiny_skia::Pixmap> {
     use crate::theme::Rgba;
     use tiny_skia::{FillRule, LineCap, Paint, PathBuilder, Pixmap, Stroke, Transform};
-    let size = crate::floating::CLOSE as f32;
+    let size = crate::floating::BADGE as f32;
     let px = (size * scale).round().max(1.0) as u32;
     let mut p = Pixmap::new(px, px)?;
     let t = Transform::from_scale(scale, scale);
@@ -237,7 +239,11 @@ pub fn close_badge(th: &crate::theme::Theme, lit: bool, scale: f32) -> Option<ti
             p.fill_path(&path, &paint(c), FillRule::Winding, t, None);
         }
     };
-    let (fill, mark) = if lit { (th.critical, Rgba::hex(0xFFFFFF)) } else { (th.ink3, th.card_bottom) };
+    let (fill, mark) = match (kind, lit) {
+        (_, false) => (th.ink3, th.card_bottom),
+        (Badge::Close, true) => (th.critical, Rgba::hex(0xFFFFFF)),
+        (Badge::Resize, true) => (th.cpu, Rgba::hex(0xFFFFFF)),
+    };
     disc(&mut p, mid - 0.5, th.card_bottom);
     if let Some(path) = PathBuilder::from_circle(mid, mid, mid - 1.0) {
         p.stroke_path(&path, &paint(th.outline), &Stroke { width: 1.0, ..Default::default() }, t, None);
@@ -247,8 +253,21 @@ pub fn close_badge(th: &crate::theme::Theme, lit: bool, scale: f32) -> Option<ti
     let mut pb = PathBuilder::new();
     pb.move_to(mid - k, mid - k);
     pb.line_to(mid + k, mid + k);
-    pb.move_to(mid - k, mid + k);
-    pb.line_to(mid + k, mid - k);
+    match kind {
+        Badge::Close => {
+            pb.move_to(mid - k, mid + k);
+            pb.line_to(mid + k, mid - k);
+        }
+        // A head at each end, pointing away from the middle.
+        Badge::Resize => {
+            for end in [-k, k] {
+                let back = end - 4.5 * end.signum();
+                pb.move_to(mid + back, mid + end);
+                pb.line_to(mid + end, mid + end);
+                pb.line_to(mid + end, mid + back);
+            }
+        }
+    }
     if let Some(path) = pb.finish() {
         let stroke = Stroke { width: 2.0, line_cap: LineCap::Round, ..Default::default() };
         p.stroke_path(&path, &paint(mark), &stroke, t, None);
@@ -421,19 +440,19 @@ mod tests {
     }
 
     #[test]
-    fn the_close_badge_is_round_and_red_under_the_mouse() {
+    fn the_badges_are_round_and_lit_under_the_mouse() {
         use crate::theme::{DARK, LIGHT};
-        for th in [&DARK, &LIGHT] {
-            let Some(off) = close_badge(th, false, 2.0) else { panic!("no badge") };
-            let Some(on) = close_badge(th, true, 2.0) else { panic!("no badge") };
+        for (th, kind) in [(&DARK, Badge::Close), (&LIGHT, Badge::Close), (&DARK, Badge::Resize), (&LIGHT, Badge::Resize)] {
+            let Some(off) = badge(kind, th, false, 2.0) else { panic!("no badge") };
+            let Some(on) = badge(kind, th, true, 2.0) else { panic!("no badge") };
             assert_eq!((off.width(), off.height()), (56, 56));
             // Clear past the round edge, so only the circle is seen.
             assert_eq!(off.pixel(1, 1).map(|p| p.alpha()), Some(0));
-            // In the middle the cross; beside it the fill, grey and then red.
+            // In the middle the mark; above it the fill, grey and then red or blue.
             let fill = |p: &tiny_skia::Pixmap| p.pixel(28, 14).map(|p| (p.red(), p.green(), p.blue(), p.alpha()));
             let rgb = |c: crate::theme::Rgba| ((c.r * 255.0).round() as u8, (c.g * 255.0).round() as u8, (c.b * 255.0).round() as u8, 255);
             assert_eq!(fill(&off), Some(rgb(th.ink3)));
-            assert_eq!(fill(&on), Some(rgb(th.critical)));
+            assert_eq!(fill(&on), Some(rgb(if kind == Badge::Close { th.critical } else { th.cpu })));
         }
     }
     use crate::metrics::LocalSnapshot;

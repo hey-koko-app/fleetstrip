@@ -195,6 +195,14 @@ impl FloatingWindow {
 
     pub fn move_with_mouse(&mut self) {}
 
+    pub fn resize_edited(&mut self, _percent: u32) -> Option<f64> {
+        None
+    }
+
+    pub fn edit_sizes(&self) -> Vec<(u32, bool, bool)> {
+        Vec::new()
+    }
+
     pub fn show_picture(&mut self, _rgba: Vec<u8>, _width: u32, _height: u32, _theme: &'static crate::theme::Theme) {}
 
     pub fn hover(&mut self, _over: bool) {}

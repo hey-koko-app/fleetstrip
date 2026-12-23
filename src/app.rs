@@ -185,6 +185,8 @@ impl Items {
 /// What a choice in the editing menu does.
 #[derive(Clone, Debug)]
 enum Action {
+    /// The size the layout is edited at, in percent.
+    EditSize(u32),
     Add(Kind, [u8; 2]),
     Size(usize, [u8; 2]),
     Remove(usize),
@@ -309,6 +311,20 @@ struct Editing {
     desktops: Vec<Desktop>,
     /// The menu last opened on the window, and what its items do.
     menu: Option<(Menu, Vec<(MenuId, Action)>)>,
+}
+
+/// The menu of the button that resizes the window while a layout is edited: the
+/// sizes in percent, each with whether the screen has room for it and whether
+/// it is the one shown.
+fn size_menu(sizes: &[(u32, bool, bool)]) -> (Menu, Vec<(MenuId, Action)>) {
+    let menu = Menu::new();
+    let mut actions = Vec::new();
+    for &(percent, fits, shown) in sizes {
+        let i = CheckMenuItem::new(format!("{percent}%"), fits, shown, None);
+        let _ = menu.append(&i);
+        actions.push((i.id().clone(), Action::EditSize(percent)));
+    }
+    (menu, actions)
 }
 
 /// The menu for a right-click on the layout being edited: on a widget, its
@@ -647,7 +663,20 @@ pub fn run() -> ! {
                             eng.set_window_size(percent);
                         }
                     }
-                    (floating::Event::Resize(_), Some(_)) => {}
+                    (floating::Event::Resize(percent), Some(ed)) => {
+                        if let Some(fraction) = window.resize_edited(percent) {
+                            ed.fraction = fraction;
+                            eng.set_window_edit_size(percent);
+                            eng.edit(Some((ed.editor.view(), ed.fraction)));
+                        }
+                    }
+                    (floating::Event::Sizes, Some(ed)) => {
+                        ed.menu = Some(size_menu(&window.edit_sizes()));
+                        if let Some((m, _)) = &ed.menu {
+                            show_menu_at(m, &window);
+                        }
+                    }
+                    (floating::Event::Sizes, None) => {}
                     (floating::Event::Close, _) => {}
                 }
             }
@@ -760,6 +789,13 @@ pub fn run() -> ! {
                                 Some(text) => ed.editor.set_widget(i, Widget::Stocks { symbols: parse_symbols(&text) }),
                                 None => false,
                             }
+                        }
+                        Action::EditSize(percent) => {
+                            if let Some(fraction) = window.resize_edited(percent) {
+                                ed.fraction = fraction;
+                                eng.set_window_edit_size(percent);
+                            }
+                            false
                         }
                         Action::Board(board) => {
                             ed.fraction = window.edit(Some(board.size()));

@@ -369,6 +369,8 @@ pub struct Strings {
     pub window_opacity: &'static str,
     /// The tool tip on the floating window's resize dot, given the sizes it goes to.
     pub window_resize_tip: fn(&[u32]) -> String,
+    /// The same for the button that resizes the window while a layout is edited.
+    pub window_edit_resize_tip: fn(&[u32]) -> String,
     pub appearance: &'static str,
     pub language: &'static str,
     /// The two fonts, the choice of one not listed, and a dialog for it.
@@ -939,6 +941,7 @@ pub static EN: Strings = Strings {
     window_square: "Square (This Mac Only)",
     window_opacity: "Opacity",
     window_resize_tip: |sizes| format!("Drag to resize: {}", percents(sizes)),
+    window_edit_resize_tip: |sizes| format!("Drag or click to resize: {}", percents(sizes)),
     appearance: "Appearance",
     language: "Language",
     font_chinese_title: "Font for Chinese",
@@ -1125,6 +1128,7 @@ pub static EN: Strings = Strings {
 # show      off, strip (the panel's picture) or square (a square picture)
 # last      what it showed before it was turned off, for the menu to turn it on again
 # size      75, 50 or 25 (percent of 1920 x 400 or 400 x 400 points)
+# edit_size 100, 75 or 50: the same while a layout is edited (by default 75, or 100 for the square)
 # opacity   100 (the default), 75 or 50 percent: less, and what is under the window shows through
 # position  where it was left: [x, y] in points from the top left of the main screen
 #
@@ -1527,6 +1531,7 @@ pub static ZH_HANS: Strings = Strings {
     window_square: "方块（仅本机）",
     window_opacity: "不透明度",
     window_resize_tip: |sizes| format!("拖动调整大小：{}", percents(sizes)),
+    window_edit_resize_tip: |sizes| format!("拖动或点按调整大小：{}", percents(sizes)),
     appearance: "外观",
     language: "语言",
     font_chinese_title: "中文字体",
@@ -1710,6 +1715,7 @@ pub static ZH_HANS: Strings = Strings {
 # show      off（关闭）、strip（横条，与 USB 屏幕相同）、square（方块）
 # last      关闭前显示的是什么，在菜单里重新打开时恢复
 # size      75、50 或 25（1920 x 400 或 400 x 400 点的百分比）
+# edit_size 100、75 或 50：编辑布局时的大小（默认 75，方块默认 100）
 # opacity   不透明度，100（默认）、75、50（百分比）；数字越小越透
 # position  上次放的位置：[x, y]，从主屏幕左上角算起，单位为点
 #
@@ -2109,6 +2115,7 @@ pub static ZH_HANT: Strings = Strings {
     window_square: "方塊（僅本機）",
     window_opacity: "不透明度",
     window_resize_tip: |sizes| format!("拖移以調整大小：{}", percents(sizes)),
+    window_edit_resize_tip: |sizes| format!("拖移或按一下以調整大小：{}", percents(sizes)),
     appearance: "外觀",
     language: "語言",
     font_chinese_title: "中文字型",
@@ -2292,6 +2299,7 @@ pub static ZH_HANT: Strings = Strings {
 # show      off（關閉）、strip（橫條，與 USB 螢幕相同）、square（方塊）
 # last      關閉前顯示的是什麼，在選單裡重新開啟時還原
 # size      75、50 或 25（1920 x 400 或 400 x 400 點的百分比）
+# edit_size 100、75 或 50：編輯佈局時的大小（預設 75，方塊預設 100）
 # opacity   不透明度，100（預設）、75、50（百分比）；數字越小越透
 # position  上次放的位置：[x, y]，從主螢幕左上角算起，單位為點
 #

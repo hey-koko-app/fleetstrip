@@ -316,6 +316,10 @@ pub struct WindowSettings {
     pub last: WindowKind,
     /// Percent of the picture's size in points (1920 x 400 or 400 x 400): 75, 50 or 25.
     pub size: u32,
+    /// Percent of the picture's size while its layout is edited: 100, 75 or 50.
+    /// None until one is chosen: then 75, or 100 for the square.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edit_size: Option<u32>,
     /// How opaque it is, in percent: 100, 75 or 50. Less, and what is under it shows through.
     pub opacity: u32,
     /// Top-left corner where the window was left, in points from the top left
@@ -326,6 +330,7 @@ pub struct WindowSettings {
 
 impl WindowSettings {
     pub const SIZES: [u32; 3] = [75, 50, 25];
+    pub const EDIT_SIZES: [u32; 3] = [100, 75, 50];
     pub const OPACITIES: [u32; 3] = [100, 75, 50];
 
     /// The opacity in percent, the nearest allowed one for a value typed by hand.
@@ -359,7 +364,7 @@ impl WindowSettings {
 
 impl Default for WindowSettings {
     fn default() -> Self {
-        Self { show: WindowKind::Off, last: WindowKind::Off, size: 50, opacity: 100, position: None }
+        Self { show: WindowKind::Off, last: WindowKind::Off, size: 50, edit_size: None, opacity: 100, position: None }
     }
 }
 
@@ -609,7 +614,7 @@ mod tests {
             font: FontSettings { chinese: "Songti SC".into(), latin: "New York".into() },
             rotation: RotationSettings { minutes: 10 },
             display: DisplaySettings { orientation: Orientation::Vertical, rotate_180: true, ..Default::default() },
-            window: WindowSettings { show: WindowKind::Square, size: 25, position: Some((1200, -40)), ..Default::default() },
+            window: WindowSettings { show: WindowKind::Square, size: 25, edit_size: Some(50), position: Some((1200, -40)), ..Default::default() },
             machines: vec![
                 MachineSettings {
                     name: "DGX-Spark0".into(),

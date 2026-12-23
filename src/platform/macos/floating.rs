@@ -5,12 +5,13 @@
 //! only when dragged where there is no widget. With the mouse over it, a
 //! close button shows on its top-right corner and a grip on its bottom-right
 //! one, which resizes it from one allowed size to the next and says so in a
-//! tool tip. A sideways swipe on
-//! it, or a turn of the mouse's wheel, goes to another desktop. Only the
-//! settings window goes above it, while that is in front.
+//! tool tip. While a layout is edited, the close button stays and a button on
+//! the bottom-right corner resizes the window. A sideways swipe on it, or a
+//! turn of the mouse's wheel, goes to another desktop. Only the settings
+//! window goes above it, while that is in front.
 
 use crate::config::{WindowKind, WindowSettings};
-use crate::floating::{self, Event, Frame, Pointer};
+use crate::floating::{self, Badge, Event, Frame, Pointer};
 use crate::i18n::Strings;
 use crate::theme::{DARK, Theme};
 use objc2::rc::Retained;
@@ -39,6 +40,9 @@ const SWIPE: f64 = 60.0;
 /// The least time between two switches by a mouse's wheel, which sends many
 /// small turns for one movement of the finger.
 const WHEEL_PAUSE: Duration = Duration::from_millis(350);
+/// How far the mouse goes with the resize button held, in points, before it
+/// drags the corner instead of clicking the button.
+const CLICK: f64 = 4.0;
 
 type OnEvent = Rc<dyn Fn(Event)>;
 
@@ -158,7 +162,7 @@ define_class!(
                 // so the mouse's place in it changes as it is resized.
                 let p = screen_point(&window, event);
                 let (w, h) = (p.x + r.grab.0 - r.left, r.top - (p.y + r.grab.1));
-                let size = floating::size_for(self.ivars().picture.get().0, w, h);
+                let size = floating::size_for(self.ivars().picture.get().0, w, h, &WindowSettings::SIZES);
                 if size != r.asked {
                     r.asked = size;
                     self.ivars().resize.set(Some(r));
@@ -403,9 +407,24 @@ impl FloatView {
     }
 }
 
-struct CloseIvars {
-    /// Under the mouse, or pressed with the mouse still on it: drawn red.
+/// The resize button held down.
+#[derive(Clone, Copy)]
+struct Hold {
+    /// Where the mouse went down, in screen points.
+    mouse: NSPoint,
+    corner: Resize,
+    /// It went far enough to drag the corner.
+    moved: bool,
+}
+
+struct BadgeIvars {
+    kind: Badge,
+    /// Under the mouse, or pressed with the mouse still on it: drawn in colour.
     lit: Cell<bool>,
+    hold: Cell<Option<Hold>>,
+    /// For the resize button: the size in layout units of the picture whose
+    /// layout is edited, and the percent of it shown.
+    picture: Cell<((u32, u32), u32)>,
     /// The pictures' theme, which the button follows.
     theme: Cell<&'static Theme>,
     space: Option<CFRetained<CGColorSpace>>,
@@ -414,15 +433,15 @@ struct CloseIvars {
 }
 
 define_class!(
-    // SAFETY: NSView has no subclassing requirements, and CloseView does not implement Drop.
+    // SAFETY: NSView has no subclassing requirements, and BadgeView does not implement Drop.
     #[unsafe(super(NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[ivars = CloseIvars]
-    /// The button that turns the window off, or stops editing, in a small
-    /// window of its own on the floating window's top-right corner, half outside it.
-    struct CloseView;
+    #[ivars = BadgeIvars]
+    /// A round button on a corner of the floating window: the one that turns
+    /// the window off, or stops editing, or the one that resizes it meanwhile.
+    struct BadgeView;
 
-    impl CloseView {
+    impl BadgeView {
         #[unsafe(method(acceptsFirstMouse:))]
         fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
             true
@@ -436,19 +455,30 @@ define_class!(
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
             NSApplication::sharedApplication(self.mtm()).preventWindowOrdering();
-            self.light(self.on_it(event));
+            let on = self.on_it(event);
+            self.light(on);
+            if self.ivars().kind == Badge::Resize && on {
+                self.ivars().hold.set(self.hold());
+            }
         }
 
         #[unsafe(method(mouseDragged:))]
         fn mouse_dragged(&self, event: &NSEvent) {
-            self.light(self.on_it(event));
+            match self.ivars().hold.get() {
+                Some(hold) => self.stretch(hold),
+                None => self.light(self.on_it(event)),
+            }
         }
 
-        /// Let go on the button, not after sliding off it: editing stops.
+        /// Let go on the button, not after sliding off it or dragging it: clicked.
         #[unsafe(method(mouseUp:))]
         fn mouse_up(&self, event: &NSEvent) {
-            if self.on_it(event) {
-                (self.ivars().on_event)(Event::Close);
+            let on = self.on_it(event);
+            self.light(on);
+            match (self.ivars().kind, self.ivars().hold.take()) {
+                (Badge::Close, _) if on => (self.ivars().on_event)(Event::Close),
+                (Badge::Resize, Some(hold)) if !hold.moved => (self.ivars().on_event)(Event::Sizes),
+                _ => {}
             }
         }
 
@@ -460,7 +490,8 @@ define_class!(
 
         #[unsafe(method(mouseExited:))]
         fn mouse_exited(&self, _event: &NSEvent) {
-            self.light(false);
+            // Held, it stays lit: the corner catches up with the mouse from one size to the next.
+            self.light(self.ivars().hold.get().is_some());
             (self.ivars().on_event)(Event::Hover(self.over()));
         }
 
@@ -471,14 +502,23 @@ define_class!(
     }
 );
 
-impl CloseView {
-    fn new(mtm: MainThreadMarker, on_event: OnEvent, space: Option<CFRetained<CGColorSpace>>) -> Retained<Self> {
+impl BadgeView {
+    fn new(mtm: MainThreadMarker, kind: Badge, on_event: OnEvent, space: Option<CFRetained<CGColorSpace>>) -> Retained<Self> {
         let layer = CALayer::new();
         // SAFETY: a plain property setter on a layer we own.
         unsafe { layer.setContentsGravity(kCAGravityResize) };
-        let ivars = CloseIvars { lit: Cell::new(false), theme: Cell::new(&DARK), space, layer: layer.clone(), on_event };
+        let ivars = BadgeIvars {
+            kind,
+            lit: Cell::new(false),
+            hold: Cell::new(None),
+            picture: Cell::new(((crate::screens::WIDTH, crate::screens::HEIGHT), 75)),
+            theme: Cell::new(&DARK),
+            space,
+            layer: layer.clone(),
+            on_event,
+        };
         let this = Self::alloc(mtm).set_ivars(ivars);
-        let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(floating::CLOSE, floating::CLOSE));
+        let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(floating::BADGE, floating::BADGE));
         // SAFETY: NSView's designated initializer, on a freshly allocated view.
         let view: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: rect] };
         let options = NSTrackingAreaOptions::MouseEnteredAndExited | NSTrackingAreaOptions::ActiveAlways | NSTrackingAreaOptions::InVisibleRect;
@@ -493,7 +533,7 @@ impl CloseView {
         view
     }
 
-    /// Whether the mouse is over the floating window or this button now.
+    /// Whether the mouse is over the floating window or a button on it now.
     fn over(&self) -> bool {
         self.window().and_then(|w| w.parentWindow()).is_some_and(|main| over_window(&main, NSEvent::mouseLocation()))
     }
@@ -503,7 +543,36 @@ impl CloseView {
         let p = self.convertPoint_fromView(event.locationInWindow(), None);
         let b = self.bounds();
         let (dx, dy) = (p.x - b.size.width / 2.0, p.y - b.size.height / 2.0);
-        (dx * dx + dy * dy).sqrt() <= floating::CLOSE / 2.0
+        (dx * dx + dy * dy).sqrt() <= floating::BADGE / 2.0
+    }
+
+    /// Takes hold of the floating window's bottom-right corner, where the mouse is now.
+    fn hold(&self) -> Option<Hold> {
+        let f = frame(self.window()?.parentWindow()?.frame());
+        let mouse = NSEvent::mouseLocation();
+        let grab = (f.x + f.w - mouse.x, f.y - mouse.y);
+        Some(Hold { mouse, corner: Resize { left: f.x, top: f.y + f.h, grab, asked: self.ivars().picture.get().1 }, moved: false })
+    }
+
+    /// The mouse went on with the corner held: asks for the size nearest to it
+    /// of those the screen has room for.
+    fn stretch(&self, mut hold: Hold) {
+        // Where the mouse is on the screen, for the button moves with the corner.
+        let p = NSEvent::mouseLocation();
+        if !hold.moved && (p.x - hold.mouse.x).hypot(p.y - hold.mouse.y) < CLICK {
+            return;
+        }
+        hold.moved = true;
+        let r = &mut hold.corner;
+        let (w, h) = (p.x + r.grab.0 - r.left, r.top - (p.y + r.grab.1));
+        let picture = self.ivars().picture.get().0;
+        let sizes = edit_area_at(self.mtm(), NSPoint::new(r.left + 1.0, r.top - 1.0)).map(|area| floating::edit_sizes(picture, area));
+        let size = floating::size_for(picture, w, h, &sizes.unwrap_or_default());
+        let asked = std::mem::replace(&mut r.asked, size);
+        self.ivars().hold.set(Some(hold));
+        if size != asked {
+            (self.ivars().on_event)(Event::Resize(size));
+        }
     }
 
     fn light(&self, on: bool) {
@@ -522,12 +591,76 @@ impl CloseView {
         let i = self.ivars();
         let scale = self.window().map_or(2.0, |w| w.backingScaleFactor());
         let Some(space) = &i.space else { return };
-        let Some(p) = crate::screens::close_badge(i.theme.get(), i.lit.get(), scale as f32) else { return };
+        let Some(p) = crate::screens::badge(i.kind, i.theme.get(), i.lit.get(), scale as f32) else { return };
         let (w, h) = (p.width(), p.height());
         let Some(picture) = image(space, p.take(), w, h, false) else { return };
         let object: &AnyObject = AsRef::<CFType>::as_ref(&*picture).as_ref();
         // SAFETY: a CGImage is what a layer's contents take.
         at_once(|| unsafe { i.layer.setContents(Some(object)) });
+    }
+}
+
+/// A round button in a small window of its own, on a corner of the floating
+/// window and half outside it.
+struct Corner {
+    window: Retained<NSPanel>,
+    view: Retained<BadgeView>,
+}
+
+impl Corner {
+    /// Hidden until shown on `main`, whose Spaces it shares.
+    fn new(mtm: MainThreadMarker, kind: Badge, main: &NSPanel, on_event: OnEvent, space: Option<CFRetained<CGColorSpace>>) -> Self {
+        let size = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(floating::BADGE, floating::BADGE));
+        let style = NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel;
+        let window = NSPanel::initWithContentRect_styleMask_backing_defer(NSPanel::alloc(mtm), size, style, NSBackingStoreType::Buffered, false);
+        // SAFETY: as for the floating window, kept and only ordered out.
+        unsafe { window.setReleasedWhenClosed(false) };
+        window.setFloatingPanel(true);
+        window.setHidesOnDeactivate(false);
+        window.setBecomesKeyOnlyIfNeeded(true);
+        window.setCollectionBehavior(main.collectionBehavior());
+        window.setColorSpace(Some(&NSColorSpace::sRGBColorSpace()));
+        window.setOpaque(false);
+        window.setBackgroundColor(Some(&NSColor::clearColor()));
+        window.setHasShadow(true);
+        window.setAnimationBehavior(NSWindowAnimationBehavior::None);
+        window.setAllowsToolTipsWhenApplicationIsInactive(true);
+        let view = BadgeView::new(mtm, kind, on_event, space);
+        window.setContentView(Some(&view));
+        Self { window, view }
+    }
+
+    fn shown(&self) -> bool {
+        self.window.parentWindow().is_some()
+    }
+
+    /// Puts the button on its corner of `main`, where that is now.
+    fn show(&self, main: &NSPanel) {
+        let (f, s) = (frame(main.frame()), floating::BADGE);
+        let y = match self.view.ivars().kind {
+            Badge::Close => f.y + f.h,
+            Badge::Resize => f.y,
+        };
+        let at = Frame::new(f.x + f.w - s / 2.0, y - s / 2.0, s, s);
+        self.window.setFrame_display(NSRect::new(NSPoint::new(at.x, at.y), NSSize::new(s, s)), false);
+        if !self.shown() {
+            // SAFETY: the panel keeps both windows, which are never closed, only ordered out.
+            unsafe { main.addChildWindow_ordered(&self.window, NSWindowOrderingMode::Above) };
+        }
+        // Moved from under the mouse, or to it, no event says so.
+        let ivars = self.view.ivars();
+        let mouse = NSEvent::mouseLocation();
+        ivars.lit.set(ivars.hold.get().is_some() || at.contains(mouse.x, mouse.y));
+        self.view.draw();
+    }
+
+    fn hide(&self) {
+        if let Some(main) = self.window.parentWindow() {
+            main.removeChildWindow(&self.window);
+        }
+        self.window.orderOut(None);
+        self.view.ivars().lit.set(false);
+        self.view.ivars().hold.set(None);
     }
 }
 
@@ -540,7 +673,7 @@ fn screen_point(window: &NSWindow, event: &NSEvent) -> NSPoint {
     window.convertPointToScreen(event.locationInWindow())
 }
 
-/// Whether a point is over the floating window `main` or a window on it: its close button.
+/// Whether a point is over the floating window `main` or a window on it: a button on its corner.
 fn over_window(main: &NSWindow, p: NSPoint) -> bool {
     let children = main.childWindows().map(|c| c.iter().map(|w| frame(w.frame())).collect()).unwrap_or_else(Vec::new);
     std::iter::once(frame(main.frame())).chain(children).any(|f| f.contains(p.x, p.y))
@@ -553,6 +686,11 @@ fn screens(mtm: MainThreadMarker) -> Vec<Retained<NSScreen>> {
 /// The screen under a point, in screen coordinates.
 fn screen_at(mtm: MainThreadMarker, p: NSPoint) -> Option<Retained<NSScreen>> {
     screens(mtm).into_iter().find(|s| frame(s.frame()).contains(p.x, p.y))
+}
+
+/// The part of the screen under a point that a window may take whose layout is edited.
+fn edit_area_at(mtm: MainThreadMarker, p: NSPoint) -> Option<Frame> {
+    screen_at(mtm, p).map(|s| floating::edit_area(frame(s.visibleFrame())))
 }
 
 /// Height of the screen with the menu bar, whose bottom left is the origin of
@@ -646,9 +784,11 @@ struct Panel {
     shadow_stale: bool,
     /// The pictures' theme, which the border follows.
     theme: Option<&'static Theme>,
-    /// The close button's window, on the corner while a layout is edited or the mouse is over the window.
-    close: Retained<NSPanel>,
-    close_view: Retained<CloseView>,
+    /// The close button, there while a layout is edited or the mouse is over the window.
+    close: Corner,
+    /// The resize button, there while a layout is edited. The grip would be
+    /// too near the handle of a widget in that corner, and look the same.
+    resize: Corner,
     /// The grip on the bottom-right corner, over the picture.
     grip: Retained<CALayer>,
     /// The theme and pixels per point the grip was drawn for.
@@ -671,37 +811,19 @@ impl Panel {
                 self.window.orderFrontRegardless();
             }
         }
-        // The close button stays with it, above it.
-        self.close.setLevel(self.window.level());
-    }
-
-    /// Puts the close button on the window's top-right corner, half outside it.
-    fn show_close(&self) {
-        let (f, s) = (self.window.frame(), floating::CLOSE);
-        let corner = NSPoint::new(f.origin.x + f.size.width - s / 2.0, f.origin.y + f.size.height - s / 2.0);
-        self.close.setFrame_display(NSRect::new(corner, NSSize::new(s, s)), false);
-        if self.close.parentWindow().is_none() {
-            // SAFETY: the panel keeps both windows, which are never closed, only ordered out.
-            unsafe { self.window.addChildWindow_ordered(&self.close, NSWindowOrderingMode::Above) };
+        // The buttons on its corners stay with it, above it.
+        for corner in [&self.close, &self.resize] {
+            corner.window.setLevel(self.window.level());
         }
-        self.close_view.draw();
-    }
-
-    fn hide_close(&self) {
-        if self.close.parentWindow().is_some() {
-            self.window.removeChildWindow(&self.close);
-        }
-        self.close.orderOut(None);
-        self.close_view.ivars().lit.set(false);
     }
 
     /// Shows or hides the close button and the grip that the mouse over the window brings.
     fn show_controls(&mut self, on: bool) {
         self.hover = on;
         if on {
-            self.show_close();
+            self.close.show(&self.window);
         } else {
-            self.hide_close();
+            self.close.hide();
         }
         if !on {
             self.view.light_grip(false);
@@ -710,7 +832,7 @@ impl Panel {
     }
 
     /// Lays the picture, its corners and the grip out for a window of `size`
-    /// points at `fraction` of the picture's size, and keeps the close button on the corner.
+    /// points at `fraction` of the picture's size, and keeps the buttons on the corners.
     fn fit(&self, size: NSSize, fraction: f64) {
         let (g, d) = (floating::GRIP, floating::grip_center(fraction));
         at_once(|| {
@@ -723,8 +845,10 @@ impl Panel {
         let r = floating::GRIP_REACH;
         let tip = NSRect::new(NSPoint::new(size.width - d - r, d - r), NSSize::new(2.0 * r, 2.0 * r));
         self.view.tip_at((!self.view.ivars().editing.get()).then_some(tip));
-        if self.close.parentWindow().is_some() {
-            self.show_close();
+        for corner in [&self.close, &self.resize] {
+            if corner.shown() {
+                corner.show(&self.window);
+            }
         }
     }
 
@@ -745,19 +869,29 @@ impl Panel {
     }
 }
 
+/// A layout being edited in the window.
+#[derive(Clone, Copy)]
+struct Edited {
+    /// Where the window was before, to go back to, if it was shown.
+    before: Option<NSRect>,
+    /// The picture's size in layout units.
+    picture: (u32, u32),
+}
+
 pub struct FloatingWindow {
     mtm: MainThreadMarker,
     on_event: OnEvent,
     space: Option<CFRetained<CGColorSpace>>,
     panel: Option<Panel>,
-    /// While a layout is edited: where the window was before, to go back to.
-    editing: Option<Option<NSRect>>,
+    editing: Option<Edited>,
     /// The settings last applied, for when editing ends.
     settings: Option<WindowSettings>,
     /// The number of the window it stays under for now, instead of being above all.
     under: Option<isize>,
     /// What the grip's tool tip says, in the user's language.
     tip: String,
+    /// What the resize button's says, for the sizes there are.
+    edit_tip: Option<fn(&[u32]) -> String>,
 }
 
 impl FloatingWindow {
@@ -766,14 +900,24 @@ impl FloatingWindow {
         let mtm = MainThreadMarker::new().expect("the floating window lives on the main thread");
         // SAFETY: reading an immutable CoreGraphics constant.
         let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }));
-        Self { mtm, on_event: Rc::new(on_event), space, panel: None, editing: None, settings: None, under: None, tip: String::new() }
+        Self { mtm, on_event: Rc::new(on_event), space, panel: None, editing: None, settings: None, under: None, tip: String::new(), edit_tip: None }
     }
 
-    /// Speaks the user's language in the grip's tool tip.
+    /// Speaks the user's language in the tool tips.
     pub fn set_language(&mut self, t: &Strings) {
         self.tip = (t.window_resize_tip)(&WindowSettings::SIZES);
+        self.edit_tip = Some(t.window_edit_resize_tip);
         if let Some(p) = &self.panel {
             p.view.ivars().tip.replace(NSString::from_str(&self.tip));
+        }
+        self.tip_sizes();
+    }
+
+    /// Says in the resize button's tool tip which sizes there are on this screen.
+    fn tip_sizes(&self) {
+        if let (Some(p), Some(tip)) = (&self.panel, self.edit_tip) {
+            let sizes: Vec<u32> = self.edit_sizes().into_iter().filter(|&(_, fits, _)| fits).map(|(size, ..)| size).collect();
+            p.resize.view.setToolTip(Some(&NSString::from_str(&tip(&sizes))));
         }
     }
 
@@ -836,21 +980,8 @@ impl FloatingWindow {
         view.setWantsLayer(true);
         window.setContentView(Some(&view));
 
-        let size = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(floating::CLOSE, floating::CLOSE));
-        let close = NSPanel::initWithContentRect_styleMask_backing_defer(NSPanel::alloc(mtm), size, style, NSBackingStoreType::Buffered, false);
-        // SAFETY: as for the window, kept and only ordered out.
-        unsafe { close.setReleasedWhenClosed(false) };
-        close.setFloatingPanel(true);
-        close.setHidesOnDeactivate(false);
-        close.setBecomesKeyOnlyIfNeeded(true);
-        close.setCollectionBehavior(window.collectionBehavior());
-        close.setColorSpace(Some(&NSColorSpace::sRGBColorSpace()));
-        close.setOpaque(false);
-        close.setBackgroundColor(Some(&NSColor::clearColor()));
-        close.setHasShadow(true);
-        close.setAnimationBehavior(NSWindowAnimationBehavior::None);
-        let close_view = CloseView::new(mtm, self.on_event.clone(), self.space.clone());
-        close.setContentView(Some(&close_view));
+        let corner = |kind| Corner::new(mtm, kind, &window, self.on_event.clone(), self.space.clone());
+        let (close, resize) = (corner(Badge::Close), corner(Badge::Resize));
         Panel {
             window,
             view,
@@ -859,7 +990,7 @@ impl FloatingWindow {
             shadow_stale: true,
             theme: None,
             close,
-            close_view,
+            resize,
             grip,
             grip_look: None,
             hover: false,
@@ -931,19 +1062,20 @@ impl FloatingWindow {
     }
 
     /// Shows a picture of `size` (in layout units) whose layout is being
-    /// edited, as large as fits on the screen, and the mouse then edits it;
-    /// None goes back to what the settings say. Returns the fraction of the
-    /// picture's size it is shown at.
+    /// edited, at the size last chosen for that if the screen has room for it,
+    /// and the mouse then edits it; None goes back to what the settings say.
+    /// Returns the fraction of the picture's size it is shown at.
     pub fn edit(&mut self, size: Option<(u32, u32)>) -> f64 {
         let Some((w, h)) = size else {
-            let Some(before) = self.editing.take() else { return 1.0 };
+            let Some(edited) = self.editing.take() else { return 1.0 };
             if let Some(p) = self.panel.as_mut() {
                 p.view.ivars().editing.set(false);
                 p.show_controls(false);
+                p.resize.hide();
                 p.window.orderOut(None);
                 // SAFETY: clearing the contents lets the last picture go.
                 at_once(|| unsafe { p.layer.setContents(None) });
-                if let Some(rect) = before {
+                if let Some(rect) = edited.before {
                     p.window.setFrame_display(rect, false);
                 }
                 p.shown = (WindowKind::Off, 0);
@@ -957,12 +1089,13 @@ impl FloatingWindow {
             self.panel = Some(self.create());
         }
         let Some(panel) = self.panel.as_mut() else { return 1.0 };
-        if self.editing.is_none() {
-            let shown = panel.shown.0 != WindowKind::Off;
-            self.editing = Some(shown.then(|| panel.window.frame()));
-        }
+        let before = match self.editing {
+            Some(edited) => edited.before,
+            None => (panel.shown.0 != WindowKind::Off).then(|| panel.window.frame()),
+        };
+        self.editing = Some(Edited { before, picture: (w, h) });
         let now = frame(panel.window.frame());
-        let (cx, cy) = if panel.shown.0 != WindowKind::Off || self.editing.is_some_and(|b| b.is_some()) {
+        let (cx, cy) = if panel.shown.0 != WindowKind::Off || before.is_some() {
             now.center()
         } else {
             screens(self.mtm).first().map_or((0.0, 0.0), |sc| frame(sc.visibleFrame()).center())
@@ -971,7 +1104,8 @@ impl FloatingWindow {
             .or_else(|| screens(self.mtm).into_iter().next())
             .map_or(Frame::new(0.0, 0.0, w as f64, h as f64), |sc| frame(sc.visibleFrame()));
         let area = floating::edit_area(area);
-        let fraction = floating::edit_fraction((w, h), area);
+        let percent = floating::edit_size((w, h), area, self.settings.as_ref().and_then(|s| s.edit_size));
+        let fraction = floating::edit_fraction((w, h), area, percent);
         let (fw, fh) = (w as f64 * fraction, h as f64 * fraction);
         let f = floating::snap(Frame::new(cx - fw / 2.0, cy - fh / 2.0, fw, fh), area);
         let rect = NSRect::new(NSPoint::new(f.x, f.y), NSSize::new(f.w, f.h));
@@ -980,14 +1114,55 @@ impl FloatingWindow {
         panel.window.setAlphaValue(1.0);
         panel.shown = (WindowKind::Strip, 0);
         panel.shadow_stale = true;
-        // The close button stays while editing, whatever the mouse does; the grip goes.
+        // The buttons on the corners stay while editing, whatever the mouse does; the grip goes.
         panel.show_controls(false);
         at_once(|| panel.window.setFrame_display(rect, true));
         panel.fit(rect.size, fraction);
         panel.bring_up(self.under);
-        panel.show_close();
+        panel.resize.view.ivars().picture.set(((w, h), percent));
+        panel.close.show(&panel.window);
+        panel.resize.show(&panel.window);
         (self.on_event)(Event::Backing(panel.window.backingScaleFactor()));
+        self.tip_sizes();
         fraction
+    }
+
+    /// Where a window may be whose layout is edited, on the screen its top-left corner is on.
+    fn edited_area(&self) -> Option<Frame> {
+        let f = frame(self.panel.as_ref()?.window.frame());
+        edit_area_at(self.mtm, NSPoint::new(f.x + 1.0, f.y + f.h - 1.0))
+    }
+
+    /// While a layout is edited: the sizes it can be shown at in percent, each
+    /// with whether the screen has room for it and whether it is the one shown.
+    pub fn edit_sizes(&self) -> Vec<(u32, bool, bool)> {
+        let (Some(edited), Some(panel), Some(area)) = (self.editing, &self.panel, self.edited_area()) else { return Vec::new() };
+        let (fit, shown) = (floating::edit_sizes(edited.picture, area), panel.resize.view.ivars().picture.get().1);
+        WindowSettings::EDIT_SIZES.into_iter().map(|s| (s, fit.contains(&s), s == shown)).collect()
+    }
+
+    /// While a layout is edited: shows it at `percent` of the picture's size,
+    /// keeping the window's top-left corner where the screen has room. Returns
+    /// the fraction it is shown at, or None if it is not being edited.
+    pub fn resize_edited(&mut self, percent: u32) -> Option<f64> {
+        let (edited, area) = (self.editing?, self.edited_area()?);
+        let panel = self.panel.as_mut()?;
+        let (w, h) = edited.picture;
+        let percent = floating::edit_size(edited.picture, area, Some(percent));
+        let fraction = floating::edit_fraction(edited.picture, area, percent);
+        let (fw, fh) = (w as f64 * fraction, h as f64 * fraction);
+        let now = frame(panel.window.frame());
+        let f = floating::snap(Frame::new(now.x, now.y + now.h - fh, fw, fh), area);
+        let rect = NSRect::new(NSPoint::new(f.x, f.y), NSSize::new(f.w, f.h));
+        panel.resize.view.ivars().picture.set((edited.picture, percent));
+        panel.shadow_stale = true;
+        at_once(|| panel.window.setFrame_display(rect, true));
+        panel.fit(rect.size, fraction);
+        // Until the settings say so too, for a switch to another picture.
+        if let Some(s) = self.settings.as_mut() {
+            s.edit_size = Some(percent);
+        }
+        Some(fraction)
     }
 
     pub fn show_picture(&mut self, rgba: Vec<u8>, width: u32, height: u32, theme: &'static Theme) {
@@ -1013,7 +1188,8 @@ impl FloatingWindow {
             }
         });
         panel.theme = Some(theme);
-        panel.close_view.set_theme(theme);
+        panel.close.view.set_theme(theme);
+        panel.resize.view.set_theme(theme);
         panel.draw_grip(space, theme);
         if panel.shadow_stale {
             panel.window.invalidateShadow();
@@ -1023,7 +1199,7 @@ impl FloatingWindow {
 
     /// The mouse came over the window or its close button, or left both: shows
     /// or hides the close button and the grip. While a layout is edited the
-    /// close button stays and there is no grip.
+    /// buttons on the corners stay and there is no grip.
     pub fn hover(&mut self, over: bool) {
         if self.editing.is_some() {
             return;
