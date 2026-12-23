@@ -543,6 +543,8 @@ pub fn run() -> ! {
     let mut editing: Option<Editing> = None;
     // The menu last opened from the button that resizes the window.
     let mut sizes: Option<(Menu, Vec<(MenuId, u32)>)> = None;
+    // How often the window changed its size itself.
+    let mut resizes = 0;
     event_loop.run(move |event, _, control_flow| {
         // Awake when the widgets in the way of one being dragged are due to make way.
         *control_flow = match editing.as_ref().and_then(|ed| ed.editor.due()) {
@@ -575,7 +577,10 @@ pub fn run() -> ! {
                 }
                 items.show(&s);
                 settings_window.show(&s);
-                window.apply(&s.window);
+                // From before the window's last change of size, it would undo that; one that has it follows.
+                if s.window_resize == resizes {
+                    window.apply(&s.window);
+                }
                 let ok = s.panel == PanelState::Connected;
                 if shown_ok != Some(ok) {
                     if let Some(t) = &tray {
@@ -661,7 +666,8 @@ pub fn run() -> ! {
                     (floating::Event::Hover(over), _) => window.hover(over),
                     (floating::Event::Resize(percent), None) => {
                         if window.resize(percent) {
-                            eng.set_window_size(percent);
+                            resizes += 1;
+                            eng.window_resized(percent, resizes);
                         }
                     }
                     (floating::Event::Resize(percent), Some(ed)) => {

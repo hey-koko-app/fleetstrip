@@ -68,6 +68,8 @@ pub struct Status {
     /// The language in use, with `Language::Auto` resolved.
     pub lang: Lang,
     pub window: WindowSettings,
+    /// The last of the floating window's own changes of size that `window` includes, by its number.
+    pub window_resize: u64,
     /// The desktops by name, the one chosen, and the one shown: another while it falls back.
     pub desktops: Vec<String>,
     pub desktop: usize,
@@ -119,6 +121,8 @@ enum Command {
     Font(FontSettings),
     Window(WindowKind),
     WindowSize(u32),
+    /// The window took this size itself, dragged by its corner, and the number of that change.
+    WindowResized(u32, u64),
     WindowEditSize(u32),
     /// How opaque the floating window is, in percent.
     WindowOpacity(u32),
@@ -207,6 +211,10 @@ impl Engine {
                             Ok(Command::Font(f)) => w.change(|s| s.font = f),
                             Ok(Command::Window(k)) => w.change(|s| s.window.choose(k)),
                             Ok(Command::WindowSize(n)) => w.change(|s| s.window.size = n),
+                            Ok(Command::WindowResized(n, number)) => {
+                                w.window_resize = number;
+                                w.change(|s| s.window.size = n)
+                            }
                             Ok(Command::WindowEditSize(n)) => {
                                 w.change(|s| s.window.edit_size = Some(n));
                                 false
@@ -359,6 +367,12 @@ impl Engine {
 
     pub fn set_window_size(&self, percent: u32) {
         let _ = self.tx.send(Command::WindowSize(percent));
+    }
+
+    /// The window already has this size, and `number` counts its changes of size: the status
+    /// says up to which one it includes, so that an older one does not undo it.
+    pub fn window_resized(&self, percent: u32, number: u64) {
+        let _ = self.tx.send(Command::WindowResized(percent, number));
     }
 
     /// Remembers the size a layout is edited at, for the next time.
@@ -543,6 +557,8 @@ struct Worker {
     next_frame: Instant,
     /// The panel's picture is to be sent again at once, as soon as no command waits.
     repaint: bool,
+    /// The number of the last change of size the floating window made itself.
+    window_resize: u64,
     on_reply: Box<dyn Fn(Replies) + Send>,
     on_frame: Box<dyn Fn(Frame) + Send>,
     lang: Lang,
@@ -618,6 +634,7 @@ impl Worker {
             zones_now: crate::zones::Book::new(),
             next_frame: Instant::now(),
             repaint: false,
+            window_resize: 0,
             on_reply,
             on_frame,
             lang,
@@ -931,6 +948,7 @@ impl Worker {
             font: s.font.clone(),
             lang: self.lang,
             window: s.window.clone(),
+            window_resize: self.window_resize,
             desktops: self.desktops.iter().map(|d| d.name.clone()).collect(),
             desktop: self.current(),
             showing: self.showing(),
