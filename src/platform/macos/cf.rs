@@ -119,6 +119,34 @@ pub fn items(array: CFTypeRef) -> Vec<CFTypeRef> {
     }
 }
 
+/// {key: number, ...}, with keys of CoreFoundation's own.
+pub fn float_dict(pairs: &[(CFStringRef, f64)]) -> Cf {
+    let values: Vec<Cf> = pairs
+        .iter()
+        .map(|(_, v)| Cf(unsafe { CFNumberCreate(kCFAllocatorDefault, kCFNumberFloat64Type, v as *const f64 as *const c_void) } as CFTypeRef))
+        .collect();
+    let refs: Vec<(CFStringRef, CFTypeRef)> = pairs.iter().zip(&values).map(|((k, _), v)| (*k, v.ptr())).collect();
+    dict(&refs)
+}
+
+/// {key: value, ...}, with keys of CoreFoundation's own; the values are retained.
+pub fn dict(pairs: &[(CFStringRef, CFTypeRef)]) -> Cf {
+    let kp: Vec<*const c_void> = pairs.iter().map(|(k, _)| *k as *const c_void).collect();
+    let vp: Vec<*const c_void> = pairs.iter().map(|(_, v)| *v).collect();
+    // SAFETY: the callbacks retain keys and values.
+    let d = unsafe {
+        CFDictionaryCreate(
+            kCFAllocatorDefault,
+            kp.as_ptr(),
+            vp.as_ptr(),
+            kp.len() as CFIndex,
+            &kCFTypeDictionaryKeyCallBacks,
+            &kCFTypeDictionaryValueCallBacks,
+        )
+    };
+    Cf(d as CFTypeRef)
+}
+
 /// {"key": number, ...}
 pub fn number_dict(pairs: &[(&str, i64)]) -> Cf {
     let keys: Vec<Cf> = pairs.iter().map(|(k, _)| string(k)).collect();

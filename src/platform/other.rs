@@ -1,6 +1,6 @@
 //! Placeholders so the crate builds on Linux and Windows. The ports fill these in.
 
-use super::{FaceSource, FontSet, LoginItem};
+use super::{FaceSource, Faces, FontSet, LoginItem};
 use crate::config::WindowSettings;
 use crate::floating::Event;
 use std::path::{Path, PathBuf};
@@ -17,7 +17,12 @@ pub fn font_set(_fonts: &crate::config::FontSettings) -> FontSet {
         .map(PathBuf::from)
         .find(|p| p.exists())
         .map(|path| FaceSource { path, index: 0, weight: None });
-    FontSet { latin: [face.clone(), face.clone(), face.clone()], cjk: [face.clone(), face.clone(), face], fallback: Default::default() }
+    FontSet { latin: [face.clone(), face.clone(), face.clone()], languages: vec![[face.clone(), face.clone(), face]] }
+}
+
+/// The system is not asked for fonts yet: the ports fill this in.
+pub fn fallback_faces(_c: char) -> Option<Faces> {
+    None
 }
 
 /// The family name of an installed font, as the system writes it. None: not looked for yet.

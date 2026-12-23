@@ -122,19 +122,29 @@ impl RotationSettings {
 }
 
 /// The fonts every widget writes in, by their family names as Font Book shows
-/// them. One missing from this Mac falls back to the default.
+/// them: one for letters and digits, and one for each language written in
+/// Chinese characters, under its language tag, as these characters look
+/// different in each. One missing from this Mac falls back to the default;
+/// characters none of them has come from the system's own fonts.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FontSettings {
-    /// For Chinese.
-    pub chinese: String,
     /// For letters and digits.
     pub latin: String,
+    /// For Simplified Chinese; earlier versions wrote it `chinese`.
+    #[serde(rename = "zh-Hans", alias = "chinese")]
+    pub chinese: String,
 }
 
 impl FontSettings {
     pub const CHINESE: &str = "Yuanti SC";
     pub const LATIN: &str = "SF Pro Rounded";
+
+    /// The fonts for the languages written in Chinese characters, by language
+    /// tag, in the order a character is looked for in them.
+    pub fn languages(&self) -> [(&'static str, &str); 1] {
+        [("zh-Hans", &self.chinese)]
+    }
 }
 
 impl Default for FontSettings {
@@ -576,6 +586,15 @@ mod tests {
         assert!(!TemperatureUnit::Auto.or(false));
         assert!(!TemperatureUnit::Celsius.or(true));
         assert!(TemperatureUnit::Fahrenheit.or(false));
+    }
+
+    #[test]
+    fn fonts_are_written_by_language_and_read_as_earlier_versions_wrote_them() {
+        let s: Settings = toml::from_str("[font]\nchinese = \"Songti SC\"\n").unwrap();
+        assert_eq!((s.font.chinese.as_str(), s.font.latin.as_str()), ("Songti SC", FontSettings::LATIN));
+        let text = render(&s).unwrap();
+        assert!(text.contains("[font]\nlatin = \"SF Pro Rounded\"\nzh-Hans = \"Songti SC\"\n"), "{text}");
+        assert_eq!(toml::from_str::<Settings>(&text).unwrap().font, s.font);
     }
 
     #[test]

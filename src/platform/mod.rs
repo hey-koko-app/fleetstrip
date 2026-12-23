@@ -13,14 +13,15 @@ pub struct FaceSource {
     pub weight: Option<f32>,
 }
 
-/// Faces for the three weights the screens use (medium, semibold, bold):
-/// one set for Latin text and digits, one for Chinese, and one for the
-/// characters the Chinese font lacks.
+/// Faces of a font for the three weights the screens use: medium, semibold, bold.
+pub type Faces = [Option<FaceSource>; 3];
+
+/// The fonts chosen: one for letters and digits, and one for each language
+/// written in Chinese characters, in the order a character is looked for in them.
 #[derive(Clone, Default)]
 pub struct FontSet {
-    pub latin: [Option<FaceSource>; 3],
-    pub cjk: [Option<FaceSource>; 3],
-    pub fallback: [Option<FaceSource>; 3],
+    pub latin: Faces,
+    pub languages: Vec<Faces>,
 }
 
 /// Maps a font file once and keeps it for the life of the process. A CJK
@@ -44,12 +45,19 @@ pub fn map_file(path: &std::path::Path) -> Option<&'static [u8]> {
 
 /// Index of the face called `postscript_name` inside a font collection.
 pub fn collection_index(path: &std::path::Path, postscript_name: &str) -> Option<u32> {
-    use rustybuzz::ttf_parser::{Face, fonts_in_collection, name_id};
+    collection_index_where(path, |name| name == postscript_name)
+}
+
+/// Index of the first face inside a font collection whose PostScript name is as `wanted` says.
+pub fn collection_index_where(path: &std::path::Path, wanted: impl Fn(&str) -> bool) -> Option<u32> {
+    use rustybuzz::ttf_parser::{Face, PlatformId, fonts_in_collection, name_id};
     let data = map_file(path)?;
     (0..fonts_in_collection(data).unwrap_or(1)).find(|&i| {
         Face::parse(data, i).ok().is_some_and(|f| {
             f.names().into_iter().any(|n| {
-                n.name_id == name_id::POST_SCRIPT_NAME && n.to_string().as_deref() == Some(postscript_name)
+                // Some fonts, such as Apple SD Gothic Neo, have it only in the Mac's own encoding, where a PostScript name is ASCII.
+                let name = n.to_string().or_else(|| (n.platform_id == PlatformId::Macintosh).then(|| n.name.iter().map(|&b| b as char).collect()));
+                n.name_id == name_id::POST_SCRIPT_NAME && name.is_some_and(|name| wanted(&name))
             })
         })
     })
@@ -67,7 +75,7 @@ pub use macos::shortcuts::DesktopShortcuts;
 pub use macos::video::{Animation, Video};
 #[cfg(target_os = "macos")]
 pub use macos::{
-    ask_text, ask_to_notify, bold_menu_text, confirm, choose_media, decode_image, edit_keys, fahrenheit, first_weekday, font_family, font_set, host_app, keep_awake, login_item, notify,
+    ask_text, ask_to_notify, bold_menu_text, confirm, choose_media, decode_image, edit_keys, fahrenheit, fallback_faces, first_weekday, font_family, font_set, host_app, keep_awake, login_item, notify,
     open_for_editing, play_sound, preferred_languages, program_path, screen_locked, set_login_item, system_dark, utc_offset,
 };
 
@@ -75,7 +83,7 @@ pub use macos::{
 mod other;
 #[cfg(not(target_os = "macos"))]
 pub use other::{
-    Animation, DesktopShortcuts, FloatingWindow, SettingsWindow, Video, ask_text, ask_to_notify, confirm, choose_media, decode_image, edit_keys, fahrenheit, first_weekday,
+    Animation, DesktopShortcuts, FloatingWindow, SettingsWindow, Video, ask_text, ask_to_notify, confirm, choose_media, decode_image, edit_keys, fahrenheit, fallback_faces, first_weekday,
     font_family, font_set, host_app, keep_awake, login_item, notify, open_for_editing, play_sound, preferred_languages, program_path, screen_locked, set_login_item, system_dark, utc_offset,
 };
 

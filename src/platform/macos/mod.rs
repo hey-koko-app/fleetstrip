@@ -8,7 +8,7 @@ pub mod settings_window;
 pub mod shortcuts;
 pub mod video;
 
-use super::{FaceSource, FontSet, LoginItem, collection_index};
+use super::{FaceSource, Faces, FontSet, LoginItem, collection_index, collection_index_where};
 use cf::Cf;
 use core_foundation_sys::base::CFTypeRef;
 use core_foundation_sys::string::CFStringRef;
@@ -30,7 +30,16 @@ unsafe extern "C" {
     fn CTFontDescriptorCreateWithAttributes(attributes: CFTypeRef) -> CFTypeRef;
     fn CTFontDescriptorCreateMatchingFontDescriptors(descriptor: CFTypeRef, mandatory: CFTypeRef) -> CFTypeRef;
     fn CTFontDescriptorCopyAttribute(descriptor: CFTypeRef, attribute: CFStringRef) -> CFTypeRef;
+    static kCTFontWeightTrait: CFStringRef;
+    fn CTFontCreateUIFontForLanguage(kind: u32, size: f64, language: CFStringRef) -> CFTypeRef;
+    fn CTFontCreateCopyWithAttributes(font: CFTypeRef, size: f64, matrix: *const c_void, attributes: CFTypeRef) -> CFTypeRef;
+    fn CTFontCreateForString(font: CFTypeRef, string: CFStringRef, range: core_foundation_sys::base::CFRange) -> CFTypeRef;
+    fn CTFontCopyPostScriptName(font: CFTypeRef) -> CFStringRef;
+    fn CTFontCopyAttribute(font: CFTypeRef, attribute: CFStringRef) -> CFTypeRef;
 }
+
+/// The system font, in CTFontUIFontType.
+const SYSTEM_FONT: u32 = 2;
 
 #[link(name = "ServiceManagement", kind = "framework")]
 unsafe extern "C" {}
@@ -137,11 +146,19 @@ fn family_faces(name: &str) -> Option<[Option<FaceSource>; 3]> {
     chosen.iter().any(Option::is_some).then_some(chosen)
 }
 
-/// The fonts `fonts` names, each as the default where it is missing; and PingFang
-/// SC for the characters the Chinese font lacks. All come with macOS, or
-/// are installed by the user: nothing is bundled. Yuanti SC, the default for
-/// Chinese, is one of the fonts the system downloads, so it may be missing
-/// at first; PingFang stands in for it until then.
+/// The fonts that stand in, in turn, for a language's font when it is
+/// missing: its default first. Yuanti SC, the default for Simplified
+/// Chinese, is one of the fonts the system downloads, so it may be missing at
+/// first; PingFang stands in for it until then.
+fn language_defaults(language: &str) -> &'static [&'static str] {
+    match language {
+        "zh-Hans" => &[crate::config::FontSettings::CHINESE, "PingFang SC", "Hiragino Sans GB"],
+        _ => &[],
+    }
+}
+
+/// The fonts `fonts` names, each as the default where it is missing. All come
+/// with macOS, or are installed by the user: nothing is bundled.
 pub fn font_set(fonts: &crate::config::FontSettings) -> FontSet {
     use crate::config::FontSettings;
     use std::collections::HashMap;
@@ -150,16 +167,51 @@ pub fn font_set(fonts: &crate::config::FontSettings) -> FontSet {
     if let Some(set) = FOUND.lock().ok().and_then(|f| f.as_ref()?.get(fonts).cloned()) {
         return set;
     }
-    let pingfang = || family_faces("PingFang SC").or_else(|| family_faces("Hiragino Sans GB"));
+    let languages = fonts.languages().into_iter().filter_map(|(language, family)| {
+        std::iter::once(family).chain(language_defaults(language).iter().copied()).find_map(family_faces)
+    });
     let set = FontSet {
         latin: family_faces(&fonts.latin).or_else(|| family_faces(FontSettings::LATIN)).or_else(|| family_faces("Helvetica Neue")).unwrap_or_default(),
-        cjk: family_faces(&fonts.chinese).or_else(|| family_faces(FontSettings::CHINESE)).or_else(pingfang).unwrap_or_default(),
-        fallback: pingfang().unwrap_or_default(),
+        languages: languages.collect(),
     };
     if let Ok(mut found) = FOUND.lock() {
         found.get_or_insert_with(HashMap::new).insert(fonts.clone(), set.clone());
     }
     set
+}
+
+/// The faces the system draws `c` with, at the three weights, when no font
+/// chosen has it: as for Korean, Thai or Arabic, by the user's languages.
+/// None if no font has it but the one that draws every character as a box.
+pub fn fallback_faces(c: char) -> Option<Faces> {
+    use core_foundation_sys::base::CFRange;
+    let text = cf::string(c.encode_utf8(&mut [0; 4]));
+    let range = CFRange { location: 0, length: c.len_utf16() as _ };
+    // Medium, semibold and bold as CoreText weighs them, and as a variable font's axis does.
+    let faces = [(0.23, 500.0), (0.30, 600.0), (0.40, 700.0)].map(|(weight, axis)| {
+        // SAFETY: CoreText calls with valid arguments; each result is owned by a Cf.
+        unsafe {
+            let system = Cf::owned(CTFontCreateUIFontForLanguage(SYSTEM_FONT, 12.0, std::ptr::null()))?;
+            let traits = cf::float_dict(&[(kCTFontWeightTrait, weight)]);
+            let attributes = cf::dict(&[(kCTFontTraitsAttribute, traits.ptr())]);
+            let descriptor = Cf::owned(CTFontDescriptorCreateWithAttributes(attributes.ptr()))?;
+            let base = Cf::owned(CTFontCreateCopyWithAttributes(system.ptr(), 12.0, std::ptr::null(), descriptor.ptr()))?;
+            let font = Cf::owned(CTFontCreateForString(base.ptr(), text.ptr() as CFStringRef, range))?;
+            let name = cf::to_string(Cf::owned(CTFontCopyPostScriptName(font.ptr()) as CFTypeRef)?.ptr())?;
+            if name == "LastResort" {
+                return None;
+            }
+            let path = url_path(Cf::owned(CTFontCopyAttribute(font.ptr(), kCTFontURLAttribute))?.ptr())?;
+            let collection = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ttc") || e.eq_ignore_ascii_case("otc"));
+            // A variable font names only one of its weights: any face of the same family will do.
+            let family = name.split('-').next().unwrap_or(&name).to_string();
+            let index = collection_index(&path, &name)
+                .or_else(|| collection.then(|| collection_index_where(&path, |n| n.split('-').next() == Some(&family))).flatten())
+                .or((!collection).then_some(0))?;
+            Some(FaceSource { path, index, weight: Some(axis) })
+        }
+    });
+    faces.iter().any(Option::is_some).then_some(faces)
 }
 
 /// The user's languages in order of preference, such as ["zh-Hans-CN", "en-US"].

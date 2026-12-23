@@ -686,11 +686,12 @@ impl Contents {
         let appearances = [(Appearance::Auto, t.match_system), (Appearance::Light, t.light), (Appearance::Dark, t.dark)];
         let appearance = make.choice(appearances.map(|(a, title)| Some((a, item(title), true))).to_vec(), Change::Appearance);
         general.row(&(t.field)(t.appearance), &appearance.button);
-        let chinese = make.choice(font_items(t, Script::Chinese, &font_as_offered(&s.font.chinese)), |f| Change::Font(Script::Chinese, f));
-        general.row(&(t.field)(t.font_chinese_title), &chinese.button);
-        general.new_group();
+        // The font for letters and digits first: every language's text has them.
         let latin = make.choice(font_items(t, Script::Latin, &font_as_offered(&s.font.latin)), |f| Change::Font(Script::Latin, f));
         general.row(&(t.field)(t.font_latin_title), &latin.button);
+        general.new_group();
+        let chinese = make.choice(font_items(t, Script::Chinese, &font_as_offered(&s.font.chinese)), |f| Change::Font(Script::Chinese, f));
+        general.row(&(t.field)(t.font_chinese_title), &chinese.button);
         let login = make.toggle(t.start_at_login, Change::StartAtLogin);
         general.under(&login);
         general.new_group();

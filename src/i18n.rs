@@ -1081,9 +1081,10 @@ pub static EN: Strings = Strings {
 # position  where it was left: [x, y] in points from the top left of the main screen
 #
 # [font]    the fonts every widget writes in, by their family names as Font Book shows them;
-#           one not installed falls back to the default
-# chinese   for Chinese: Yuanti SC (the default), PingFang SC, Songti SC, Kaiti SC ...
+#           one not installed falls back to the default, and what neither has comes from the system's own fonts
 # latin     for letters and digits: SF Pro Rounded (the default), New York, Avenir Next, SF Mono ...
+# zh-Hans   for Simplified Chinese: Yuanti SC (the default), PingFang SC, Songti SC, Kaiti SC ...
+#           (earlier versions wrote it chinese)
 #
 # [weather]
 # unit      auto (as in the system's Language & Region settings), celsius or fahrenheit
@@ -1481,7 +1482,7 @@ pub static ZH_HANS: Strings = Strings {
     appearance: "外观",
     language: "语言",
     font_chinese_title: "中文字体",
-    font_latin_title: "英文和数字的字体",
+    font_latin_title: "字母和数字的字体",
     font_other: "其他…",
     font_message: "字体册里显示的字体名称（字体族），例如 Songti SC、Avenir Next。",
     font_not_found: |f| format!("没有安装名为“{f}”的字体。请填字体册里显示的字体名称，例如 Songti SC。"),
@@ -1664,9 +1665,11 @@ pub static ZH_HANS: Strings = Strings {
 # opacity   不透明度，100（默认）、75、50（百分比）；数字越小越透
 # position  上次放的位置：[x, y]，从主屏幕左上角算起，单位为点
 #
-# [font]    所有小组件用的字体，写字体册里显示的字体名称（字体族）；没有安装的用默认字体
-# chinese   中文：Yuanti SC（圆体，默认）、PingFang SC（苹方）、Songti SC（宋体）、Kaiti SC（楷体）……
-# latin     英文和数字：SF Pro Rounded（默认）、New York、Avenir Next、SF Mono……
+# [font]    所有小组件用的字体，写字体册里显示的字体名称（字体族）；没有安装的用默认字体，
+#           两种字体都没有的字用系统自己的字体
+# latin     字母和数字（包括俄文、希腊文）：SF Pro Rounded（默认）、New York、Avenir Next、SF Mono……
+# zh-Hans   简体中文：Yuanti SC（圆体，默认）、PingFang SC（苹方）、Songti SC（宋体）、Kaiti SC（楷体）……
+#           （旧版本写作 chinese）
 #
 # [weather]
 # unit      auto（跟随系统的“语言与地区”）、celsius（摄氏）或 fahrenheit（华氏）

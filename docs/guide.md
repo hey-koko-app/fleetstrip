@@ -51,16 +51,17 @@ Choose **Settings…** in the menu. Every change applies at once.
 - **Language**: match the system, English or 简体中文.
 - **Appearance** of the panel and the floating window: match the system, light
   or dark.
-- **Font for Chinese** and **Font for letters & digits**: the fonts every widget
-  writes in. For Chinese: Yuanti SC (rounded, the default), PingFang SC,
-  Hiragino Sans GB, Lantinghei SC, Songti SC, Kaiti SC, Hannotate SC or HanziPen
-  SC; for letters and digits: SF Pro Rounded (the default), New York, Avenir
-  Next, Helvetica Neue or SF Mono. **Other…** takes any font installed on this
+- **Font for letters & digits** and **Font for Chinese**: the fonts every
+  widget writes in. For letters and digits: SF Pro Rounded (the default), New
+  York, Avenir Next, Helvetica Neue or SF Mono; for Chinese: Yuanti SC
+  (rounded, the default), PingFang SC, Hiragino Sans GB, Lantinghei SC, Songti
+  SC, Kaiti SC, Hannotate SC or HanziPen SC. **Other…** takes any font installed on this
   Mac, by its family name as Font Book shows it. A font this Mac does not have
   is greyed out; Yuanti SC, Lantinghei SC, Kaiti SC, Hannotate SC and HanziPen
   SC are among the fonts macOS downloads by itself, and Font Book downloads
-  them at once. Until a font is there, the default stands in for it, and PingFang SC for
-  any character the Chinese font lacks.
+  them at once. Until a font is there, the default stands in for it. A
+  character neither font has, such as Korean, Thai or Arabic, is drawn in the
+  font macOS itself would use for it; emoji still show as a box.
 - **Start at login**.
 - **Edit Settings File…**: opens the [settings file](#the-settings-file), where
   the machines and a few more settings are listed.

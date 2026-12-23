@@ -1,14 +1,15 @@
-//! Text: picks a font per character (the Latin face first, the Chinese face
-//! for the rest, and a fallback for what that lacks),
+//! Text: picks a font per character (the one for letters and digits first,
+//! then those of the languages written in Chinese characters, then what the
+//! system draws the rest with),
 //! shapes runs with rustybuzz (tabular digits), and draws glyphs from a cache of
 //! small coverage bitmaps so each one is rasterized only once.
 
 use crate::config::FontSettings;
 use crate::theme::Rgba;
-use crate::platform::{self, FaceSource};
+use crate::platform::{self, FaceSource, Faces};
 use rustybuzz::ttf_parser::{GlyphId, OutlineBuilder, Tag};
 use rustybuzz::{Face, Feature, UnicodeBuffer, Variation};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Transform};
 
@@ -60,17 +61,24 @@ struct GlyphKey {
 pub struct Fonts {
     /// The fonts asked for.
     pub chosen: FontSettings,
-    /// Latin faces by weight, then Chinese faces by weight, then fallback
-    /// faces by weight if the Chinese font is not the fallback itself.
+    /// Three faces for each font, by weight: the font for letters and digits,
+    /// then those for the languages, then those the system gave for
+    /// characters none of these has.
     faces: Vec<Face<'static>>,
     units: Vec<f32>,
+    /// What each font's faces were loaded from, so that none is loaded twice.
+    sources: Vec<Faces>,
+    /// Characters the system was asked for a font for, once each.
+    asked: HashSet<char>,
     shaped: HashMap<(String, Weight), Rc<Shaped>>,
     glyphs: HashMap<GlyphKey, Rc<Bitmap>>,
 }
 
 /// A face of a font file, at its weight; None if its letters cannot be read,
-/// as for a font made in a form this reader does not know.
-fn load_face(src: &FaceSource) -> Option<Face<'static>> {
+/// as for a font made in a form this reader does not know, or for one that
+/// has its letters as pictures, like emoji. One of the `probe` characters
+/// must have an outline.
+fn load_face(src: &FaceSource, probe: &[char]) -> Option<Face<'static>> {
     let data = platform::map_file(&src.path)?;
     let mut face = Face::from_slice(data, src.index)?;
     if let Some(w) = src.weight {
@@ -78,37 +86,86 @@ fn load_face(src: &FaceSource) -> Option<Face<'static>> {
             face.set_variations(&[Variation { tag: Tag::from_bytes(b"wght"), value: w }]);
         }
     }
-    let probe = ['0', 'A', '中'].into_iter().find_map(|c| face.glyph_index(c))?;
+    // Letters as pictures, such as emoji, are not drawn here.
+    if face.tables().sbix.is_some() || face.tables().cbdt.is_some() {
+        return None;
+    }
+    let probe = probe.iter().find_map(|&c| face.glyph_index(c))?;
     face.outline_glyph(probe, &mut Pen { b: PathBuilder::new(), scale: 1.0, dx: 0.0 })?;
     Some(face)
 }
 
 /// A face for each weight, another weight of the set standing in for a missing one.
 /// None if the set has no usable face at all.
-fn by_weight(set: &[Option<FaceSource>; 3]) -> Option<Vec<Face<'static>>> {
-    (0..3).map(|w| set[w].as_ref().and_then(load_face).or_else(|| set.iter().flatten().find_map(load_face))).collect()
+fn by_weight(set: &Faces, probe: &[char]) -> Option<Vec<Face<'static>>> {
+    let load = |src: &FaceSource| load_face(src, probe);
+    (0..3).map(|w| set[w].as_ref().and_then(load).or_else(|| set.iter().flatten().find_map(load))).collect()
 }
+
+/// Characters one of which a font chosen must be able to draw.
+const PROBE: [char; 3] = ['0', 'A', '中'];
 
 impl Fonts {
     /// Loads the faces of the fonts `chosen` names, or of the defaults where
     /// they are missing. Fails only if no usable font exists at all.
     pub fn load(chosen: &FontSettings) -> Result<Self, String> {
         let set = platform::font_set(chosen);
-        let mut faces = Vec::new();
-        for group in [&set.latin, &set.cjk] {
-            faces.extend(by_weight(group).ok_or("no usable font found")?);
+        let mut fonts = Self {
+            chosen: chosen.clone(),
+            faces: Vec::new(),
+            units: Vec::new(),
+            sources: Vec::new(),
+            asked: HashSet::new(),
+            shaped: HashMap::new(),
+            glyphs: HashMap::new(),
+        };
+        if !fonts.add(&set.latin, &PROBE) {
+            return Err("no usable font found".into());
         }
-        if set.fallback != set.cjk {
-            faces.extend(by_weight(&set.fallback).unwrap_or_default());
+        for faces in &set.languages {
+            fonts.add(faces, &PROBE);
         }
-        let units = faces.iter().map(|f| f.units_per_em() as f32).collect();
-        Ok(Self { chosen: chosen.clone(), faces, units, shaped: HashMap::new(), glyphs: HashMap::new() })
+        Ok(fonts)
     }
 
-    fn pick(&self, c: char, weight: Weight) -> u8 {
+    /// Loads the faces of a font, unless they are loaded already. False if
+    /// they are, or if they cannot be read.
+    fn add(&mut self, set: &Faces, probe: &[char]) -> bool {
+        // Face numbers are kept in a byte.
+        if self.sources.contains(set) || self.faces.len() + 3 > u8::MAX as usize {
+            return false;
+        }
+        let Some(faces) = by_weight(set, probe) else { return false };
+        self.units.extend(faces.iter().map(|f| f.units_per_em() as f32));
+        self.faces.extend(faces);
+        self.sources.push(set.clone());
+        true
+    }
+
+    /// The face, at weight `w`, of the first font that has `c`.
+    fn find(&self, c: char, w: usize) -> Option<u8> {
+        (w..self.faces.len()).step_by(3).find(|&i| self.faces[i].glyph_index(c).is_some()).map(|i| i as u8)
+    }
+
+    /// The face to draw `c` with: the first font chosen that has it, or the
+    /// font the system draws it with. Without either, the second font draws it
+    /// as a missing character, as the first may not even have the box for that.
+    fn pick(&mut self, c: char, weight: Weight) -> u8 {
         let w = weight.index();
-        let has = |face: usize| self.faces.get(face).is_some_and(|f| f.glyph_index(c).is_some());
-        [w, 3 + w, 6 + w].into_iter().find(|&face| has(face)).unwrap_or(3 + w) as u8
+        if let Some(face) = self.find(c, w) {
+            return face;
+        }
+        if !c.is_control() && self.asked.insert(c) {
+            if let Some(set) = platform::fallback_faces(c) {
+                if self.add(&set, &[c]) {
+                    if let Some(face) = self.find(c, w) {
+                        return face;
+                    }
+                }
+            }
+        }
+        let second = if self.faces.len() >= 6 { 3 } else { 0 };
+        (second + w) as u8
     }
 
     fn shape(&mut self, text: &str, weight: Weight) -> Rc<Shaped> {
@@ -274,3 +331,24 @@ fn blit(pm: &mut Pixmap, b: &Bitmap, x: i32, y: i32, color: Rgba) {
     }
 }
 
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn characters_no_font_chosen_has_come_from_the_system() {
+        let mut fonts = Fonts::load(&FontSettings::default()).unwrap();
+        let chosen = fonts.sources.len();
+        // Korean, Thai and Arabic: none is in the fonts chosen.
+        for text in ["한국어", "ภาษาไทย", "العربية"] {
+            let shaped = fonts.shape(text, Weight::Bold);
+            assert!(shaped.glyphs.iter().all(|g| g.glyph != 0 && g.face as usize >= 3 * chosen), "{text}");
+        }
+        // Each font is loaded once, and an emoji, drawn as a picture, by none.
+        fonts.shape("한글 😀", Weight::Medium);
+        assert_eq!(fonts.sources.len(), chosen + 3);
+        // Letters, digits and Chinese stay with the fonts chosen.
+        assert!(fonts.shape("Aa 12 中文", Weight::Medium).glyphs.iter().all(|g| (g.face as usize) < 3 * chosen));
+    }
+}
