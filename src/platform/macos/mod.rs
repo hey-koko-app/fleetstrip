@@ -214,6 +214,24 @@ pub fn fallback_faces(c: char) -> Option<Faces> {
     faces.iter().any(Option::is_some).then_some(faces)
 }
 
+/// `text` with its Chinese characters as Traditional Chinese writes them, or
+/// else as Simplified Chinese does, by the system's own tables: 这 as 這, or 這
+/// as 这. Characters both write alike stay as they are.
+pub fn chinese_as(text: &str, traditional: bool) -> Option<String> {
+    use core_foundation_sys::base::kCFAllocatorDefault;
+    use core_foundation_sys::string::{CFMutableStringRef, CFStringCreateMutableCopy, CFStringTransform};
+    let source = cf::string(text);
+    let transform = cf::string(if traditional { "Hans-Hant" } else { "Hant-Hans" });
+    // SAFETY: CoreFoundation calls with valid arguments; the copy is owned by a Cf.
+    unsafe {
+        let copy = Cf::owned(CFStringCreateMutableCopy(kCFAllocatorDefault, 0, source.ptr() as CFStringRef) as CFTypeRef)?;
+        if CFStringTransform(copy.ptr() as CFMutableStringRef, std::ptr::null_mut(), transform.ptr() as CFStringRef, 0) == 0 {
+            return None;
+        }
+        cf::to_string(copy.ptr())
+    }
+}
+
 /// The user's languages in order of preference, such as ["zh-Hans-CN", "en-US"].
 pub fn preferred_languages() -> Vec<String> {
     objc2::rc::autoreleasepool(|_| {

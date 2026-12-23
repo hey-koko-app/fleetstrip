@@ -29,7 +29,7 @@ NVIDIA DGX Sparks.
   for the widgets that need to, once you add one: weather, sunrise and sunset,
   air quality, stocks, Claude and Codex usage, and a clock's city it does not
   know.
-- **English and 简体中文, light and dark.**
+- **English, 简体中文 and 繁體中文, light and dark.**
 
 ## Widgets
 

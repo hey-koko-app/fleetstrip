@@ -31,6 +31,8 @@ pub enum Language {
     En,
     #[serde(rename = "zh-Hans")]
     ZhHans,
+    #[serde(rename = "zh-Hant")]
+    ZhHant,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -173,7 +175,7 @@ pub enum Rising {
 impl Rising {
     pub fn red(self, lang: Lang) -> bool {
         match self {
-            Rising::Auto => lang == Lang::ZhHans,
+            Rising::Auto => lang.is_chinese(),
             Rising::Green => false,
             Rising::Red => true,
         }
@@ -373,6 +375,7 @@ impl Language {
             Language::Auto => Lang::from_preferences(&platform::preferred_languages()),
             Language::En => Lang::En,
             Language::ZhHans => Lang::ZhHans,
+            Language::ZhHant => Lang::ZhHant,
         }
     }
 
@@ -380,6 +383,7 @@ impl Language {
         match lang {
             Lang::En => Language::En,
             Lang::ZhHans => Language::ZhHans,
+            Lang::ZhHant => Language::ZhHant,
         }
     }
 }
@@ -666,6 +670,9 @@ mod tests {
         // Nothing changed: FleetStrip's own two, in English whatever the language.
         let zh: Settings = toml::from_str("language = \"zh-Hans\"\n").unwrap();
         assert_eq!(zh.desktops()[1].name, "Local");
+        let hant: Settings = toml::from_str("language = \"zh-Hant\"\n").unwrap();
+        assert_eq!((hant.language, hant.language.resolve()), (Language::ZhHant, Lang::ZhHant));
+        assert!(render(&hant).unwrap().contains("language = \"zh-Hant\""));
     }
 
     #[test]

@@ -20,6 +20,11 @@ pub fn font_set(_fonts: &crate::config::FontSettings) -> FontSet {
     FontSet { latin: [face.clone(), face.clone(), face.clone()], languages: vec![[face.clone(), face.clone(), face]] }
 }
 
+/// Chinese characters are not converted yet: the ports fill this in.
+pub fn chinese_as(_text: &str, _traditional: bool) -> Option<String> {
+    None
+}
+
 /// The system is not asked for fonts yet: the ports fill this in.
 pub fn fallback_faces(_c: char) -> Option<Faces> {
     None

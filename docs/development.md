@@ -29,7 +29,7 @@ each name.
 
 Options:
 
-- `--lang en|zh-Hans` and `--appearance light|dark`.
+- `--lang en|zh-Hans|zh-Hant` and `--appearance light|dark`.
 - `--scale 1.5` draws at that many pixels per unit, as the floating window does.
 - `--vertical` draws the panel's picture standing, as for a panel on its end.
 - `--edit` adds what the layout editor shows.

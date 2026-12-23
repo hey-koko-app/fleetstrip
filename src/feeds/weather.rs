@@ -4,6 +4,7 @@
 
 use super::{Bell, encode, get};
 use crate::i18n::Lang;
+use crate::platform;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -292,18 +293,25 @@ pub(crate) fn locate(city: &str, lang: Lang) -> Result<Option<Place>, String> {
     let query = name.split(',').next().unwrap_or(&name).trim();
     // It finds names only in the language asked for and English: a name written
     // in Chinese is looked for in Chinese too, whatever the language shown.
-    let mut languages = vec![match lang {
-        Lang::ZhHans => "zh",
-        Lang::En => "en",
-    }];
-    if !query.is_ascii() && lang != Lang::ZhHans {
+    let mut languages = vec![if lang.is_chinese() { "zh" } else { "en" }];
+    if !query.is_ascii() && !lang.is_chinese() {
         languages.push("zh");
     }
+    // It knows Chinese names in Simplified characters: one written in Traditional ones is looked for as both.
+    let mut queries = vec![query.to_string()];
+    queries.extend(platform::chinese_as(query, false).filter(|q| q != query));
     for language in languages {
-        let url = format!("https://geocoding-api.open-meteo.com/v1/search?name={}&count=1&language={language}&format=json", encode(query));
-        let reply: Reply = serde_json::from_slice(&get(&url, TIMEOUT)?).map_err(|e| e.to_string())?;
-        if let Some(f) = reply.results.into_iter().next() {
-            return Ok(Some(Place { name: f.name, latitude: f.latitude, longitude: f.longitude, zone: f.timezone }));
+        for query in &queries {
+            let url = format!("https://geocoding-api.open-meteo.com/v1/search?name={}&count=1&language={language}&format=json", encode(query));
+            let reply: Reply = serde_json::from_slice(&get(&url, TIMEOUT)?).map_err(|e| e.to_string())?;
+            if let Some(f) = reply.results.into_iter().next() {
+                // Its Chinese names are in Simplified characters too.
+                let name = match lang {
+                    Lang::ZhHant => platform::chinese_as(&f.name, true).unwrap_or(f.name),
+                    _ => f.name,
+                };
+                return Ok(Some(Place { name, latitude: f.latitude, longitude: f.longitude, zone: f.timezone }));
+            }
         }
     }
     Ok(None)

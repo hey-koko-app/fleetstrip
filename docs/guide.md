@@ -48,7 +48,8 @@ Choose **Settings…** in the menu. Every change applies at once.
 
 - **Panel**: whether the panel is connected, its model and its serial number, in
   full; select the text to copy it.
-- **Language**: match the system, English or 简体中文.
+- **Language**: match the system, English, 简体中文 or 繁體中文 (as written in
+  Taiwan; matching the system, also for Chinese of Hong Kong and Macau).
 - **Appearance** of the panel and the floating window: match the system, light
   or dark.
 - **Font for letters & digits** and **Font for Chinese**: the fonts every
@@ -120,7 +121,7 @@ seconds. (Settings from earlier versions, in
 `~/Library/Application Support/FleetStrip`, are copied there once.)
 
 ```toml
-language = "auto"      # auto, en, zh-Hans
+language = "auto"      # auto, en, zh-Hans, zh-Hant
 appearance = "auto"    # auto, light, dark
 
 [display]
@@ -513,7 +514,8 @@ comes once it counts the days since. While editing, right-click it for
 **Name…** and **Date…**: a date such as `2027-02-06`, or, to count down to
 every year, a month and day such as `12-25`, a festival or solar term by name
 (`Spring Festival`, `Mid-Autumn Festival`, `Winter Solstice`, or in Chinese,
-`春节`, `中秋`, `冬至`), or a lunar date such as `lunar 3-8`. A festival or
+`春节` or `春節`, `中秋`, `冬至`), or a lunar date such as `lunar 3-8` (in
+Chinese, `农历 3-8` or `農曆 3-8`). A festival or
 solar term names the countdown unless you name it.
 
 ```toml
@@ -533,7 +535,8 @@ month: its weekday and number, and the next festival or solar term. The 4×4
 card fills the first and last weeks with the days of the months around, and
 8×4 shows the next month too. In Chinese, every day of the larger cards has
 under it its festival or solar term, a festival kept on the same day every year
-(New Year's Day, National Day, Christmas and the like), or else its lunar date,
+(New Year's Day, National Day, Christmas and the like; in Traditional Chinese,
+none kept in mainland China alone), or else its lunar date,
 from the same tables as the Chinese calendar's. Where there is no such line,
 in English and on the smaller cards, a small dot under a day marks a festival
 (orange) or a solar term (green).

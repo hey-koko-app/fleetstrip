@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! fleetstrip snapshot OUT.png [local|live|demo|demo-local|demo-widgets|busy|many|few|calibration|square|demo-square]
-//!                             [--lang en|zh-Hans] [--appearance light|dark] [--scale N]
+//!                             [--lang en|zh-Hans|zh-Hant] [--appearance light|dark] [--scale N]
 //!                             [--vertical|--horizontal] [--edit] [--desktop NAME]
 //! fleetstrip snapshot OUT.png widget KIND|all [--size COLSxROWS] [--lang …] [--appearance …] [--scale N]
 //! ```
@@ -42,7 +42,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 pub fn run(args: &[String]) -> Result<(), String> {
-    let usage = "fleetstrip snapshot OUT.png [local|live|demo|demo-local|demo-widgets|busy|many|few|calibration|square|demo-square|widget KIND|all] [--lang en|zh-Hans] [--appearance light|dark] [--scale N] [--vertical|--horizontal] [--edit] [--desktop NAME] [--size COLSxROWS]";
+    let usage = "fleetstrip snapshot OUT.png [local|live|demo|demo-local|demo-widgets|busy|many|few|calibration|square|demo-square|widget KIND|all] [--lang en|zh-Hans|zh-Hant] [--appearance light|dark] [--scale N] [--vertical|--horizontal] [--edit] [--desktop NAME] [--size COLSxROWS]";
     let settings = Store::open().current;
     let (mut language, mut appearance) = (settings.language, settings.appearance);
     let mut scale = 1.0f32;
@@ -58,6 +58,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 language = match it.next().map(String::as_str) {
                     Some("en") => Language::En,
                     Some("zh-Hans") => Language::ZhHans,
+                    Some("zh-Hant") => Language::ZhHant,
                     _ => return Err(usage.into()),
                 }
             }
@@ -185,7 +186,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         _ => desktops[shown].get(board),
     };
     let (forecasts, quotes, airs) = if demo {
-        let zh = lang == crate::i18n::Lang::ZhHans;
+        let zh = lang.is_chinese();
         let forecast = Report::Ready(demo_forecast(zh));
         let air = air::Report::Ready(demo_air(&now, zh));
         (weather::Book::from([(String::new(), forecast)]), demo_quotes(), air::Book::from([(String::new(), air)]))
@@ -194,7 +195,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     };
     let mut tracker = crate::claude::Tracker::new();
     let sessions = if demo {
-        demo_sessions(now.unix * 1000, lang == crate::i18n::Lang::ZhHans)
+        demo_sessions(now.unix * 1000, lang.is_chinese())
     } else {
         tracker.poll();
         tracker.sessions().to_vec()
@@ -209,7 +210,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let tokens = if demo { demo_tokens() } else { crate::claude_tokens::count_now() };
     // Codex is asked only when the picture shows it: asking runs Codex.
     let shows = |k: Kind| items.iter().any(|p| p.widget.kind() == k);
-    let zh = lang == crate::i18n::Lang::ZhHans;
+    let zh = lang.is_chinese();
     let codex = if demo {
         demo_threads(now.unix * 1000, zh)
     } else if shows(Kind::Codex) {

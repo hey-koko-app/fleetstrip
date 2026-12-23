@@ -112,7 +112,7 @@ impl Client {
 
 /// Well-known cities, in English and in Chinese, with their time zones: those
 /// no zone is named after, and those that are, for their Chinese names.
-const CITIES: &[(&str, &str, &str)] = &[
+pub(crate) const CITIES: &[(&str, &str, &str)] = &[
     ("Beijing", "北京", "Asia/Shanghai"),
     ("Shanghai", "上海", "Asia/Shanghai"),
     ("Shenzhen", "深圳", "Asia/Shanghai"),
@@ -179,10 +179,15 @@ const CITIES: &[(&str, &str, &str)] = &[
 
 /// A city's name as `lang` writes it, where the list of well-known cities has it.
 fn translate(city: &str, lang: Lang) -> String {
-    match CITIES.iter().find(|(en, zh, _)| same(en, city) || *zh == city) {
-        Some((en, zh, _)) => (if lang == Lang::ZhHans { zh } else { en }).to_string(),
+    match well_known(city) {
+        Some((en, zh, _)) => (lang.strings().named)(en, zh).to_string(),
         None => city.to_string(),
     }
+}
+
+/// The well-known city called `name`, in English or in Chinese, Simplified or Traditional.
+fn well_known(name: &str) -> Option<&'static (&'static str, &'static str, &'static str)> {
+    CITIES.iter().find(|(en, zh, _)| same(en, name) || *zh == name || crate::i18n::traditional(zh) == name)
 }
 
 /// Whether two names of a place are the same, whatever their case and
@@ -213,8 +218,8 @@ fn offline(place: &str, lang: Lang) -> Option<(String, String)> {
         platform::utc_offset(&zone, 0)?;
         return Some((translate(&city_of(&zone), lang), zone));
     }
-    if let Some((en, zh, zone)) = CITIES.iter().find(|(en, zh, _)| same(en, place) || *zh == place) {
-        return Some(((if lang == Lang::ZhHans { zh } else { en }).to_string(), zone.to_string()));
+    if let Some((en, zh, zone)) = well_known(place) {
+        return Some(((lang.strings().named)(en, zh).to_string(), zone.to_string()));
     }
     let zone = zones().iter().find(|z| same(&city_of(z), place))?;
     Some((city_of(zone), zone.clone()))
@@ -233,6 +238,11 @@ mod tests {
         assert_eq!(translate("Chicago", Lang::ZhHans), "芝加哥");
         assert_eq!(translate("Ulaanbaatar", Lang::ZhHans), "Ulaanbaatar");
         assert_eq!(offline("Springfield", Lang::En), None);
+        // In Traditional Chinese, either way round.
+        assert_eq!(offline("Tokyo", Lang::ZhHant), Some(("東京".into(), "Asia/Tokyo".into())));
+        assert_eq!(offline("東京", Lang::ZhHans), Some(("东京".into(), "Asia/Tokyo".into())));
+        assert_eq!(translate("台北", Lang::ZhHant), "台北");
+        assert_eq!(translate("Chicago", Lang::ZhHant), "芝加哥");
     }
 
     #[test]
