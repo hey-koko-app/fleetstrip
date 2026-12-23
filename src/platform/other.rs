@@ -199,13 +199,15 @@ impl FloatingWindow {
         None
     }
 
-    pub fn edit_sizes(&self) -> Vec<(u32, bool, bool)> {
+    pub fn sizes(&self) -> Vec<(u32, bool, bool)> {
         Vec::new()
     }
 
     pub fn show_picture(&mut self, _rgba: Vec<u8>, _width: u32, _height: u32, _theme: &'static crate::theme::Theme) {}
 
     pub fn hover(&mut self, _over: bool) {}
+
+    pub fn find_mouse(&mut self) {}
 
     pub fn set_language(&mut self, _t: &crate::i18n::Strings) {}
 

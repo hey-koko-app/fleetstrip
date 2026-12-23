@@ -30,17 +30,16 @@ pub enum Event {
     /// The close button on the corner was clicked: while a layout is edited,
     /// to stop editing; otherwise to turn the window off.
     Close,
-    /// The mouse came over the window or its close button (true), or left both (false).
+    /// The mouse came over the window or a button on its corner (true), or left them all (false).
     Hover(bool),
     /// The window's bottom-right corner was dragged to this size, in percent.
     Resize(u32),
-    /// While a layout is edited: the resize button was clicked, not dragged,
-    /// for a menu of the sizes.
+    /// The resize button was clicked, not dragged, for a menu of the sizes.
     Sizes,
 }
 
 /// The round buttons on the window's right corners, each half outside it: to
-/// close it, or to stop editing; and, while a layout is edited, to resize it.
+/// close it, or to stop editing, and to resize it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Badge {
     Close,
@@ -61,18 +60,9 @@ pub const SNAP: f64 = 24.0;
 /// Space left between a snapped window and the edge.
 pub const GAP: f64 = 8.0;
 /// How wide the buttons on the corners are, in points. They sit half outside
-/// the window, so they cover no widget's own close button or handle. The close
-/// button is there while a layout is edited, and while the mouse is over the window.
+/// the window, so they cover no widget's own close button or handle. They are
+/// there while a layout is edited, and while the mouse is over the window.
 pub const BADGE: f64 = 28.0;
-/// The grip on the window's bottom-right corner looks like the handle on a
-/// widget's corner in the layout editor, as that shows at 75%: a blue dot in
-/// a ring. These are their radii in points, and a little larger under the mouse.
-pub const GRIP_DOT: (f64, f64) = (5.25, 7.5);
-pub const GRIP_RING: (f64, f64) = (7.5, 9.75);
-/// How wide the grip's square is, in points: room for the larger ring.
-pub const GRIP: f64 = 22.0;
-/// How near the grip's centre the mouse takes hold of it, in points.
-pub const GRIP_REACH: f64 = 14.0;
 /// Corner radius at full size: the cards' radius plus the margin around them,
 /// so the window's corners follow the cards inside.
 const CORNER: f64 = 38.0;
@@ -157,14 +147,6 @@ pub fn edit_area(area: Frame) -> Frame {
 /// The window's corner radius at `fraction` of the picture's size.
 pub fn corner_at(fraction: f64) -> f64 {
     CORNER * fraction
-}
-
-/// How far in from both the right and the bottom edge the grip's centre is at
-/// `fraction` of the picture's size: as near the corner as its larger ring
-/// can be and stay inside the window's round corner.
-pub fn grip_center(fraction: f64) -> f64 {
-    let (r, ring) = (corner_at(fraction), GRIP_RING.1 + 1.5);
-    ring.max(r - (r - ring) / std::f64::consts::SQRT_2)
 }
 
 /// The size, in percent, a window resized from its corner takes when the mouse
@@ -307,21 +289,6 @@ mod tests {
         assert_eq!(size_for(square, 300.0, 100.0, &SIZES), 50);
         // Dragged past the window's own corner.
         assert_eq!(size_for(square, -40.0, -40.0, &SIZES), 25);
-    }
-
-    #[test]
-    fn the_grip_stays_inside_the_round_corner() {
-        for size in WindowSettings::SIZES {
-            let f = size as f64 / 100.0;
-            let (d, r, ring) = (grip_center(f), corner_at(f), GRIP_RING.1);
-            assert!(d >= ring, "{size}%: off the edges");
-            if d < r {
-                // From the centre of the corner's arc to the far side of the ring.
-                assert!((r - d) * std::f64::consts::SQRT_2 + ring <= r + 1e-9, "{size}%: past the corner");
-            }
-            // As near the corner as that allows.
-            assert!(d <= ring + 1.5 || (r - d) * std::f64::consts::SQRT_2 + ring + 1.5 >= r - 1e-9);
-        }
     }
 
     #[test]

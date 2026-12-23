@@ -367,10 +367,8 @@ pub struct Strings {
     pub window_strip: &'static str,
     pub window_square: &'static str,
     pub window_opacity: &'static str,
-    /// The tool tip on the floating window's resize dot, given the sizes it goes to.
+    /// The tool tip on the floating window's resize button, given the sizes it offers.
     pub window_resize_tip: fn(&[u32]) -> String,
-    /// The same for the button that resizes the window while a layout is edited.
-    pub window_edit_resize_tip: fn(&[u32]) -> String,
     pub appearance: &'static str,
     pub language: &'static str,
     /// The two fonts, the choice of one not listed, and a dialog for it.
@@ -940,8 +938,7 @@ pub static EN: Strings = Strings {
     window_strip: "Strip (Same as Panel)",
     window_square: "Square (This Mac Only)",
     window_opacity: "Opacity",
-    window_resize_tip: |sizes| format!("Drag to resize: {}", percents(sizes)),
-    window_edit_resize_tip: |sizes| format!("Drag or click to resize: {}", percents(sizes)),
+    window_resize_tip: |sizes| format!("Drag or click to resize: {}", percents(sizes)),
     appearance: "Appearance",
     language: "Language",
     font_chinese_title: "Font for Chinese",
@@ -1530,8 +1527,7 @@ pub static ZH_HANS: Strings = Strings {
     window_strip: "横条（同 USB 屏幕）",
     window_square: "方块（仅本机）",
     window_opacity: "不透明度",
-    window_resize_tip: |sizes| format!("拖动调整大小：{}", percents(sizes)),
-    window_edit_resize_tip: |sizes| format!("拖动或点按调整大小：{}", percents(sizes)),
+    window_resize_tip: |sizes| format!("拖动或点按调整大小：{}", percents(sizes)),
     appearance: "外观",
     language: "语言",
     font_chinese_title: "中文字体",
@@ -2114,8 +2110,7 @@ pub static ZH_HANT: Strings = Strings {
     window_strip: "橫條（同 USB 螢幕）",
     window_square: "方塊（僅本機）",
     window_opacity: "不透明度",
-    window_resize_tip: |sizes| format!("拖移以調整大小：{}", percents(sizes)),
-    window_edit_resize_tip: |sizes| format!("拖移或按一下以調整大小：{}", percents(sizes)),
+    window_resize_tip: |sizes| format!("拖移或按一下以調整大小：{}", percents(sizes)),
     appearance: "外觀",
     language: "語言",
     font_chinese_title: "中文字型",
@@ -2446,8 +2441,8 @@ mod tests {
 
     #[test]
     fn the_resize_tip_lists_the_sizes() {
-        assert_eq!((EN.window_resize_tip)(&[75, 50, 25]), "Drag to resize: 75% · 50% · 25%");
-        assert_eq!((ZH_HANS.window_resize_tip)(&[75, 50, 25]), "拖动调整大小：75% · 50% · 25%");
+        assert_eq!((EN.window_resize_tip)(&[75, 50, 25]), "Drag or click to resize: 75% · 50% · 25%");
+        assert_eq!((ZH_HANS.window_resize_tip)(&[75, 50, 25]), "拖动或点按调整大小：75% · 50% · 25%");
     }
 
     #[test]

@@ -93,8 +93,9 @@ Choose **Settings…** in the menu. Every change applies at once.
 The window stays above other windows, except the settings window while you use
 that, without taking the focus, and works without a panel. Drag it anywhere; near an edge of the screen it snaps to it. Swipe
 sideways on it to go to another desktop. With the mouse over it, a × shows on
-its top-right corner, which turns the window off, and a small blue dot on its
-bottom-right corner: drag the dot to make the window 75%, 50% or 25%.
+its top-right corner, which turns the window off, and a button with a double
+arrow on its bottom-right corner: drag it to make the window 75%, 50% or 25%,
+or click it to choose one from a menu.
 
 **Desktops**
 
@@ -295,7 +296,7 @@ square), and the panel follows each change:
   the way to the nearest free cells, the ones it leaves included, if there is room.
 - Drag anywhere off the widgets (a free cell, or the space between and around
   them) to move the window.
-- Drag the button on the window's bottom-right corner to show the layout at
+- Drag the same button on the window's bottom-right corner to show the layout at
   100%, 75% or 50%, or click it to choose one from a menu. A size the screen has
   no room for is not offered. The next time, editing opens at the size chosen.
 - Click the × in the top-right corner of the widget under the mouse to remove it.
