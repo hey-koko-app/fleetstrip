@@ -134,6 +134,7 @@ smooth_video = true          # false: videos at 10 frames a second, colour kept 
 [window]
 show = "off"           # off, strip, square
 size = 50              # 75, 50, 25
+edit_size = 75         # 100, 75, 50: the same while a layout is edited
 opacity = 100          # 100, 75, 50: less shows what is under the window
 ```
 
@@ -294,6 +295,9 @@ square), and the panel follows each change:
   the way to the nearest free cells, the ones it leaves included, if there is room.
 - Drag anywhere off the widgets (a free cell, or the space between and around
   them) to move the window.
+- Drag the button on the window's bottom-right corner to show the layout at
+  100%, 75% or 50%, or click it to choose one from a menu. A size the screen has
+  no room for is not offered. The next time, editing opens at the size chosen.
 - Click the × in the top-right corner of the widget under the mouse to remove it.
 - Right-click a free cell to add a widget there, or a widget for its size, its
   options (which machine, the city or cities, the symbols, the date, the
