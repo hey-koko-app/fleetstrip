@@ -6,7 +6,9 @@
 //!
 //! A session that goes from working to idle has replied: it is marked as
 //! waiting for the user until they write to it again or dismiss it, or for
-//! half an hour, after which the reply is no longer new.
+//! half an hour, after which the reply is no longer new; for five minutes at
+//! most while another session of the same folder works, as when the user
+//! took up one of two that replied there.
 
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -159,6 +161,14 @@ pub fn bring_forward(s: &Session) {
 
 /// How long a reply stays new, in milliseconds.
 const NEW_FOR: i64 = 30 * 60 * 1000;
+/// How long while another session of the same folder works: the user is at
+/// work there, and has likely seen it.
+const NEW_BESIDE_WORK: i64 = 5 * 60 * 1000;
+
+/// A session's folder, to tell those of the same project.
+fn project(cwd: &str) -> &str {
+    cwd.trim_end_matches('/')
+}
 
 /// Follows the sessions from one reading of their files to the next.
 pub struct Tracker {
@@ -236,8 +246,10 @@ impl Tracker {
         let mut replied = Vec::new();
         let mut known = HashMap::new();
         let mut sessions = Vec::new();
+        let working: Vec<String> = seen.iter().filter(|e| e.busy).map(|e| project(&e.cwd).to_string()).collect();
         for e in seen {
             let busy = e.busy;
+            let new_for = if working.iter().any(|w| w == project(&e.cwd)) { NEW_BESIDE_WORK } else { NEW_FOR };
             let unread = match self.known.get(&e.id) {
                 _ if busy => None,
                 Some(&(_, Some(at))) => Some(at),
@@ -246,7 +258,7 @@ impl Tracker {
                 // Not seen working: whatever it said before is not new.
                 _ => None,
             }
-            .filter(|at| now - at < NEW_FOR);
+            .filter(|at| now - at < new_for);
             known.insert(e.id.clone(), (busy, unread));
             let unread = unread.is_some();
             let folder = e.cwd.trim_end_matches('/').rsplit('/').next().unwrap_or("").to_string();
@@ -315,6 +327,27 @@ mod tests {
             status_updated_at: Some(at),
             started_at: Some(0),
         }
+    }
+
+    #[test]
+    fn a_reply_stays_new_five_minutes_at_most_while_its_folder_is_at_work() {
+        let minute = 60_000;
+        let at = |id: &str, folder: &str, status: &str| Entry { cwd: format!("/Users/me/{folder}/"), ..entry(id, status, 1) }.seen();
+        let mut t = Tracker::at(None);
+        t.update(NOW, vec![at("a", "app", "busy"), at("b", "app", "busy"), at("c", "site", "busy")]);
+        // All three reply.
+        t.update(2 * minute, vec![at("a", "app", "idle"), at("b", "app", "idle"), at("c", "site", "idle")]);
+        let state = |t: &Tracker, id: &str| t.sessions().iter().find(|s| s.id == id).map(|s| s.state);
+        // The user takes up a, three minutes on: b's reply, in the same folder, stays new for now…
+        let readings = || vec![at("a", "app", "busy"), at("b", "app", "idle"), at("c", "site", "idle")];
+        t.update(3 * minute, readings());
+        assert_eq!(state(&t, "b"), Some(State::Replied));
+        // …but not five minutes after it came, while a works; c's, in another folder, does.
+        t.update(6 * minute, readings());
+        assert_eq!((state(&t, "b"), state(&t, "c")), (Some(State::Idle), Some(State::Replied)));
+        // Nor once a is done again.
+        t.update(7 * minute, vec![at("a", "app", "idle"), at("b", "app", "idle"), at("c", "site", "idle")]);
+        assert_eq!(state(&t, "b"), Some(State::Idle));
     }
 
     #[test]

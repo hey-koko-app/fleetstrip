@@ -593,7 +593,9 @@ records are read, never a conversation, and nothing leaves the Mac.
 
 A session that stops working has replied: its row and the widget's border light
 up, blinking for the first ten seconds, until you write to it again or click it
-in the floating window, or for half an hour at most. A click also brings its app to the front (for an
+in the floating window, or for half an hour at most; for five minutes at most
+while another session in the same folder works, as when two replied there and
+you took up one. A click also brings its app to the front (for an
 editor, the window with the session's folder). The settings window's
 **Notifications** tab adds a notification or a sound for each reply:
 
@@ -667,7 +669,8 @@ leaves the Mac.
 A thread whose task ends has replied, as in the Claude Code widget: its row and
 the widget's border light up, blinking for the first ten seconds, until you
 give it a new task or click it in the floating window, or for half an hour at
-most. A click also opens the thread in the Codex app. The settings window's
+most; for five minutes at most while another thread in the same folder works.
+A click also opens the thread in the Codex app. The settings window's
 **Notifications** tab adds a notification or a sound for each reply:
 
 ```toml
