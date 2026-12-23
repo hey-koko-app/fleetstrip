@@ -495,11 +495,97 @@ fn legacy_path() -> Option<PathBuf> {
     cfg!(target_os = "macos").then(|| Some(home()?.join("Library/Application Support/FleetStrip/settings.toml")))?
 }
 
-/// The settings file as text, with a comment in the user's language on top.
+/// The settings file as text, with a comment on top, in English whatever the language.
 pub fn render(settings: &Settings) -> Result<String, toml::ser::Error> {
-    let header = settings.language.resolve().strings().settings_header;
-    Ok(format!("{header}{}", toml::to_string(settings)?))
+    Ok(format!("{HEADER}{}", toml::to_string(settings)?))
 }
+
+/// What the settings file says about itself, line by line.
+const HEADER: &str = "\
+# FleetStrip settings. Changes apply a few seconds after saving.
+#
+# language    auto (match the system), en, zh-Hans, zh-Hant
+# appearance  auto (match the system), light, dark
+# current_desktop  the desktop shown, by name: chosen in the menu, or by swiping on the floating window
+#
+# [rotation]  desktops taking turns on show, those whose rotate is not false
+# minutes   how long each shows before the next: 5, 10 or 20; 0 (the default) for never.
+#           A desktop chosen that does not take turns stays on.
+#
+# [[machines]]  the other machines, read over SSH; one table per machine.
+# ssh        where to connect, as ssh takes it: a Host from ~/.ssh/config or user@host
+#            (key login, no password prompt)
+# name       name on the strip (default: the host name)
+# os         linux (default) or windows
+# head       true for the head node of a cluster
+# llm_ports  ports of LLM servers on that machine, for example [8000]
+# via        the name of another machine here to read this one through, such as a cluster's head
+#            node (Linux); ssh is then written as that machine reaches this one
+#
+# [display]
+# orientation    horizontal (default), or vertical for a panel standing on its end
+# rotate_180     true for a panel mounted upside down
+# output_height  height of the picture sent to the panel: 400 for the 11.3\" panel (400 to 480)
+# brightness     the panel's brightness in percent, 10 to 100 (the picture is darkened)
+# smooth_video   true (default): moving pictures at 20 frames a second, colour at half resolution;
+#                false: 10 a second, colour always sharp
+#
+# [window]  a small window on this Mac's own screen, above other windows
+# show      off, strip (the panel's picture) or square (a square picture)
+# last      what it showed before it was turned off, for the menu to turn it on again
+# size      75, 50 or 25 (percent of 1920 x 400 or 400 x 400 points)
+# edit_size 100, 75 or 50: the same while a layout is edited (by default 75, or 100 for the square)
+# opacity   100 (the default), 75 or 50 percent: less, and what is under the window shows through
+# position  where it was left: [x, y] in points from the top left of the main screen
+#
+# [font]    the fonts every widget writes in, by their family names as Font Book shows them;
+#           one not installed falls back to the default, and what neither has comes from the system's own fonts
+# latin     for letters and digits: SF Pro Rounded (the default), New York, Avenir Next, SF Mono ...
+# zh-Hans   for Simplified Chinese: Yuanti SC (the default), PingFang SC, Songti SC, Kaiti SC ...
+#           (earlier versions wrote it chinese)
+#
+# [weather]
+# unit      auto (as in the system's Language & Region settings), celsius or fahrenheit
+#
+# [stocks]
+# rising    the colour of a price that went up: auto (red in Chinese, green otherwise), green or red
+#
+# [claude]  when a Claude Code session on this Mac replies (the Claude Code widget lights up either way)
+# notify    true for a macOS notification
+# sound     true for a sound
+#
+# [[desktops]]  one table per desktop, in their order; written by the menu's Edit Layout….
+#               Left out: FleetStrip's own two, Fleet and Local.
+# name      its name
+# fallback  the desktop shown instead while no machine answers; left out, none
+# preset    the built-in layouts of its pictures not changed: fleet or alone; left out, empty
+# rotate    false to sit out when desktops take turns; left out, it takes its turn
+#
+# [[desktops.strip]]  one table per widget of a picture of the desktop above.
+#   Pictures: strip (the panel lying, 20 x 4 cells), standing (on its end, 4 x 20),
+#   square (the square window, 4 x 4). Delete a picture's tables to get its preset's layout back.
+# widget    clock, analog-clock, world-clock, cpu, gpu, memory, sensors, network, disk, this-mac,
+#           fleet, machine, machines, llm, weather, sun, air-quality, stocks, countdown, calendar,
+#           lunar, sky, claude, claude-usage, claude-tokens, codex, codex-usage, codex-tokens or media
+# at        its top-left cell, [column, row] from [0, 0]
+# size      [columns, rows]
+# name      machine: the name of the machine to show
+# city      weather, sun, air-quality, sky: a city, or \"latitude, longitude\"; left out, the city of this Mac's time zone
+#           analog-clock: a city, or a time zone such as \"Asia/Tokyo\"; left out, this Mac's time
+# cities    world-clock: cities or time zones, up to four, \"\" for this Mac's
+# title     countdown: its name; left out, New Year, or Countdown for another date
+# date      countdown: \"2027-02-06\"; for every year \"12-25\", a festival or solar term such as
+#           \"Spring Festival\" or \"冬至\", or \"lunar 8-15\"; left out, New Year's Day
+# unit      weather: celsius or fahrenheit; left out, as [weather] unit says
+# symbols   stocks: as Yahoo Finance writes them, for example [\"AAPL\", \"^GSPC\", \"600519.SS\"]
+# path      media: a folder of pictures and videos, which take turns, or one file
+# seconds   media: how long each picture shows, 10 if left out; a video plays to its end
+# fit       media: \"fill\" (or left out) to fill the card, cropped; \"whole\" to show each whole;
+#           \"stretch\" to stretch it to the card; \"blur\" whole, on a blurred copy filling the card
+# shuffle   media: true for a random order, false (or left out) for the order of the names
+# speed     media: how fast videos play, from 0.25 to 2; 1 if left out
+
+";
 
 /// Reads the settings file, remembering when it last changed so edits are picked up.
 pub struct Store {
