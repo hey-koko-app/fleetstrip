@@ -1,6 +1,4 @@
-<img src="docs/images/icon.webp" alt="FleetStrip's app icon: a wide screen with four bars" width="128">
-
-# FleetStrip
+# <img src="docs/images/icon.webp" alt="" width="56" align="absmiddle"> FleetStrip
 
 A live status strip for your Mac and the machines around it. FleetStrip drives
 USB LCD bar panels such as the **Thermalright Trofeo Vision 11.3"** from macOS,

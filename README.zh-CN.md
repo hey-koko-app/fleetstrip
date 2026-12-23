@@ -1,6 +1,4 @@
-<img src="docs/images/icon.webp" alt="FleetStrip 的 App 图标：一块宽屏，里面有四根柱子" width="128">
-
-# FleetStrip
+# <img src="docs/images/icon.webp" alt="" width="56" align="absmiddle"> FleetStrip
 
 把 USB 长条副屏变成 Mac 和身边每台机器的实时状态窗。FleetStrip 在 macOS 上驱动
 **Thermalright Trofeo Vision 11.3"** 这类 USB 液晶长条屏，同时显示这台 Mac 和你的
