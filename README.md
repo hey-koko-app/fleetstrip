@@ -253,8 +253,8 @@ Copy `FleetStrip.app` to `/Applications` to keep it.
    llm_ports = [8000]       # optional: LLM servers to watch
    ```
 
-3. To arrange the widgets, choose **Edit Layout…**, then drag them, or
-   right-click to add one. For another desktop, choose **Desktop ▸ New Desktop…**.
+3. To arrange the widgets, choose **Edit Layout…**, then drag them; click **+**
+   to drag in new ones. For another desktop, choose **Desktop ▸ New Desktop…**.
 
 The [guide](docs/guide.md) covers every setting and widget.
 

@@ -239,7 +239,7 @@ one for a folder of photos.
   machines do. The Desktop submenu says when this happens. Choose it for any
   desktop while editing, under **Desktop ▸ When No Machine Answers, Show**.
 - **Add** one with **Desktop ▸ New Desktop…** in the menu: it starts empty and
-  opens in the editor, to add widgets to it.
+  opens in the editor, with the window to add widgets beside it.
 - **Copy, rename, remove and reorder** desktops while editing a layout, in the
   right-click menu's **Desktop** submenu, which can add one too. Rename,
   reorder and delete them in the settings window's **Desktops** tab as well.
@@ -291,6 +291,12 @@ Choose **Edit Layout…** in the menu. The floating window opens large with the
 chosen desktop's picture for the panel (or the square, if the window shows the
 square), and the panel follows each change:
 
+- Click the + on the window's top-left corner to add widgets. A window beside
+  the layout shows a preview of every widget, with sample data:
+  - Drag a preview onto the layout. Where it would land is outlined, and held
+    still over other widgets it makes them give way, as when moving one.
+  - Or click a preview, and it goes where there is room.
+  - Choose another size under a preview to see it, and add it, at that size.
 - Drag a widget to move it; drag the dot at its bottom-right corner to resize it.
   Held still over other widgets for half a second, it makes them slide out of
   the way to the nearest free cells, the ones it leaves included, if there is room.
@@ -300,9 +306,10 @@ square), and the panel follows each change:
   100%, 75% or 50%, or click it to choose one from a menu. A size the screen has
   no room for is not offered. The next time, editing opens at the size chosen.
 - Click the × in the top-right corner of the widget under the mouse to remove it.
-- Right-click a free cell to add a widget there, or a widget for its size, its
-  options (which machine, the city or cities, the symbols, the date, the
-  pictures) or to remove it.
+- Right-click a widget for its size, its options (which machine, the city or
+  cities, the symbols, the date, the pictures) or to remove it. Right-click a
+  free cell and choose **Add Widgets…** for the previews: those clicked then go
+  near that cell.
 - The same menu switches to another desktop or picture, manages the desktops,
   puts the picture back to the Fleet or This Mac layout or empties it, and ends
   editing.
