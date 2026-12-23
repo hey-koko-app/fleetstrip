@@ -15,6 +15,7 @@ pub mod engine;
 pub mod feeds;
 pub mod fleet;
 pub mod floating;
+pub mod gallery;
 pub mod i18n;
 pub mod icon;
 pub mod layout;

@@ -71,6 +71,18 @@ impl Board {
         [col as u8, row as u8]
     }
 
+    /// Where a block of cells goes whose middle is at a point in layout units: the
+    /// nearest place inside the grid. None if the grid is too small for it.
+    pub fn nearest(self, x: f32, y: f32, size: [u8; 2]) -> Option<[u8; 2]> {
+        let (px, py) = self.pitch();
+        let (cols, rows) = self.grid();
+        let place = |v: f32, pitch: f32, size: u8, cells: u8| {
+            let start = (v - MARGIN + GAP / 2.0) / pitch - size as f32 / 2.0;
+            Some(start.round().clamp(0.0, cells.checked_sub(size)? as f32) as u8)
+        };
+        Some([place(x, px, size[0], cols)?, place(y, py, size[1], rows)?])
+    }
+
     /// Whether a block of cells lies inside the grid.
     pub fn holds(self, at: [u8; 2], size: [u8; 2]) -> bool {
         let (cols, rows) = self.grid();
@@ -601,23 +613,20 @@ pub fn widget_at(items: &[Placed], cell: [u8; 2]) -> Option<usize> {
     items.iter().position(|p| p.covers(cell))
 }
 
-/// Where a new widget of `kind` goes when added at `cell`: the smallest size
-/// that fits with the cell inside it, as near the cell's top left as it can.
-pub fn place_new(board: Board, items: &[Placed], kind: Kind, cell: [u8; 2]) -> Option<([u8; 2], [u8; 2])> {
-    for &size in kind.sizes().offered() {
-        for dy in 0..size[1] {
-            for dx in 0..size[0] {
-                if dx > cell[0] || dy > cell[1] {
-                    continue;
-                }
-                let at = [cell[0] - dx, cell[1] - dy];
-                if fits(board, items, None, at, size) {
-                    return Some((at, size));
-                }
-            }
-        }
-    }
-    None
+/// Where there is room for a new widget of `size`: at the cell `near`, else in
+/// the free place covering it or nearest to it.
+pub fn free_place(board: Board, items: &[Placed], size: [u8; 2], near: [u8; 2]) -> Option<[u8; 2]> {
+    let (cols, rows) = board.grid();
+    // How many cells the block is away from `near`, none if it covers it.
+    let away = |at: u8, size: u8, near: u8| at.saturating_sub(near).max(near.saturating_sub(at + size - 1)) as u16;
+    (0..rows)
+        .flat_map(|y| (0..cols).map(move |x| [x, y]))
+        .filter(|&at| fits(board, items, None, at, size))
+        .min_by_key(|&at| {
+            let apart = |a: u8, b: u8| a.abs_diff(b) as u16;
+            let block = away(at[0], size[0], near[0]).pow(2) + away(at[1], size[1], near[1]).pow(2);
+            (block, apart(at[0], near[0]).pow(2) + apart(at[1], near[1]).pow(2), at[1], at[0])
+        })
 }
 
 /// The size nearest `wanted` that the widget at `index` is made for and that
@@ -837,11 +846,11 @@ mod tests {
     #[test]
     fn new_widgets_take_the_smallest_size_that_fits() {
         let items = default_layout(Board::Square, Preset::Alone);
-        assert_eq!(place_new(Board::Square, &items, Kind::Clock, [1, 1]), None);
+        assert_eq!(free_place(Board::Square, &items, [2, 1], [1, 1]), None);
         let some: Vec<Placed> = items.into_iter().take(2).collect();
         // The clock's smallest size is two cells wide; at the right edge it moves left to fit.
-        assert_eq!(place_new(Board::Square, &some, Kind::Clock, [3, 3]), Some(([2, 3], [2, 1])));
-        assert_eq!(place_new(Board::Square, &some, Kind::Weather, [0, 2]), Some(([0, 2], [2, 2])));
+        assert_eq!(free_place(Board::Square, &some, [2, 1], [3, 3]), Some([2, 3]));
+        assert_eq!(free_place(Board::Square, &some, [2, 2], [0, 2]), Some([0, 2]));
     }
 
     #[test]

@@ -8,10 +8,11 @@ use crate::editor::{Editor, Target};
 use crate::engine::{self, Engine, Frame, Move, PanelState, Replies, Status};
 use crate::feeds::stocks;
 use crate::floating::Pointer;
-use crate::i18n::Strings;
+use crate::i18n::{Lang, Strings};
 use crate::layout::{Board, Fit, Kind, Preset, Speed, Widget};
 use crate::settings_window::{self, Change, Script};
-use crate::{floating, icon, platform};
+use crate::snapshot::Look;
+use crate::{floating, gallery, icon, platform};
 use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tray_icon::menu::accelerator::{Accelerator, Code, Modifiers};
@@ -25,6 +26,8 @@ enum UserEvent {
     Frame(Frame),
     /// The floating window was moved or clicked.
     Window(floating::Event),
+    /// A widget was dragged or clicked in the gallery.
+    Gallery(gallery::Event),
     /// Something was chosen in the settings window.
     Setting(Change),
     /// The shortcut for the next desktop (1) or the one before (-1) was pressed.
@@ -185,7 +188,8 @@ impl Items {
 /// What a choice in the editing menu does.
 #[derive(Clone, Debug)]
 enum Action {
-    Add(Kind, [u8; 2]),
+    /// Opens the gallery, for widgets to be added near this cell.
+    Gallery([u8; 2]),
     Size(usize, [u8; 2]),
     Remove(usize),
     Machine(usize, String),
@@ -309,6 +313,17 @@ struct Editing {
     desktops: Vec<Desktop>,
     /// The menu last opened on the window, and what its items do.
     menu: Option<(Menu, Vec<(MenuId, Action)>)>,
+    /// How the gallery's previews look.
+    look: Look,
+    /// The cell a widget clicked in the gallery goes near.
+    near: [u8; 2],
+}
+
+impl Editing {
+    /// What the gallery shows for this.
+    fn gallery(&self, lang: Lang) -> gallery::Shown {
+        gallery::Shown { lang, board: self.editor.board, fraction: self.fraction, look: self.look.clone() }
+    }
 }
 
 /// The menu of the button that resizes the floating window, and the size each
@@ -326,8 +341,8 @@ fn size_menu(sizes: &[(u32, bool, bool)]) -> (Menu, Vec<(MenuId, u32)>) {
 }
 
 /// The menu for a right-click on the layout being edited: on a widget, its
-/// size, options and removal; on a free cell, the widgets that fit there; then
-/// the desktops, which picture to edit, and putting it back.
+/// size, options and removal; on a free cell, the gallery of widgets; then the
+/// desktops, which picture to edit, and putting it back.
 fn edit_menu(t: &Strings, e: &Editor, target: Target, units: &[String], desktops: &[Desktop]) -> (Menu, Vec<(MenuId, Action)>) {
     let menu = Menu::new();
     let mut actions = Vec::new();
@@ -404,18 +419,7 @@ fn edit_menu(t: &Strings, e: &Editor, target: Target, units: &[String], desktops
             let _ = menu.append(&item(t.remove, true, Action::Remove(i)));
         }
         Target::Cell(cell) => {
-            let add = Submenu::new(t.add_widget, true);
-            let groups = [(t.widgets_this_mac, &Kind::LOCAL[..]), (t.widgets_fleet, &Kind::FLEET[..]), (t.widgets_more, &Kind::OTHER[..])];
-            for (n, (title, kinds)) in groups.into_iter().enumerate() {
-                if n > 0 {
-                    let _ = add.append(&PredefinedMenuItem::separator());
-                }
-                let _ = add.append(&MenuItem::new(title, false, None));
-                for &k in kinds {
-                    let _ = add.append(&item((t.widget_name)(k), e.can_add(k, cell), Action::Add(k, cell)));
-                }
-            }
-            let _ = menu.append(&add);
+            let _ = menu.append(&item(&format!("{}…", t.add_widget), true, Action::Gallery(cell)));
         }
     }
     let _ = menu.append(&PredefinedMenuItem::separator());
@@ -520,6 +524,10 @@ pub fn run() -> ! {
         let _ = proxy.send_event(UserEvent::Window(e));
     });
     let proxy = event_loop.create_proxy();
+    let mut gallery_window = platform::GalleryWindow::new(move |e| {
+        let _ = proxy.send_event(UserEvent::Gallery(e));
+    });
+    let proxy = event_loop.create_proxy();
     let mut settings_window = platform::SettingsWindow::new(move |c| {
         let _ = proxy.send_event(UserEvent::Setting(c));
     });
@@ -590,7 +598,17 @@ pub fn run() -> ! {
                 }
                 status = Some(s);
             }
-            Event::UserEvent(UserEvent::Frame(f)) => window.show_picture(f.rgba, f.width, f.height, f.theme),
+            Event::UserEvent(UserEvent::Frame(f)) => {
+                // Each change to the layout, and each second, comes with a picture: the gallery keeps up with them.
+                if let Some(ed) = editing.as_mut() {
+                    ed.look.mode = f.theme.mode;
+                    if let Some(s) = &status {
+                        ed.look.font.clone_from(&s.font);
+                    }
+                    gallery_window.follow(&ed.gallery(lang));
+                }
+                window.show_picture(f.rgba, f.width, f.height, f.theme);
+            }
             Event::UserEvent(UserEvent::Replied(r)) => {
                 let t = lang.strings();
                 if r.notify {
@@ -606,7 +624,7 @@ pub fn run() -> ! {
             Event::UserEvent(UserEvent::Window(floating::Event::Close)) => {
                 let Some(eng) = &engine else { return };
                 if editing.is_some() {
-                    stop_editing(&mut editing, eng, &mut window, &items, lang.strings());
+                    stop_editing(&mut editing, eng, &mut window, &mut gallery_window, &items, lang.strings());
                 } else {
                     // Off, as from the menu: it comes back as it was.
                     eng.set_window(WindowKind::Off);
@@ -682,14 +700,55 @@ pub fn run() -> ! {
                         show_menu_at(&menu.0, &window);
                         window.find_mouse();
                     }
+                    (floating::Event::Add, Some(ed)) => {
+                        if gallery_window.is_open() {
+                            gallery_window.close();
+                        } else {
+                            open_gallery(ed, [0, 0], lang, &window, &mut gallery_window);
+                        }
+                    }
+                    (floating::Event::Add, None) => {}
                     (floating::Event::Close, _) => {}
+                }
+            }
+            Event::UserEvent(UserEvent::Gallery(e)) => {
+                let (Some(eng), Some(ed)) = (&engine, editing.as_mut()) else { return };
+                let t = lang.strings();
+                let units = status.as_ref().map_or(&[][..], |s| &s.units);
+                match e {
+                    gallery::Event::Carry(kind, size, points) => {
+                        let middle = points.and_then(|(mouse, middle)| window.picture_point(mouse, middle)).map(|p| at(&ed.editor, p));
+                        if ed.editor.carry(kind, size, middle) {
+                            eng.edit(Some((ed.editor.view(), ed.fraction)));
+                        }
+                    }
+                    gallery::Event::Drop => {
+                        if ed.editor.release() {
+                            gallery_window.say(None);
+                            added(t, ed, eng, units);
+                        }
+                        eng.edit(Some((ed.editor.view(), ed.fraction)));
+                    }
+                    gallery::Event::Add(kind, size) => {
+                        if ed.editor.add(kind, size, ed.near) {
+                            gallery_window.say(None);
+                            added(t, ed, eng, units);
+                            eng.edit(Some((ed.editor.view(), ed.fraction)));
+                        } else {
+                            gallery_window.say(Some(t.gallery_no_room));
+                        }
+                    }
                 }
             }
             Event::UserEvent(UserEvent::Setting(change)) => {
                 let (Some(eng), Some(s)) = (&engine, &status) else { return };
                 match change {
-                    // The floating window is above all others, but not above the settings.
-                    Change::Front(front) => window.stay_under(settings_window.number().filter(|_| front)),
+                    // The floating window and the gallery are above all others, but not above the settings.
+                    Change::Front(front) => {
+                        let over = settings_window.number().filter(|_| front);
+                        window.stay_under(over);
+                        gallery_window.stay_under(over);
+                    }
                     change => change_setting(change, eng, s, editing.as_mut(), &mut settings_window),
                 }
             }
@@ -714,13 +773,9 @@ pub fn run() -> ! {
                     let t = lang.strings();
                     let Some(ed) = editing.as_mut() else { return };
                     let changed = match action {
-                        Action::Add(kind, cell) => {
-                            let added = ed.editor.add(kind, cell);
-                            // A new media widget asks at once what to show.
-                            if added && kind == Kind::Media {
-                                choose_media(t, ed, ed.editor.items.len() - 1);
-                            }
-                            added
+                        Action::Gallery(cell) => {
+                            open_gallery(ed, cell, lang, &window, &mut gallery_window);
+                            false
                         }
                         Action::MediaChoose(i) => choose_media(t, ed, i),
                         Action::MediaSeconds(i, s) => change_media(ed, i, |w| *w.seconds = s),
@@ -813,6 +868,7 @@ pub fn run() -> ! {
                         Action::NewDesktop => {
                             if let Some(name) = ask_new_desktop(t, &ed.desktops) {
                                 add_desktop(ed, eng, &name);
+                                open_gallery(ed, [0, 0], lang, &window, &mut gallery_window);
                             }
                             false
                         }
@@ -858,7 +914,7 @@ pub fn run() -> ! {
                             false
                         }
                         Action::Done => {
-                            stop_editing(&mut editing, eng, &mut window, &items, t);
+                            stop_editing(&mut editing, eng, &mut window, &mut gallery_window, &items, t);
                             return;
                         }
                     };
@@ -871,7 +927,7 @@ pub fn run() -> ! {
                 if e.id == items.edit_layout.id() {
                     let t = lang.strings();
                     if editing.is_some() {
-                        stop_editing(&mut editing, eng, &mut window, &items, t);
+                        stop_editing(&mut editing, eng, &mut window, &mut gallery_window, &items, t);
                     } else {
                         editing = Some(start_editing(status.as_ref(), &mut window, eng));
                         set_bold(&items.edit_layout, t.done_editing);
@@ -892,6 +948,7 @@ pub fn run() -> ! {
                     }
                     if let Some(ed) = editing.as_mut() {
                         add_desktop(ed, eng, &name);
+                        open_gallery(ed, [0, 0], lang, &window, &mut gallery_window);
                         eng.edit(Some((ed.editor.view(), ed.fraction)));
                     }
                     return;
@@ -1135,7 +1192,43 @@ fn start_editing(status: Option<&Status>, window: &mut platform::FloatingWindow,
     let editor = Editor::new(board, here, desktops[here].get(board));
     let fraction = window.edit(Some(board.size()));
     eng.edit(Some((editor.view(), fraction)));
-    Editing { editor, fraction, desktops, menu: None }
+    let look = Look {
+        mode: settings.appearance.resolve(platform::system_dark),
+        fahrenheit: settings.weather.unit.fahrenheit(),
+        red_rises: settings.stocks.rising.red(settings.language.resolve()),
+        font: settings.font,
+    };
+    Editing { editor, fraction, desktops, menu: None, look, near: [0, 0] }
+}
+
+/// Opens the gallery beside the layout being edited; widgets clicked in it go near the cell `near`.
+fn open_gallery(ed: &mut Editing, near: [u8; 2], lang: Lang, window: &platform::FloatingWindow, gallery: &mut platform::GalleryWindow) {
+    ed.near = near;
+    if let Some(beside) = window.frame() {
+        gallery.open(&ed.gallery(lang), beside);
+    }
+}
+
+/// A widget came from the gallery, the layout's last: it is kept, and one that
+/// needs to be told what to show gets that. A machine's shows the first of
+/// `units` that no other does; one for pictures asks which.
+fn added(t: &Strings, ed: &mut Editing, eng: &Engine, units: &[String]) {
+    let Some(last) = ed.editor.items.len().checked_sub(1) else { return };
+    let kind = ed.editor.items[last].widget.kind();
+    if kind == Kind::Machine {
+        let shown = |u: &str| ed.editor.items.iter().any(|p| matches!(&p.widget, Widget::Machine { name } if name.eq_ignore_ascii_case(u)));
+        if let Some(name) = units.iter().find(|u| !shown(u)).cloned() {
+            ed.editor.set_widget(last, Widget::Machine { name });
+        }
+    }
+    keep(eng, ed);
+    if kind == Kind::Media {
+        // It is there already while the dialog asks.
+        eng.edit(Some((ed.editor.view(), ed.fraction)));
+        if choose_media(t, ed, last) {
+            keep(eng, ed);
+        }
+    }
 }
 
 /// Asks for a new desktop's name, offering one not taken. None if cancelled or left empty.
@@ -1150,8 +1243,16 @@ fn add_desktop(ed: &mut Editing, eng: &Engine, name: &str) {
     edit_desktop(ed, eng, i);
 }
 
-fn stop_editing(editing: &mut Option<Editing>, eng: &Engine, window: &mut platform::FloatingWindow, items: &Items, t: &Strings) {
+fn stop_editing(
+    editing: &mut Option<Editing>,
+    eng: &Engine,
+    window: &mut platform::FloatingWindow,
+    gallery: &mut platform::GalleryWindow,
+    items: &Items,
+    t: &Strings,
+) {
     *editing = None;
+    gallery.close();
     eng.edit(None);
     window.edit(None);
     items.edit_layout.set_text(t.edit_layout);
@@ -1179,7 +1280,6 @@ fn show_menu_at(menu: &Menu, window: &platform::FloatingWindow) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::Lang;
     use crate::panel::PanelError;
     use crate::panel::trofeo::Identity;
 

@@ -7,7 +7,8 @@
 //! and a button on its bottom-right one, which resizes it from one allowed
 //! size to the next. A sideways swipe on it, or a turn of the mouse's wheel,
 //! goes to another desktop. Only the settings window goes above it, while that
-//! is in front.
+//! is in front. While a layout is edited, a button on its top-left corner opens
+//! the gallery of widgets.
 
 use crate::config::{WindowKind, WindowSettings};
 use crate::floating::{self, Badge, Event, Frame, Pointer};
@@ -331,7 +332,8 @@ define_class!(
     #[thread_kind = MainThreadOnly]
     #[ivars = BadgeIvars]
     /// A round button on a corner of the floating window: the one that turns
-    /// the window off, or stops editing, or the one that resizes it.
+    /// the window off, or stops editing, the one that resizes it, or the one
+    /// that opens the gallery of widgets.
     struct BadgeView;
 
     impl BadgeView {
@@ -370,6 +372,7 @@ define_class!(
             self.light(on);
             match (self.ivars().kind, self.ivars().hold.take()) {
                 (Badge::Close, _) if on => (self.ivars().on_event)(Event::Close),
+                (Badge::Add, _) if on => (self.ivars().on_event)(Event::Add),
                 (Badge::Resize, Some(hold)) if !hold.moved => (self.ivars().on_event)(Event::Sizes),
                 // The mouse may have ended up outside the window it made smaller.
                 (Badge::Resize, Some(_)) => (self.ivars().on_event)(Event::Hover(self.over())),
@@ -537,11 +540,12 @@ impl Corner {
     /// Puts the button on its corner of `main`, where that is now.
     fn show(&self, main: &NSPanel) {
         let (f, s) = (frame(main.frame()), floating::BADGE);
-        let y = match self.view.ivars().kind {
-            Badge::Close => f.y + f.h,
-            Badge::Resize => f.y,
+        let (x, y) = match self.view.ivars().kind {
+            Badge::Close => (f.x + f.w, f.y + f.h),
+            Badge::Resize => (f.x + f.w, f.y),
+            Badge::Add => (f.x, f.y + f.h),
         };
-        let at = Frame::new(f.x + f.w - s / 2.0, y - s / 2.0, s, s);
+        let at = Frame::new(x - s / 2.0, y - s / 2.0, s, s);
         self.window.setFrame_display(NSRect::new(NSPoint::new(at.x, at.y), NSSize::new(s, s)), false);
         if !self.shown() {
             // SAFETY: the panel keeps both windows, which are never closed, only ordered out.
@@ -564,7 +568,7 @@ impl Corner {
     }
 }
 
-fn frame(r: NSRect) -> Frame {
+pub(super) fn frame(r: NSRect) -> Frame {
     Frame::new(r.origin.x, r.origin.y, r.size.width, r.size.height)
 }
 
@@ -579,7 +583,7 @@ fn screens(mtm: MainThreadMarker) -> Vec<Retained<NSScreen>> {
 }
 
 /// The screen under a point, in screen coordinates.
-fn screen_at(mtm: MainThreadMarker, p: NSPoint) -> Option<Retained<NSScreen>> {
+pub(super) fn screen_at(mtm: MainThreadMarker, p: NSPoint) -> Option<Retained<NSScreen>> {
     screens(mtm).into_iter().find(|s| frame(s.frame()).contains(p.x, p.y))
 }
 
@@ -620,7 +624,7 @@ fn placed(mtm: MainThreadMarker, saved: Option<(i32, i32)>, w: f64, h: f64) -> F
 }
 
 /// A premultiplied RGBA picture as a CGImage, without copying the pixels.
-fn image(space: &CGColorSpace, rgba: Vec<u8>, width: u32, height: u32, opaque: bool) -> Option<CFRetained<CGImage>> {
+pub(super) fn image(space: &CGColorSpace, rgba: Vec<u8>, width: u32, height: u32, opaque: bool) -> Option<CFRetained<CGImage>> {
     let (w, h) = (width as usize, height as usize);
     if rgba.len() != w * h * 4 {
         return None;
@@ -661,11 +665,26 @@ fn image(space: &CGColorSpace, rgba: Vec<u8>, width: u32, height: u32, opaque: b
 const OUTLINE: f64 = 1.0;
 
 /// Runs `f` without Core Animation's implicit animations.
-fn at_once(f: impl FnOnce()) {
+pub(super) fn at_once(f: impl FnOnce()) {
     CATransaction::begin();
     CATransaction::setDisableActions(true);
     f();
     CATransaction::commit();
+}
+
+/// Shows a window above all others, or right under the one numbered `under`.
+pub(super) fn bring_up(window: &NSPanel, under: Option<isize>) {
+    match under {
+        // Among the ordinary windows, or it would be above that one whatever the order.
+        Some(number) => {
+            window.setLevel(NSNormalWindowLevel);
+            window.orderWindow_relativeTo(NSWindowOrderingMode::Below, number);
+        }
+        None => {
+            window.setLevel(NSFloatingWindowLevel);
+            window.orderFrontRegardless();
+        }
+    }
 }
 
 struct Panel {
@@ -683,6 +702,8 @@ struct Panel {
     /// edited or the mouse is over the window.
     close: Corner,
     resize: Corner,
+    /// The button that opens the gallery of widgets, there while a layout is edited.
+    add: Corner,
     /// The mouse is over the window, not editing: the buttons show.
     hover: bool,
 }
@@ -690,24 +711,14 @@ struct Panel {
 impl Panel {
     /// Shows the window above all others, or right under the one numbered `under`.
     fn bring_up(&self, under: Option<isize>) {
-        match under {
-            // Among the ordinary windows, or it would be above that one whatever the order.
-            Some(number) => {
-                self.window.setLevel(NSNormalWindowLevel);
-                self.window.orderWindow_relativeTo(NSWindowOrderingMode::Below, number);
-            }
-            None => {
-                self.window.setLevel(NSFloatingWindowLevel);
-                self.window.orderFrontRegardless();
-            }
-        }
+        bring_up(&self.window, under);
         // The buttons on its corners stay with it, above it.
-        for corner in [&self.close, &self.resize] {
+        for corner in [&self.close, &self.resize, &self.add] {
             corner.window.setLevel(self.window.level());
         }
     }
 
-    /// Shows or hides the buttons on the corners.
+    /// Shows or hides the buttons to close and to resize the window.
     fn show_buttons(&self, on: bool) {
         for corner in [&self.close, &self.resize] {
             if on {
@@ -731,7 +742,7 @@ impl Panel {
             self.layer.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), size));
             self.layer.setCornerRadius(floating::corner_at(fraction));
         });
-        for corner in [&self.close, &self.resize] {
+        for corner in [&self.close, &self.resize, &self.add] {
             if corner.shown() {
                 corner.show(&self.window);
             }
@@ -760,6 +771,8 @@ pub struct FloatingWindow {
     under: Option<isize>,
     /// What the resize button's tool tip says, for the sizes there are.
     tip: Option<fn(&[u32]) -> String>,
+    /// The tool tip of the button that opens the gallery.
+    add_tip: &'static str,
 }
 
 impl FloatingWindow {
@@ -768,12 +781,13 @@ impl FloatingWindow {
         let mtm = MainThreadMarker::new().expect("the floating window lives on the main thread");
         // SAFETY: reading an immutable CoreGraphics constant.
         let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }));
-        Self { mtm, on_event: Rc::new(on_event), space, panel: None, editing: None, settings: None, under: None, tip: None }
+        Self { mtm, on_event: Rc::new(on_event), space, panel: None, editing: None, settings: None, under: None, tip: None, add_tip: "" }
     }
 
-    /// Speaks the user's language in the resize button's tool tip.
+    /// Speaks the user's language in the buttons' tool tips.
     pub fn set_language(&mut self, t: &Strings) {
         self.tip = Some(t.window_resize_tip);
+        self.add_tip = t.add_widget;
         self.tip_sizes();
     }
 
@@ -782,6 +796,7 @@ impl FloatingWindow {
         if let (Some(p), Some(tip)) = (&self.panel, self.tip) {
             let sizes: Vec<u32> = self.sizes().into_iter().filter(|&(_, fits, _)| fits).map(|(size, ..)| size).collect();
             p.resize.view.setToolTip(Some(&NSString::from_str(&tip(&sizes))));
+            p.add.view.setToolTip(Some(&NSString::from_str(self.add_tip)));
         }
     }
 
@@ -836,7 +851,7 @@ impl FloatingWindow {
         window.setContentView(Some(&view));
 
         let corner = |kind| Corner::new(mtm, kind, &window, self.on_event.clone(), self.space.clone());
-        let (close, resize) = (corner(Badge::Close), corner(Badge::Resize));
+        let (close, resize, add) = (corner(Badge::Close), corner(Badge::Resize), corner(Badge::Add));
         Panel {
             window,
             view,
@@ -846,6 +861,7 @@ impl FloatingWindow {
             theme: None,
             close,
             resize,
+            add,
             hover: false,
         }
     }
@@ -926,6 +942,7 @@ impl FloatingWindow {
             if let Some(p) = self.panel.as_mut() {
                 p.set_editing(false);
                 p.show_buttons(false);
+                p.add.hide();
                 p.window.orderOut(None);
                 // SAFETY: clearing the contents lets the last picture go.
                 at_once(|| unsafe { p.layer.setContents(None) });
@@ -975,6 +992,7 @@ impl FloatingWindow {
         // The buttons stay while editing, whatever the mouse does.
         panel.hover = false;
         panel.show_buttons(true);
+        panel.add.show(&panel.window);
         (self.on_event)(Event::Backing(panel.window.backingScaleFactor()));
         self.tip_sizes();
         fraction
@@ -1044,8 +1062,9 @@ impl FloatingWindow {
             }
         });
         panel.theme = Some(theme);
-        panel.close.view.set_theme(theme);
-        panel.resize.view.set_theme(theme);
+        for corner in [&panel.close, &panel.resize, &panel.add] {
+            corner.view.set_theme(theme);
+        }
         if panel.shadow_stale {
             panel.window.invalidateShadow();
             panel.shadow_stale = false;
@@ -1116,6 +1135,18 @@ impl FloatingWindow {
         self.settings = Some(s);
         self.find_mouse();
         true
+    }
+
+    /// Where the window is on the screen, y growing upward.
+    pub fn frame(&self) -> Option<Frame> {
+        self.panel.as_ref().map(|p| frame(p.window.frame()))
+    }
+
+    /// Where the point `middle` of the screen is, as a fraction of the picture
+    /// from its top left, if the mouse at `mouse` is over the window.
+    pub fn picture_point(&self, mouse: (f64, f64), middle: (f64, f64)) -> Option<(f64, f64)> {
+        let f = self.frame().filter(|f| f.contains(mouse.0, mouse.1))?;
+        Some(((middle.0 - f.x) / f.w.max(1.0), (f.y + f.h - middle.1) / f.h.max(1.0)))
     }
 
     /// The view to anchor a context menu to.

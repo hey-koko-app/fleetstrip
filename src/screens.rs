@@ -91,8 +91,8 @@ pub struct EditView {
     pub items: Vec<Placed>,
     pub selected: Option<usize>,
     pub hover: Option<Hover>,
-    /// Where the widget at this index would go, at what size, and whether it fits there.
-    pub ghost: Option<(usize, [u8; 2], [u8; 2], bool)>,
+    /// Where the widget at this index, or a new one (None), would go, at what size, and whether it fits there.
+    pub ghost: Option<(Option<usize>, [u8; 2], [u8; 2], bool)>,
 }
 
 impl EditView {
@@ -205,13 +205,13 @@ pub fn overlay(c: &mut Canvas, view: &EditView, rects: &[Rect]) {
         }
     }
     if let Some((i, at, size, ok)) = view.ghost {
-        if let Some(&from) = rects.get(i) {
+        if let Some(&from) = i.and_then(|i| rects.get(i)) {
             c.pill(from, th.background_bottom.alpha(0.6), Some(22.0));
-            let to = board.rect(at, size);
-            let color = if ok { accent } else { th.critical };
-            c.pill(to, color.alpha(0.16), Some(22.0));
-            c.outline(to, 22.0, color, 3.0);
         }
+        let to = board.rect(at, size);
+        let color = if ok { accent } else { th.critical };
+        c.pill(to, color.alpha(0.16), Some(22.0));
+        c.outline(to, 22.0, color, 3.0);
     }
 }
 
@@ -219,7 +219,8 @@ pub fn overlay(c: &mut Canvas, view: &EditView, rects: &[Rect]) {
 /// button, but larger, `floating::BADGE` points across and drawn at `scale`
 /// pixels per point, with a ring in the window's border colour so it stands
 /// apart from what is behind it. A cross closes, and is red while `lit`, under
-/// the mouse; an arrow along the diagonal resizes, and is blue then.
+/// the mouse; an arrow along the diagonal resizes, and is blue then; a plus
+/// opens the gallery of widgets, and is green then.
 pub fn badge(kind: Badge, th: &crate::theme::Theme, lit: bool, scale: f32) -> Option<tiny_skia::Pixmap> {
     use crate::theme::Rgba;
     use tiny_skia::{FillRule, LineCap, Paint, PathBuilder, Pixmap, Stroke, Transform};
@@ -243,6 +244,7 @@ pub fn badge(kind: Badge, th: &crate::theme::Theme, lit: bool, scale: f32) -> Op
         (_, false) => (th.ink3, th.card_bottom),
         (Badge::Close, true) => (th.critical, Rgba::hex(0xFFFFFF)),
         (Badge::Resize, true) => (th.cpu, Rgba::hex(0xFFFFFF)),
+        (Badge::Add, true) => (th.good, Rgba::hex(0xFFFFFF)),
     };
     disc(&mut p, mid - 0.5, th.card_bottom);
     if let Some(path) = PathBuilder::from_circle(mid, mid, mid - 1.0) {
@@ -251,9 +253,18 @@ pub fn badge(kind: Badge, th: &crate::theme::Theme, lit: bool, scale: f32) -> Op
     disc(&mut p, mid - 4.0, fill);
     let k = 4.0;
     let mut pb = PathBuilder::new();
-    pb.move_to(mid - k, mid - k);
-    pb.line_to(mid + k, mid + k);
+    if kind != Badge::Add {
+        pb.move_to(mid - k, mid - k);
+        pb.line_to(mid + k, mid + k);
+    }
     match kind {
+        Badge::Add => {
+            let k = 5.0;
+            pb.move_to(mid - k, mid);
+            pb.line_to(mid + k, mid);
+            pb.move_to(mid, mid - k);
+            pb.line_to(mid, mid + k);
+        }
         Badge::Close => {
             pb.move_to(mid - k, mid + k);
             pb.line_to(mid + k, mid - k);
@@ -422,17 +433,22 @@ mod tests {
     #[test]
     fn the_badges_are_round_and_lit_under_the_mouse() {
         use crate::theme::{DARK, LIGHT};
-        for (th, kind) in [(&DARK, Badge::Close), (&LIGHT, Badge::Close), (&DARK, Badge::Resize), (&LIGHT, Badge::Resize)] {
+        for (th, kind) in [&DARK, &LIGHT].into_iter().flat_map(|th| [Badge::Close, Badge::Resize, Badge::Add].map(|kind| (th, kind))) {
             let Some(off) = badge(kind, th, false, 2.0) else { panic!("no badge") };
             let Some(on) = badge(kind, th, true, 2.0) else { panic!("no badge") };
             assert_eq!((off.width(), off.height()), (56, 56));
             // Clear past the round edge, so only the circle is seen.
             assert_eq!(off.pixel(1, 1).map(|p| p.alpha()), Some(0));
-            // In the middle the mark; above it the fill, grey and then red or blue.
+            // In the middle the mark; above it the fill, grey and then in colour.
             let fill = |p: &tiny_skia::Pixmap| p.pixel(28, 14).map(|p| (p.red(), p.green(), p.blue(), p.alpha()));
             let rgb = |c: crate::theme::Rgba| ((c.r * 255.0).round() as u8, (c.g * 255.0).round() as u8, (c.b * 255.0).round() as u8, 255);
             assert_eq!(fill(&off), Some(rgb(th.ink3)));
-            assert_eq!(fill(&on), Some(rgb(if kind == Badge::Close { th.critical } else { th.cpu })));
+            let color = match kind {
+                Badge::Close => th.critical,
+                Badge::Resize => th.cpu,
+                Badge::Add => th.good,
+            };
+            assert_eq!(fill(&on), Some(rgb(color)));
         }
     }
     use crate::metrics::LocalSnapshot;

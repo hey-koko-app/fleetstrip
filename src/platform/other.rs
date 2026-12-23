@@ -218,6 +218,37 @@ impl FloatingWindow {
     pub fn view(&self) -> Option<*const std::ffi::c_void> {
         None
     }
+
+    pub fn frame(&self) -> Option<crate::floating::Frame> {
+        None
+    }
+
+    pub fn picture_point(&self, _mouse: (f64, f64), _middle: (f64, f64)) -> Option<(f64, f64)> {
+        None
+    }
+}
+
+/// No gallery yet: layouts are edited in the floating window, which there is none of.
+pub struct GalleryWindow;
+
+impl GalleryWindow {
+    pub fn new(_on_event: impl Fn(crate::gallery::Event) + 'static) -> Self {
+        Self
+    }
+
+    pub fn is_open(&self) -> bool {
+        false
+    }
+
+    pub fn open(&mut self, _shown: &crate::gallery::Shown, _beside: crate::floating::Frame) {}
+
+    pub fn close(&mut self) {}
+
+    pub fn follow(&mut self, _shown: &crate::gallery::Shown) {}
+
+    pub fn say(&self, _problem: Option<&str>) {}
+
+    pub fn stay_under(&mut self, _other: Option<isize>) {}
 }
 
 /// No settings window yet: `settings_window::SUPPORTED` is false, so the menu opens the settings file.

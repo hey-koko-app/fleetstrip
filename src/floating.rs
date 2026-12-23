@@ -36,14 +36,18 @@ pub enum Event {
     Resize(u32),
     /// The resize button was clicked, not dragged, for a menu of the sizes.
     Sizes,
+    /// While a layout is edited: the button for the gallery of widgets was clicked.
+    Add,
 }
 
-/// The round buttons on the window's right corners, each half outside it: to
-/// close it, or to stop editing, and to resize it.
+/// The round buttons on the window's corners, each half outside it: to close
+/// it, or to stop editing, and to resize it, on the right; and on the top left,
+/// while a layout is edited, to add widgets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Badge {
     Close,
     Resize,
+    Add,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,9 +143,9 @@ pub fn edit_fraction(picture: (u32, u32), area: Frame, percent: u32) -> f64 {
 }
 
 /// The part of `area` a window whose layout is edited may take: room is left
-/// on the right, above and below for the buttons hanging over its corners.
+/// on every side for the buttons hanging over its corners.
 pub fn edit_area(area: Frame) -> Frame {
-    Frame { x: area.x, y: area.y + BADGE / 2.0, w: area.w - BADGE / 2.0, h: area.h - BADGE }
+    Frame { x: area.x + BADGE / 2.0, y: area.y + BADGE / 2.0, w: area.w - BADGE, h: area.h - BADGE }
 }
 
 /// The window's corner radius at `fraction` of the picture's size.
@@ -226,14 +230,15 @@ mod tests {
     fn editing_shows_the_picture_large_but_on_the_screen() {
         let (strip, square, standing) = ((1920, 400), (400, 400), (400, 1920));
         let shown = |picture, area, wished| edit_fraction(picture, area, edit_size(picture, area, wished));
-        // The buttons on the corners leave a 1470-point screen just room enough.
+        // The buttons on the corners leave a 1470-point screen all but room enough.
         let area = edit_area(AREA);
-        assert_eq!(shown(strip, area, None), 0.75);
+        assert!((0.74..=0.75).contains(&shown(strip, area, None)));
+        assert_eq!(shown(strip, edit_area(Frame { w: 1512.0, ..AREA }), None), 0.75);
         assert_eq!(shown(square, area, None), 1.0);
         let f = shown(standing, area, None);
         assert!(1920.0 * f <= area.h - 2.0 * GAP && f > 0.4);
         // Every button stays on the screen, on each side it can hang over.
-        assert_eq!((area.x, area.y - AREA.y, AREA.w - area.w, AREA.h - area.h), (0.0, BADGE / 2.0, BADGE / 2.0, BADGE));
+        assert_eq!((area.x - AREA.x, area.y - AREA.y, AREA.w - area.w, AREA.h - area.h), (BADGE / 2.0, BADGE / 2.0, BADGE, BADGE));
     }
 
     #[test]

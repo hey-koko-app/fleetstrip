@@ -24,17 +24,18 @@
 //! "claude-usage"), at `--size` or the size the README shows it at. "all"
 //! draws every widget, each to OUT.png with `{}` in it standing for the name.
 
-use crate::config::{Appearance, Language, Orientation, Store};
+use crate::config::{Appearance, FontSettings, Language, Orientation, Store};
 use crate::feeds::stocks::{self, Quote};
 use crate::feeds::air::{self, Air};
 use crate::feeds::weather::{self, Day, Forecast, Hour, Report, Sky, Sun};
 use crate::fleet::{Alert, Fleet, Llm, Unit, ssh};
+use crate::i18n::Lang;
 use crate::layout::{Board, DEFAULT_SYMBOLS, Kind, MARGIN, Placed, Preset, Widget};
 use crate::metrics::{CoreGroup, CoreKind, History, LocalSnapshot, Sampler};
 use crate::platform;
 use crate::render::Canvas;
 use crate::screens::{EditView, Hover};
-use crate::theme::Theme;
+use crate::theme::{Mode, Theme};
 use crate::timefmt::LocalTime;
 use crate::widgets::Data;
 use crate::{output, screens};
@@ -90,24 +91,37 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mode = positional.get(1).copied().unwrap_or("live");
     let lang = language.resolve();
     let strings = lang.strings();
-    let theme = Theme::get(appearance.resolve(platform::system_dark));
+    let appearance = appearance.resolve(platform::system_dark);
+    let sample = Sample::new(lang);
+    if mode == "widget" {
+        // In the default fonts, so that they come out the same on any Mac.
+        let look = Look {
+            mode: appearance,
+            font: FontSettings::default(),
+            fahrenheit: settings.weather.unit.fahrenheit(),
+            red_rises: settings.stocks.rising.red(lang),
+        };
+        for (out, kind, size) in widget_jobs(out, positional.get(2).copied(), size)? {
+            let alone = sample.widget(kind, size, Board::Strip, scale, &look)?;
+            alone.save_png(&out).map_err(|e| format!("{out}: {e}"))?;
+            println!("{out}: {}x{}", alone.width(), alone.height());
+        }
+        return Ok(());
+    }
     let mut fleet = None;
     let mut history = HashMap::new();
     let mut now = LocalTime::now();
     let mut local;
     match mode {
         "demo-local" => {
-            local = demo_local();
-            now = LocalTime { unix: 0, year: 2026, month: 12, day: 17, hour: 14, minute: 32, second: 47, weekday: 4, offset: -6 * 3600 };
+            local = sample.local.clone();
+            now = sample.now;
         }
-        "demo" | "demo-square" | "demo-widgets" | "widget" => {
-            local = demo_local();
-            let units = demo_fleet();
-            for (n, u) in units.iter().enumerate() {
-                history.insert(u.id.clone(), work(10 + n as u64, u.gpu.unwrap_or(0.0), None));
-            }
-            fleet = Some(Fleet { units });
-            now = LocalTime { unix: 0, year: 2026, month: 12, day: 17, hour: 14, minute: 32, second: 47, weekday: 4, offset: -6 * 3600 };
+        "demo" | "demo-square" | "demo-widgets" => {
+            local = sample.local.clone();
+            history = sample.history.clone();
+            fleet = Some(sample.fleet.clone());
+            now = sample.now;
         }
         "local" | "live" | "calibration" | "square" => {
             let machines = ssh::Client::new();
@@ -163,14 +177,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     let board = if mode.ends_with("square") {
         Board::Square
-    } else if vertical && mode != "widget" {
+    } else if vertical {
         Board::Standing
     } else {
         Board::Strip
     };
     let answers = fleet.as_ref().is_some_and(|f| !f.units.is_empty());
     // Made of sample data only.
-    let demo = mode.starts_with("demo") || mode == "widget";
+    let demo = mode.starts_with("demo");
     let desktops = settings.desktops();
     let shown = match &desktop_name {
         Some(name) => desktops.iter().position(|d| &d.name == name).ok_or_else(|| {
@@ -180,39 +194,34 @@ pub fn run(args: &[String]) -> Result<(), String> {
         None => crate::desktop::shown(&desktops, crate::desktop::find(&desktops, &settings.current_desktop), answers),
     };
     let items = match mode {
-        "widget" => Vec::new(),
         "demo-widgets" => showcase(board),
         m if m.starts_with("demo") => crate::layout::default_layout(board, if answers { Preset::Fleet } else { Preset::Alone }),
         _ => desktops[shown].get(board),
     };
     let (forecasts, quotes, airs) = if demo {
-        let zh = lang.is_chinese();
-        let forecast = Report::Ready(demo_forecast(zh));
-        let air = air::Report::Ready(demo_air(&now, zh));
-        (weather::Book::from([(String::new(), forecast)]), demo_quotes(), air::Book::from([(String::new(), air)]))
+        (sample.weather.clone(), sample.quotes.clone(), sample.air.clone())
     } else {
         fetch_feeds(&items, lang)
     };
     let mut tracker = crate::claude::Tracker::new();
     let sessions = if demo {
-        demo_sessions(now.unix * 1000, lang.is_chinese())
+        sample.claude.clone()
     } else {
         tracker.poll();
         tracker.sessions().to_vec()
     };
     let usage = if demo {
-        demo_usage(now.unix)
+        sample.usage.clone()
     } else {
         let mut watcher = crate::claude_usage::Watcher::new();
         watcher.look();
         watcher.reading().clone()
     };
-    let tokens = if demo { demo_tokens() } else { crate::claude_tokens::count_now() };
+    let tokens = if demo { sample.tokens.clone() } else { crate::claude_tokens::count_now() };
     // Codex is asked only when the picture shows it: asking runs Codex.
     let shows = |k: Kind| items.iter().any(|p| p.widget.kind() == k);
-    let zh = lang.is_chinese();
     let codex = if demo {
-        demo_threads(now.unix * 1000, zh)
+        sample.codex.clone()
     } else if shows(Kind::Codex) {
         let mut threads = crate::codex::Threads::new();
         threads.poll();
@@ -221,120 +230,217 @@ pub fn run(args: &[String]) -> Result<(), String> {
         Vec::new()
     };
     let codex_usage = if demo {
-        demo_codex_usage(now.unix)
+        sample.codex_usage.clone()
     } else if shows(Kind::CodexUsage) {
         crate::codex_usage::Watcher::ask_now()
     } else {
         crate::claude_usage::Reading::default()
     };
-    let codex_tokens = if demo { demo_codex_tokens() } else { crate::codex_tokens::count_now() };
-    // One picture of the board; or for "widget", one of each widget asked for, just large enough for it.
-    let jobs = if mode == "widget" {
-        widget_jobs(out, positional.get(2).copied(), size)?
-    } else {
-        vec![(out.to_string(), items, board.size())]
-    };
-    for (out, items, (w, h)) in jobs {
-        let mut canvas = Canvas::scaled(w, h, scale)?;
-        canvas.set_theme(theme);
-        // Sample pictures in the default fonts, so that they come out the same on any Mac.
-        if !demo {
-            canvas.set_fonts(&settings.font);
-        }
-        // The first picture or frame of each media widget, read now.
-        let media: crate::media::Book = crate::layout::arrange(board, &items)
-            .into_iter()
-            .filter_map(|(p, r)| crate::media::Want::of(&p.widget, r))
-            .map(|w| {
-                let made_up = (demo && w.path.is_empty()).then(|| demo_picture(w.size)).flatten();
-                let still = match made_up {
-                    Some(p) => crate::media::Showing { frame: Some(std::sync::Arc::new(p)), ..Default::default() },
-                    None => crate::media::still(&w),
-                };
-                (w, still)
-            })
-            .collect();
-        let zones = if demo { demo_zones(zh) } else { real_zones(&items, lang) };
-        // The night sky alone is pictured at night, the same day.
-        let night = LocalTime { hour: 21, minute: 30, second: 0, ..now };
-        let sky_alone = mode == "widget" && items.iter().all(|p| p.widget.kind() == Kind::Sky);
-        let data = Data {
-            local: &local,
-            fleet: fleet.as_ref(),
-            history: &history,
-            llm_history: &llm_history,
-            now: if sky_alone { &night } else { &now },
-            moment: now.unix * 1000,
-            weather: &forecasts,
-            air: &airs,
-            quotes: &quotes,
-            fahrenheit: settings.weather.unit.fahrenheit(),
-            red_rises: settings.stocks.rising.red(lang),
-            claude: &sessions,
-            usage: &usage,
-            tokens: Some(&tokens),
-            codex: &codex,
-            codex_usage: &codex_usage,
-            codex_tokens: Some(&codex_tokens),
-            media: &media,
-            zones: &zones,
-            // Sample pictures start weeks as people of their language mostly do.
-            week_start: if demo { u32::from(zh) } else { platform::first_weekday() },
-        };
-        // Editing: the first widget selected, the mouse over the first free cell (else the second widget).
-        let view = edit.then(|| {
-            let (cols, rows) = board.grid();
-            let free = (0..rows).flat_map(|y| (0..cols).map(move |x| [x, y])).find(|&c| crate::layout::widget_at(&items, c).is_none());
-            let hover = free.map(Hover::Cell).or((items.len() > 1).then_some(Hover::Widget(1)));
-            EditView { board, desktop: shown, items: items.clone(), selected: Some(0), hover, ghost: None }
-        });
-        let frame = |c: &mut Canvas| {
-            if mode == "calibration" {
-                screens::calibration(c, strings);
-                return;
-            }
-            screens::draw(c, strings, &data, board, &items);
-            if items.is_empty() && view.is_none() {
-                screens::empty(c, strings);
-            }
-            if let Some(v) = &view {
-                screens::overlay(c, v, &v.rects());
-            }
-        };
-        let t = Instant::now();
-        frame(&mut canvas);
-        let first = t.elapsed();
-        // Again, with every glyph and card cached, as it is from the second frame on.
-        let t = Instant::now();
-        frame(&mut canvas);
-        let cached = t.elapsed();
-        if mode == "widget" {
-            let card = items.first().map(|p| Board::Strip.rect(p.at, p.size)).ok_or("no widget")?;
-            let alone = cut_out(&canvas.pixmap, card, scale).ok_or("cannot cut the widget out")?;
-            alone.save_png(&out).map_err(|e| format!("{out}: {e}"))?;
-            println!("{out}: {}x{}", alone.width(), alone.height());
-            continue;
-        }
-        canvas.pixmap.save_png(&out).map_err(|e| format!("{out}: {e}"))?;
-        let t = Instant::now();
-        let (rgba, w, h) = output::orient(&canvas.pixmap, false, false, canvas.pixmap.height());
-        let jpeg = output::jpeg(&rgba, w, h, output::Chroma::Full).map(|j| j.len()).unwrap_or(0);
-        println!(
-            "{w}x{h}, JPEG {jpeg} bytes; draw {:.1} ms first, {:.1} ms cached; encode {:.1} ms",
-            first.as_secs_f64() * 1e3,
-            cached.as_secs_f64() * 1e3,
-            t.elapsed().as_secs_f64() * 1e3
-        );
+    let codex_tokens = if demo { sample.codex_tokens.clone() } else { crate::codex_tokens::count_now() };
+    let (w, h) = board.size();
+    let mut canvas = Canvas::scaled(w, h, scale)?;
+    canvas.set_theme(Theme::get(appearance));
+    // Sample pictures in the default fonts, so that they come out the same on any Mac.
+    if !demo {
+        canvas.set_fonts(&settings.font);
     }
+    // The first picture or frame of each media widget, read now.
+    let media: crate::media::Book = crate::layout::arrange(board, &items)
+        .into_iter()
+        .filter_map(|(p, r)| crate::media::Want::of(&p.widget, r))
+        .map(|w| {
+            let made_up = (demo && w.path.is_empty()).then(|| demo_picture(w.size)).flatten();
+            let still = match made_up {
+                Some(p) => crate::media::Showing { frame: Some(std::sync::Arc::new(p)), ..Default::default() },
+                None => crate::media::still(&w),
+            };
+            (w, still)
+        })
+        .collect();
+    let zones = if demo { sample.zones.clone() } else { real_zones(&items, lang) };
+    let data = Data {
+        local: &local,
+        fleet: fleet.as_ref(),
+        history: &history,
+        llm_history: &llm_history,
+        now: &now,
+        moment: now.unix * 1000,
+        weather: &forecasts,
+        air: &airs,
+        quotes: &quotes,
+        fahrenheit: settings.weather.unit.fahrenheit(),
+        red_rises: settings.stocks.rising.red(lang),
+        claude: &sessions,
+        usage: &usage,
+        tokens: Some(&tokens),
+        codex: &codex,
+        codex_usage: &codex_usage,
+        codex_tokens: Some(&codex_tokens),
+        media: &media,
+        zones: &zones,
+        // Sample pictures start weeks as people of their language mostly do.
+        week_start: if demo { sample.week_start() } else { platform::first_weekday() },
+    };
+    // Editing: the first widget selected, the mouse over the first free cell (else the second widget).
+    let view = edit.then(|| {
+        let (cols, rows) = board.grid();
+        let free = (0..rows).flat_map(|y| (0..cols).map(move |x| [x, y])).find(|&c| crate::layout::widget_at(&items, c).is_none());
+        let hover = free.map(Hover::Cell).or((items.len() > 1).then_some(Hover::Widget(1)));
+        EditView { board, desktop: shown, items: items.clone(), selected: Some(0), hover, ghost: None }
+    });
+    let frame = |c: &mut Canvas| {
+        if mode == "calibration" {
+            screens::calibration(c, strings);
+            return;
+        }
+        screens::draw(c, strings, &data, board, &items);
+        if items.is_empty() && view.is_none() {
+            screens::empty(c, strings);
+        }
+        if let Some(v) = &view {
+            screens::overlay(c, v, &v.rects());
+        }
+    };
+    let t = Instant::now();
+    frame(&mut canvas);
+    let first = t.elapsed();
+    // Again, with every glyph and card cached, as it is from the second frame on.
+    let t = Instant::now();
+    frame(&mut canvas);
+    let cached = t.elapsed();
+    canvas.pixmap.save_png(out).map_err(|e| format!("{out}: {e}"))?;
+    let t = Instant::now();
+    let (rgba, w, h) = output::orient(&canvas.pixmap, false, false, canvas.pixmap.height());
+    let jpeg = output::jpeg(&rgba, w, h, output::Chroma::Full).map(|j| j.len()).unwrap_or(0);
+    println!(
+        "{w}x{h}, JPEG {jpeg} bytes; draw {:.1} ms first, {:.1} ms cached; encode {:.1} ms",
+        first.as_secs_f64() * 1e3,
+        cached.as_secs_f64() * 1e3,
+        t.elapsed().as_secs_f64() * 1e3
+    );
     Ok(())
 }
 
-/// The pictures of single widgets, for "widget": where each goes, the widget
-/// at the top left, and the picture's size, just large enough for it. `kind`
-/// names one widget as the settings file does, or is "all", for which `{}` in
-/// `out` stands for each widget's name. Each is drawn at `size`, or else at the
-/// size the README shows it at.
-fn widget_jobs(out: &str, kind: Option<&str>, size: Option<[u8; 2]>) -> Result<Vec<(String, Vec<Placed>, (u32, u32))>, String> {
+/// How widgets drawn alone look, besides what they show.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Look {
+    pub mode: Mode,
+    pub font: FontSettings,
+    pub fahrenheit: bool,
+    /// Rising prices in red and falling ones in green.
+    pub red_rises: bool,
+}
+
+/// Something for every widget to show, all made up: for the "demo" pictures,
+/// and for widgets drawn alone, here and in the gallery.
+pub struct Sample {
+    lang: Lang,
+    local: LocalSnapshot,
+    fleet: Fleet,
+    history: HashMap<String, History>,
+    llm_history: History,
+    now: LocalTime,
+    weather: weather::Book,
+    air: air::Book,
+    quotes: stocks::Book,
+    claude: Vec<crate::claude::Session>,
+    usage: crate::claude_usage::Reading,
+    tokens: crate::claude_tokens::Stats,
+    codex: Vec<crate::claude::Session>,
+    codex_usage: crate::claude_usage::Reading,
+    codex_tokens: crate::claude_tokens::Stats,
+    zones: crate::zones::Book,
+}
+
+impl Sample {
+    /// Names in it, such as of cities, are in the language `lang`.
+    pub fn new(lang: Lang) -> Self {
+        let zh = lang.is_chinese();
+        let now = LocalTime { unix: 0, year: 2026, month: 12, day: 17, hour: 14, minute: 32, second: 47, weekday: 4, offset: -6 * 3600 };
+        let fleet = Fleet { units: demo_fleet() };
+        let history = fleet.units.iter().enumerate().map(|(n, u)| (u.id.clone(), work(10 + n as u64, u.gpu.unwrap_or(0.0), None))).collect();
+        let mut llm_history = History::new(300);
+        for v in demo_generation(fleet.llm().map(|l| l.generating).sum()) {
+            llm_history.add(v);
+        }
+        Self {
+            lang,
+            local: demo_local(),
+            fleet,
+            history,
+            llm_history,
+            now,
+            weather: weather::Book::from([(String::new(), Report::Ready(demo_forecast(zh)))]),
+            air: air::Book::from([(String::new(), air::Report::Ready(demo_air(&now, zh)))]),
+            quotes: demo_quotes(),
+            claude: demo_sessions(now.unix * 1000, zh),
+            usage: demo_usage(now.unix),
+            tokens: demo_tokens(),
+            codex: demo_threads(now.unix * 1000, zh),
+            codex_usage: demo_codex_usage(now.unix),
+            codex_tokens: demo_codex_tokens(),
+            zones: demo_zones(zh),
+        }
+    }
+
+    /// Weeks start as people of the language mostly start them.
+    fn week_start(&self) -> u32 {
+        u32::from(self.lang.is_chinese())
+    }
+
+    /// A new widget of `kind` alone, as large as `size` cells of `board` with a
+    /// unit of nothing around it, at `scale` pixels per unit.
+    pub fn widget(&self, kind: Kind, size: [u8; 2], board: Board, scale: f32, look: &Look) -> Result<tiny_skia::Pixmap, String> {
+        let mut widget = kind.widget();
+        if let Widget::Machine { name } = &mut widget {
+            *name = self.fleet.units[0].name.clone();
+        }
+        // On a picture just large enough for it.
+        let r = board.rect([0, 0], size);
+        let mut canvas = Canvas::scaled((r.max_x() + MARGIN).round() as u32, (r.max_y() + MARGIN).round() as u32, scale)?;
+        canvas.set_theme(Theme::get(look.mode));
+        canvas.set_fonts(&look.font);
+        let media: crate::media::Book = crate::media::Want::of(&widget, r)
+            .and_then(|w| {
+                let picture = demo_picture(w.size)?;
+                Some((w, crate::media::Showing { frame: Some(std::sync::Arc::new(picture)), ..Default::default() }))
+            })
+            .into_iter()
+            .collect();
+        // The night sky is pictured at night, the same day.
+        let now = if kind == Kind::Sky { LocalTime { hour: 21, minute: 30, second: 0, ..self.now } } else { self.now };
+        let data = Data {
+            local: &self.local,
+            fleet: Some(&self.fleet),
+            history: &self.history,
+            llm_history: &self.llm_history,
+            now: &now,
+            moment: now.unix * 1000,
+            weather: &self.weather,
+            air: &self.air,
+            quotes: &self.quotes,
+            fahrenheit: look.fahrenheit,
+            red_rises: look.red_rises,
+            claude: &self.claude,
+            usage: &self.usage,
+            tokens: Some(&self.tokens),
+            codex: &self.codex,
+            codex_usage: &self.codex_usage,
+            codex_tokens: Some(&self.codex_tokens),
+            media: &media,
+            zones: &self.zones,
+            week_start: self.week_start(),
+        };
+        screens::draw(&mut canvas, self.lang.strings(), &data, board, &[Placed::new(widget, [0, 0], size)]);
+        cut_out(&canvas.pixmap, r, scale).ok_or_else(|| "cannot cut the widget out".into())
+    }
+}
+
+/// The pictures of single widgets, for "widget": the file, the widget and the
+/// size of each. `kind` names one widget as the settings file does, or is
+/// "all", for which `{}` in `out` stands for each widget's name. Each is drawn
+/// at `size`, or else at the size the README shows it at.
+fn widget_jobs(out: &str, kind: Option<&str>, size: Option<[u8; 2]>) -> Result<Vec<(String, Kind, [u8; 2])>, String> {
     let every: Vec<Kind> = Kind::LOCAL.into_iter().chain(Kind::FLEET).chain(Kind::OTHER).collect();
     let names = || every.iter().map(|k| kind_name(*k)).collect::<Vec<_>>().join(", ");
     let kind = kind.ok_or_else(|| format!("widget: name a widget ({}) or all", names()))?;
@@ -353,13 +459,7 @@ fn widget_jobs(out: &str, kind: Option<&str>, size: Option<[u8; 2]>) -> Result<V
         if !k.sizes().allows(size) || !Board::Strip.holds([0, 0], size) {
             return Err(format!("{} is not drawn at {}x{}", kind_name(k), size[0], size[1]));
         }
-        let mut widget = k.widget();
-        if let Widget::Machine { name } = &mut widget {
-            *name = "DGX-Spark0".into();
-        }
-        let r = Board::Strip.rect([0, 0], size);
-        let picture = ((r.max_x() + MARGIN).round() as u32, (r.max_y() + MARGIN).round() as u32);
-        jobs.push((out.replace("{}", &kind_name(k)), vec![Placed::new(widget, [0, 0], size)], picture));
+        jobs.push((out.replace("{}", &kind_name(k)), k, size));
     }
     Ok(jobs)
 }
@@ -1040,14 +1140,11 @@ mod tests {
         assert_eq!(files.len(), jobs.len(), "{files:?}");
         assert!(files.contains(&"w/claude-usage.png") && files.contains(&"w/this-mac.png"), "{files:?}");
         assert!(files.contains(&"w/codex.png") && files.contains(&"w/codex-tokens.png"), "{files:?}");
-        // One widget, at the top left, at a size it is drawn at.
-        for (_, items, _) in &jobs {
-            assert_eq!(items.len(), 1);
-            assert!(items[0].widget.kind().sizes().allows(items[0].size), "{:?}", items[0]);
+        // Each at a size it is drawn at.
+        for (_, kind, size) in &jobs {
+            assert!(kind.sizes().allows(*size), "{kind:?} {size:?}");
         }
-        // Just large enough: two by two cells with the margin around them.
-        let (_, _, picture) = &widget_jobs("cpu.png", Some("cpu"), Some([2, 2])).unwrap()[0];
-        assert_eq!(*picture, (208, 209));
+        assert_eq!(widget_jobs("cpu.png", Some("cpu"), Some([2, 2])).unwrap(), [("cpu.png".to_string(), Kind::Cpu, [2, 2])]);
         assert!(widget_jobs("disk.png", Some("disk"), Some([4, 2])).is_err());
         assert!(widget_jobs("teapot.png", Some("teapot"), None).is_err());
         // All of them need somewhere to go each.

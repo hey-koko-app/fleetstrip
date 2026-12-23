@@ -1,6 +1,6 @@
 //! What differs between operating systems: fonts, the user's language and
 //! appearance, keeping the app awake, the login item, opening a file, the
-//! floating window, the settings window.
+//! floating window, the gallery of widgets, the settings window.
 //! Readings of the machine live in `metrics`.
 
 use std::path::PathBuf;
@@ -68,6 +68,8 @@ pub mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::floating::FloatingWindow;
 #[cfg(target_os = "macos")]
+pub use macos::gallery::GalleryWindow;
+#[cfg(target_os = "macos")]
 pub use macos::settings_window::SettingsWindow;
 #[cfg(target_os = "macos")]
 pub use macos::shortcuts::DesktopShortcuts;
@@ -83,7 +85,7 @@ pub use macos::{
 mod other;
 #[cfg(not(target_os = "macos"))]
 pub use other::{
-    Animation, DesktopShortcuts, FloatingWindow, SettingsWindow, Video, ask_text, ask_to_notify, chinese_as, confirm, choose_media, decode_image, edit_keys, fahrenheit, fallback_faces, first_weekday,
+    Animation, DesktopShortcuts, FloatingWindow, GalleryWindow, SettingsWindow, Video, ask_text, ask_to_notify, chinese_as, confirm, choose_media, decode_image, edit_keys, fahrenheit, fallback_faces, first_weekday,
     font_family, font_set, host_app, keep_awake, login_item, notify, open_for_editing, play_sound, preferred_languages, program_path, screen_locked, set_login_item, system_dark, utc_offset,
 };
 

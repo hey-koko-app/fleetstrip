@@ -26,6 +26,8 @@ enum Grab {
     Resize { index: usize, size: [u8; 2] },
     /// Pressing its close button; it goes if the mouse comes up still `over` it.
     Close { index: usize, over: bool },
+    /// Carrying a new widget in from the gallery; `to` is where it would land, None while it is off the picture.
+    New { kind: Kind, size: [u8; 2], to: Option<[u8; 2]> },
 }
 
 /// What a right-click is on.
@@ -67,9 +69,10 @@ impl Editor {
         items
     }
 
-    /// Whether the widget at `index` can be dropped at `to`, with the widgets moved aside.
-    fn lands(&self, index: usize, to: [u8; 2]) -> bool {
-        layout::fits(self.board, &self.with_aside(), Some(index), to, self.items[index].size)
+    /// Whether a widget of `size`, the one at `index` or a new one, can be
+    /// dropped at `to`, with the widgets moved aside.
+    fn lands(&self, index: Option<usize>, size: [u8; 2], to: [u8; 2]) -> bool {
+        layout::fits(self.board, &self.with_aside(), index, to, size)
     }
 
     pub fn view(&self) -> EditView {
@@ -81,9 +84,10 @@ impl Editor {
                     items[index].at = to;
                 }
                 let p = &self.items[index];
-                (to != p.at).then(|| (index, to, p.size, self.lands(index, to)))
+                (to != p.at).then(|| (Some(index), to, p.size, self.lands(Some(index), p.size, to)))
             }
-            Some(Grab::Resize { index, size }) => (size != self.items[index].size).then(|| (index, self.items[index].at, size, true)),
+            Some(Grab::New { size, to, .. }) => to.map(|to| (None, to, size, self.lands(None, size, to))),
+            Some(Grab::Resize { index, size }) => (size != self.items[index].size).then(|| (Some(index), self.items[index].at, size, true)),
             Some(Grab::Close { .. }) | None => None,
         };
         let hover = match self.grab {
@@ -184,7 +188,7 @@ impl Editor {
                     cell[1].saturating_sub(held[1]).min(rows.saturating_sub(size[1])),
                 ];
                 if to != was {
-                    self.moved_over(index, to, Instant::now());
+                    self.moved_over(Some(index), size, to, Instant::now());
                 }
                 Some(Grab::Move { index, held, to })
             }
@@ -196,19 +200,47 @@ impl Editor {
                 Some(Grab::Resize { index, size })
             }
             Some(Grab::Close { index, .. }) => Some(Grab::Close { index, over: self.close_at(x, y) == Some(index) }),
-            None => None,
+            Some(Grab::New { .. }) | None => self.grab,
         };
         let changed = next != self.grab || self.aside.len() != aside;
         self.grab = next;
         changed
     }
 
-    /// The widget being dragged is over somewhere else now. Widgets moved
-    /// aside stay so while it fits there only with them aside, and go back
-    /// otherwise; if it is over others, they make way once it stays a while.
-    fn moved_over(&mut self, index: usize, to: [u8; 2], now: Instant) {
-        let alone = layout::fits(self.board, &self.items, Some(index), to, self.items[index].size);
-        if alone || !self.lands(index, to) {
+    /// A new widget is carried in from the gallery, its middle now at `middle`,
+    /// or off the picture (None). Returns true if what is shown changed.
+    pub fn carry(&mut self, kind: Kind, size: [u8; 2], middle: Option<(f32, f32)>) -> bool {
+        let to = middle.and_then(|(x, y)| self.board.nearest(x, y, size));
+        let was = match self.grab {
+            Some(Grab::New { to, .. }) => to,
+            _ => {
+                self.aside.clear();
+                self.due = None;
+                self.hover = None;
+                None
+            }
+        };
+        self.grab = Some(Grab::New { kind, size, to });
+        if to == was {
+            return false;
+        }
+        match to {
+            Some(to) => self.moved_over(None, size, to, Instant::now()),
+            None => {
+                self.aside.clear();
+                self.due = None;
+            }
+        }
+        true
+    }
+
+    /// The widget being dragged, the one at `index` or a new one, of `size`, is
+    /// over somewhere else now. Widgets moved aside stay so while it fits there
+    /// only with them aside, and go back otherwise; if it is over others, they
+    /// make way once it stays a while.
+    fn moved_over(&mut self, index: Option<usize>, size: [u8; 2], to: [u8; 2], now: Instant) {
+        let alone = layout::fits(self.board, &self.items, index, to, size);
+        if alone || !self.lands(index, size, to) {
             self.aside.clear();
         }
         self.due = (!alone && self.aside.is_empty()).then(|| now + DWELL);
@@ -223,12 +255,21 @@ impl Editor {
     /// for it, if it stayed over them long enough and there is room. Returns
     /// true if what is shown changed.
     pub fn tick(&mut self, now: Instant) -> bool {
-        let (Some(due), Some(Grab::Move { index, to, .. })) = (self.due, self.grab) else { return false };
-        if now < due {
+        if self.due.is_none_or(|due| now < due) {
             return false;
         }
         self.due = None;
-        match layout::make_way(self.board, &self.items, index, to) {
+        let way = match self.grab {
+            Some(Grab::Move { index, to, .. }) => layout::make_way(self.board, &self.items, index, to),
+            // As if it were the layout's last, there already.
+            Some(Grab::New { kind, size, to: Some(to) }) => {
+                let mut items = self.items.clone();
+                items.push(Placed::new(kind.widget(), to, size));
+                layout::make_way(self.board, &items, self.items.len(), to)
+            }
+            _ => None,
+        };
+        match way {
             Some(aside) => {
                 self.aside = aside;
                 true
@@ -238,9 +279,9 @@ impl Editor {
     }
 
     /// The mouse came up: the widget lands where it was dragged, if it fits
-    /// there, with the widgets that made way for it where they went; or the
-    /// widget goes if its close button was clicked. Returns true if the
-    /// layout changed.
+    /// there, with the widgets that made way for it where they went, a new one
+    /// as the layout's last; or the widget goes if its close button was
+    /// clicked. Returns true if the layout changed.
     pub fn release(&mut self) -> bool {
         let items = self.with_aside();
         self.aside.clear();
@@ -259,22 +300,27 @@ impl Editor {
                 self.items[index].size = size;
                 return true;
             }
+            Some(Grab::New { kind, size, to: Some(to) }) if layout::fits(self.board, &items, None, to, size) => {
+                self.items = items;
+                self.push(kind, size, to);
+                return true;
+            }
             _ => {}
         }
         false
     }
 
-    /// Whether a widget of `kind` can be added at `cell`.
-    pub fn can_add(&self, kind: Kind, cell: [u8; 2]) -> bool {
-        layout::place_new(self.board, &self.items, kind, cell).is_some()
+    /// Adds a widget of `kind` in `size` where there is room, nearest the cell
+    /// `near`, as the layout's last. Returns false if there is none.
+    pub fn add(&mut self, kind: Kind, size: [u8; 2], near: [u8; 2]) -> bool {
+        let Some(at) = layout::free_place(self.board, &self.items, size, near) else { return false };
+        self.push(kind, size, at);
+        true
     }
 
-    /// Adds a widget of `kind` at `cell`, in the smallest size that fits there.
-    pub fn add(&mut self, kind: Kind, cell: [u8; 2]) -> bool {
-        let Some((at, size)) = layout::place_new(self.board, &self.items, kind, cell) else { return false };
+    fn push(&mut self, kind: Kind, size: [u8; 2], at: [u8; 2]) {
         self.items.push(Placed::new(kind.widget(), at, size));
         self.selected = Some(self.items.len() - 1);
-        true
     }
 
     /// The sizes the menu offers for a widget that the picture can hold, and
@@ -357,7 +403,7 @@ mod tests {
         // Held by its bottom-right cell, dropped with that cell at [9, 2].
         let (x, y) = middle(&e, [9, 2]);
         assert!(e.drag(x, y));
-        assert_eq!(e.view().ghost, Some((0, [8, 1], [2, 2], true)));
+        assert_eq!(e.view().ghost, Some((Some(0), [8, 1], [2, 2], true)));
         assert!(e.release());
         assert_eq!(e.items[0].at, [8, 1]);
         assert_eq!(e.view().ghost, None);
@@ -370,7 +416,7 @@ mod tests {
         e.press(x, y);
         let (x, y) = middle(&e, [3, 0]);
         e.drag(x, y);
-        assert_eq!(e.view().ghost, Some((0, [3, 0], [2, 2], false)));
+        assert_eq!(e.view().ghost, Some((Some(0), [3, 0], [2, 2], false)));
         assert!(!e.release());
         assert_eq!(e.items[0].at, [0, 0]);
     }
@@ -382,13 +428,13 @@ mod tests {
         e.press(x, y);
         let (x, y) = middle(&e, [4, 0]);
         e.drag(x, y);
-        assert_eq!(e.view().ghost, Some((0, [4, 0], [2, 2], false)));
+        assert_eq!(e.view().ghost, Some((Some(0), [4, 0], [2, 2], false)));
         // Not at once, but once it stayed: the CPU moves the least way, next
         // to where the clock was, and the clock shows where it goes.
         assert!(!e.tick(Instant::now()));
         assert!(e.tick(Instant::now() + DWELL));
         let v = e.view();
-        assert_eq!(v.ghost, Some((0, [4, 0], [2, 2], true)));
+        assert_eq!(v.ghost, Some((Some(0), [4, 0], [2, 2], true)));
         assert_eq!((v.items[0].at, v.items[1].at), ([4, 0], [2, 0]));
         // Nudged where it fits only with the CPU aside, the CPU stays aside.
         let (x, y) = middle(&e, [5, 0]);
@@ -408,6 +454,73 @@ mod tests {
         assert!(e.release());
         assert_eq!((e.items[0].at, e.items[1].at), ([4, 0], [2, 0]));
         assert_eq!((e.view().ghost, e.due()), (None, None));
+    }
+
+    #[test]
+    fn a_widget_carried_in_from_the_gallery_lands_where_it_is_dropped() {
+        let mut e = editor();
+        let over = |e: &Editor, at: [u8; 2], size: [u8; 2]| {
+            let r = e.board.rect(at, size);
+            Some((r.mid_x(), r.mid_y()))
+        };
+        // Off the picture there is nothing to see, over it where it would land.
+        assert!(!e.carry(Kind::Weather, [4, 2], None));
+        assert_eq!(e.view().ghost, None);
+        let middle = over(&e, [8, 1], [4, 2]);
+        assert!(e.carry(Kind::Weather, [4, 2], middle));
+        assert_eq!(e.view().ghost, Some((None, [8, 1], [4, 2], true)));
+        // A little further it is still the same place; past the edge, the last one inside.
+        assert!(!e.carry(Kind::Weather, [4, 2], middle.map(|(x, y)| (x + 20.0, y + 20.0))));
+        assert!(e.carry(Kind::Weather, [4, 2], Some((1919.0, 399.0))));
+        assert_eq!(e.view().ghost, Some((None, [16, 2], [4, 2], true)));
+        // Taken off the picture and let go there, nothing is added.
+        assert!(e.carry(Kind::Weather, [4, 2], None));
+        assert!(!e.release());
+        assert_eq!(e.items, editor().items);
+        // Dropped, it is the last and selected.
+        e.carry(Kind::Weather, [4, 2], middle);
+        assert!(e.release());
+        assert_eq!(e.items[2], Placed::new(Kind::Weather.widget(), [8, 1], [4, 2]));
+        assert_eq!((e.items.len(), e.view().selected, e.view().ghost), (3, Some(2), None));
+    }
+
+    #[test]
+    fn widgets_make_room_for_one_from_the_gallery() {
+        let mut e = editor();
+        let r = e.board.rect([4, 0], [2, 2]);
+        let middle = Some((r.mid_x(), r.mid_y()));
+        e.carry(Kind::Disk, [2, 2], middle);
+        assert_eq!(e.view().ghost, Some((None, [4, 0], [2, 2], false)));
+        // Let go at once, over the CPU: not added.
+        assert!(!e.release());
+        assert_eq!(e.items, editor().items);
+        // Held there, the CPU makes way.
+        e.carry(Kind::Disk, [2, 2], middle);
+        assert!(e.tick(Instant::now() + DWELL));
+        assert_eq!(e.view().ghost, Some((None, [4, 0], [2, 2], true)));
+        // Taken off the picture, the CPU goes back; held again and dropped, both stay.
+        assert!(e.carry(Kind::Disk, [2, 2], None));
+        assert_eq!((e.view().items[1].at, e.due()), ([4, 0], None));
+        e.carry(Kind::Disk, [2, 2], middle);
+        e.tick(Instant::now() + DWELL);
+        assert!(e.release());
+        assert_eq!((e.items[2].widget.kind(), e.items[2].at), (Kind::Disk, [4, 0]));
+        assert!(layout::fits(e.board, &e.items, Some(1), e.items[1].at, e.items[1].size));
+        assert_ne!(e.items[1].at, [4, 0]);
+    }
+
+    #[test]
+    fn a_widget_added_by_a_click_goes_where_there_is_room() {
+        let mut e = editor();
+        // From the top left, the first place free; near a cell, the place covering it.
+        assert!(e.add(Kind::Memory, [2, 2], [0, 0]));
+        assert_eq!(e.items[2].at, [2, 0]);
+        assert!(e.add(Kind::Weather, [4, 2], [12, 3]));
+        assert_eq!(e.items[3].at, [12, 2]);
+        assert_eq!(e.view().selected, Some(3));
+        // No room for one as wide as the strip.
+        assert!(!e.add(Kind::Media, [20, 4], [0, 0]));
+        assert_eq!(e.items.len(), 4);
     }
 
     #[test]
@@ -508,8 +621,7 @@ mod tests {
         let mut e = editor();
         assert_eq!(e.target(middle(&e, [5, 1]).0, middle(&e, [5, 1]).1), Target::Widget(1));
         assert_eq!(e.target(middle(&e, [2, 3]).0, middle(&e, [2, 3]).1), Target::Cell([2, 3]));
-        assert!(!e.can_add(Kind::ThisMac, [2, 0]));
-        assert!(e.add(Kind::Weather, [2, 2]));
+        assert!(e.add(Kind::Weather, [2, 2], [2, 2]));
         assert_eq!(e.items[2], Placed::new(Widget::Weather { city: String::new(), unit: crate::config::TemperatureUnit::Auto }, [2, 2], [2, 2]));
         let sizes = e.sizes(1);
         assert!(sizes.contains(&([4, 2], true)));

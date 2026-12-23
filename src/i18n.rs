@@ -392,7 +392,11 @@ pub struct Strings {
     pub edit_layout: &'static str,
     pub done_editing: &'static str,
     pub edit_hint: &'static str,
+    /// The gallery's title, and the button and the menu's item that open it.
     pub add_widget: &'static str,
+    /// What to do in it, and what it says when there is no room for a widget.
+    pub gallery_hint: &'static str,
+    pub gallery_no_room: &'static str,
     pub widget_name: fn(Kind) -> &'static str,
     pub widgets_this_mac: &'static str,
     pub widgets_fleet: &'static str,
@@ -962,7 +966,9 @@ pub static EN: Strings = Strings {
     edit_layout: "Edit Layout…",
     done_editing: "Done Editing",
     edit_hint: "Drag to move · drag the corner dot to resize · click × to remove",
-    add_widget: "Add Widget",
+    add_widget: "Add Widgets",
+    gallery_hint: "Drag a widget onto the desktop, or click it to add it where there is room",
+    gallery_no_room: "No room for it: choose a smaller size, or remove a widget first",
     widget_name: |k| match k {
         Kind::Clock => "Clock",
         Kind::AnalogClock => "Analog Clock",
@@ -1552,6 +1558,8 @@ pub static ZH_HANS: Strings = Strings {
     done_editing: "完成编辑",
     edit_hint: "拖动可移动 · 拖右下角圆点可调大小 · 点 × 可移除",
     add_widget: "添加小组件",
+    gallery_hint: "把小组件拖到桌面上；或者点一下，自动放到空位",
+    gallery_no_room: "放不下了：换个小一点的尺寸，或者先移除一个小组件",
     widget_name: |k| match k {
         Kind::Clock => "时钟",
         Kind::AnalogClock => "圆盘时钟",
@@ -2135,6 +2143,8 @@ pub static ZH_HANT: Strings = Strings {
     done_editing: "完成編輯",
     edit_hint: "拖移可移動 · 拖移右下角圓點可調整大小 · 按 × 可移除",
     add_widget: "新增小工具",
+    gallery_hint: "把小工具拖到桌面上；或按一下，自動放到空位",
+    gallery_no_room: "放不下了：換小一點的尺寸，或先移除一個小工具",
     widget_name: |k| match k {
         Kind::Clock => "時鐘",
         Kind::AnalogClock => "圓盤時鐘",
