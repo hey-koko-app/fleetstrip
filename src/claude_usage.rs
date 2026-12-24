@@ -437,8 +437,8 @@ fn sign_in(ok: bool, json: &str) -> Problem {
     }
 }
 
-/// What the program is called.
-const PROGRAM: &str = if cfg!(windows) { "claude.exe" } else { "claude" };
+/// What the program is called; by npm it is a script on Windows.
+const PROGRAMS: &[&str] = if cfg!(windows) { &["claude.exe", "claude.cmd"] } else { &["claude"] };
 
 /// Claude Code's program: where its installers put it, then on the PATH, then
 /// whatever a running session runs (such as the one inside the VS Code
@@ -446,16 +446,19 @@ const PROGRAM: &str = if cfg!(windows) { "claude.exe" } else { "claude" };
 fn find_claude(sessions: &[i32]) -> Option<PathBuf> {
     let mut candidates = Vec::new();
     if let Some(home) = crate::config::home() {
-        candidates.push(home.join(".local/bin").join(PROGRAM));
+        candidates.push(home.join(".local/bin").join(PROGRAMS[0]));
         candidates.push(home.join(".claude/local/claude"));
     }
     candidates.push("/opt/homebrew/bin/claude".into());
     candidates.push("/usr/local/bin/claude".into());
     if let Some(path) = std::env::var_os("PATH") {
-        candidates.extend(std::env::split_paths(&path).map(|d| d.join(PROGRAM)));
+        candidates.extend(std::env::split_paths(&path).flat_map(|d| PROGRAMS.iter().map(move |p| d.join(p)).collect::<Vec<_>>()));
+    }
+    if let Some(roaming) = std::env::var_os("APPDATA").filter(|_| cfg!(windows)) {
+        candidates.push(PathBuf::from(roaming).join("npm").join("claude.cmd"));
     }
     candidates.extend(sessions.iter().filter_map(|&pid| crate::platform::program_path(pid)));
-    candidates.into_iter().find(|p| p.file_name().is_some_and(|n| n == PROGRAM) && runnable(p))
+    candidates.into_iter().find(|p| p.file_name().is_some_and(|n| PROGRAMS.iter().any(|p| n.eq_ignore_ascii_case(p))) && runnable(p))
 }
 
 /// The name of the user this runs as, from the system's user database.

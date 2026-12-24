@@ -212,22 +212,25 @@ fn limit(v: &Value) -> Option<Limit> {
     })
 }
 
-/// What the program is called.
-const PROGRAM: &str = if cfg!(windows) { "codex.exe" } else { "codex" };
+/// What the program is called; by npm it is a script on Windows.
+const PROGRAMS: &[&str] = if cfg!(windows) { &["codex.exe", "codex.cmd"] } else { &["codex"] };
 
 /// Codex's program: where its installers put it, then on the PATH, then the
 /// one inside Codex's app.
 fn find_codex() -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(home) = crate::config::home() {
-        candidates.push(home.join(".local/bin").join(PROGRAM));
+        candidates.push(home.join(".local/bin").join(PROGRAMS[0]));
         candidates.push(home.join("Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"));
         candidates.push(home.join("Applications/Codex.app/Contents/Resources/codex-cli/bin/codex"));
     }
     candidates.push("/opt/homebrew/bin/codex".into());
     candidates.push("/usr/local/bin/codex".into());
     if let Some(path) = std::env::var_os("PATH") {
-        candidates.extend(std::env::split_paths(&path).map(|d| d.join(PROGRAM)));
+        candidates.extend(std::env::split_paths(&path).flat_map(|d| PROGRAMS.iter().map(move |p| d.join(p)).collect::<Vec<_>>()));
+    }
+    if let Some(roaming) = std::env::var_os("APPDATA").filter(|_| cfg!(windows)) {
+        candidates.push(PathBuf::from(roaming).join("npm").join("codex.cmd"));
     }
     candidates.push("/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex".into());
     candidates.push("/Applications/Codex.app/Contents/Resources/codex-cli/bin/codex".into());

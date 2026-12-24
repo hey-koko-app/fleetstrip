@@ -12,6 +12,7 @@ mod media;
 pub mod quit;
 pub mod settings_window;
 mod shortcuts;
+pub mod sqlite;
 
 pub use alerts::{ask_to_notify, notify, play_sound};
 pub use apps::{bring_forward, open_address};
@@ -95,6 +96,14 @@ pub fn library(name: &str) -> Option<*mut c_void> {
 pub fn address(library: *mut c_void, name: &CStr) -> *mut c_void {
     // SAFETY: a library loaded, and a valid name.
     unsafe { GetProcAddress(library, name.as_ptr().cast()) }.map_or(null_mut(), |f| f as *mut c_void)
+}
+
+/// The library's function `name`, as the type `F`, which has to be its own.
+unsafe fn function<F: Copy>(library: *mut c_void, name: &CStr) -> Option<F> {
+    const { assert!(size_of::<F>() == size_of::<*mut c_void>()) };
+    let f = address(library, name);
+    // SAFETY: a function, taken as a pointer of the same size.
+    (!f.is_null()).then(|| unsafe { std::mem::transmute_copy::<*mut c_void, F>(&f) })
 }
 
 /// A number in the registry.
@@ -271,22 +280,15 @@ fn icu() -> Option<&'static Icu> {
     static ICU: std::sync::OnceLock<Option<Icu>> = std::sync::OnceLock::new();
     let found = ICU.get_or_init(|| {
         let lib = library("icu.dll")?;
-        /// The function `name`, as the type `F`, which has to be its own.
-        unsafe fn find<F: Copy>(lib: *mut c_void, name: &CStr) -> Option<F> {
-            const { assert!(size_of::<F>() == size_of::<*mut c_void>()) };
-            let f = address(lib, name);
-            // SAFETY: a function, taken as a pointer of the same size.
-            (!f.is_null()).then(|| unsafe { std::mem::transmute_copy::<*mut c_void, F>(&f) })
-        }
         // SAFETY: the types are the functions' own.
         unsafe {
             Some(Icu {
-                open: find(lib, c"ucal_open")?,
-                close: find(lib, c"ucal_close")?,
-                set: find(lib, c"ucal_setMillis")?,
-                get: find(lib, c"ucal_get")?,
-                zone: find(lib, c"ucal_getTimeZoneID")?,
-                own: find(lib, c"ucal_getDefaultTimeZone")?,
+                open: function(lib, c"ucal_open")?,
+                close: function(lib, c"ucal_close")?,
+                set: function(lib, c"ucal_setMillis")?,
+                get: function(lib, c"ucal_get")?,
+                zone: function(lib, c"ucal_getTimeZoneID")?,
+                own: function(lib, c"ucal_getDefaultTimeZone")?,
             })
         }
     });

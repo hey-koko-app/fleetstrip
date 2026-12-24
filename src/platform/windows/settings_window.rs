@@ -13,7 +13,7 @@ use crate::i18n::{Lang, Strings};
 use crate::platform::{self, LoginItem};
 use crate::settings_window::{BRIGHTNESS_STEP, CHINESE_FONTS, Change, LATIN_FONTS, Script, snap};
 use std::cell::{Cell, RefCell};
-use std::ffi::{CStr, c_void};
+use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicIsize, Ordering};
@@ -438,10 +438,8 @@ fn load_controls() {
         // SAFETY: the function is declared as commctrl.h has it.
         unsafe {
             let Some(lib) = super::library("comctl32.dll") else { return };
-            const INIT: &CStr = c"InitCommonControlsEx";
-            let init = super::address(lib, INIT);
-            if !init.is_null() {
-                let init: unsafe extern "system" fn(*const INITCOMMONCONTROLSEX) -> i32 = std::mem::transmute(init);
+            let init: Option<unsafe extern "system" fn(*const INITCOMMONCONTROLSEX) -> i32> = super::function(lib, c"InitCommonControlsEx");
+            if let Some(init) = init {
                 init(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_BAR_CLASSES | ICC_TAB_CLASSES | ICC_LISTVIEW_CLASSES });
             }
         }

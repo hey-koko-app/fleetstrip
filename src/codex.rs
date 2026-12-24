@@ -13,9 +13,8 @@ use crate::claude::{Seen, Session, Source, Tracker};
 use memchr::memmem::Finder;
 use serde::Deserialize;
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Threads used within this long are listed.
@@ -25,9 +24,6 @@ const SILENT_MS: i64 = 30 * 60 * 1000;
 /// How often the database is looked at, at most; and at least, so threads leave the list in time.
 const LOOK: Duration = Duration::from_secs(2);
 const LOOK_ANYWAY: Duration = Duration::from_secs(60);
-/// Longer than this, sqlite3 is stopped.
-const PATIENCE: Duration = Duration::from_secs(5);
-
 /// Where Codex keeps its files: in CODEX_HOME if that is set, else in ~/.codex.
 pub fn home() -> Option<PathBuf> {
     match std::env::var_os("CODEX_HOME").filter(|d| !d.is_empty()) {
@@ -97,8 +93,25 @@ fn query(since: i64) -> String {
     )
 }
 
-/// Runs a query with the system's sqlite3, read-only. None if it cannot.
+/// Runs a query with the library that comes with Windows. None if it cannot.
+#[cfg(windows)]
 fn read_rows(db: &Path, since: i64) -> Option<Vec<Row>> {
+    let rows = crate::platform::windows::sqlite::rows(db, &query(since))?;
+    let row = |values: Vec<Option<String>>| {
+        // As `query` names them.
+        let [id, rollout_path, updated, cwd, name, source, originator] = <[Option<String>; 7]>::try_from(values).ok()?;
+        Some(Row { id: id?, rollout_path: rollout_path?, updated_at_ms: updated?.parse().ok()?, cwd: cwd.unwrap_or_default(), name, source: source.unwrap_or_default(), originator })
+    };
+    Some(rows.into_iter().filter_map(row).collect())
+}
+
+/// Runs a query with the system's sqlite3, read-only. None if it cannot.
+#[cfg(not(windows))]
+fn read_rows(db: &Path, since: i64) -> Option<Vec<Row>> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    /// Longer than this, sqlite3 is stopped.
+    const PATIENCE: Duration = Duration::from_secs(5);
     let mut child = Command::new("/usr/bin/sqlite3")
         .arg("-readonly")
         .arg("-json")
@@ -401,17 +414,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let db = dir.join("state_5.sqlite");
-        let made = Command::new("/usr/bin/sqlite3")
-            .arg(&db)
-            .arg(
-                "create table threads (id text, rollout_path text, updated_at_ms integer, cwd text, name text, source text, \
-                 originator text, archived integer, attached_thread_parent_id text, preview text, title text); \
-                 insert into threads values ('a', '/r/a.jsonl', 2000, '/Users/me/app', 'Fix the build', 'vscode', 'Codex Desktop', 0, null, 'p', 'secret'); \
-                 insert into threads values ('b', '/r/b.jsonl', 10, '/x', null, 'cli', null, 0, null, 'p', ''); \
-                 insert into threads values ('c', '/r/c.jsonl', 3000, '/x', null, 'cli', null, 1, null, 'p', '');",
-            )
-            .status();
-        if !made.is_ok_and(|s| s.success()) {
+        let statements = [
+            "create table threads (id text, rollout_path text, updated_at_ms integer, cwd text, name text, source text, \
+             originator text, archived integer, attached_thread_parent_id text, preview text, title text);",
+            "insert into threads values ('a', '/r/a.jsonl', 2000, '/Users/me/app', 'Fix the build', 'vscode', 'Codex Desktop', 0, null, 'p', 'secret');",
+            "insert into threads values ('b', '/r/b.jsonl', 10, '/x', null, 'cli', null, 0, null, 'p', '');",
+            "insert into threads values ('c', '/r/c.jsonl', 3000, '/x', null, 'cli', null, 1, null, 'p', '');",
+        ];
+        #[cfg(windows)]
+        let made = crate::platform::windows::sqlite::change(&db, &statements);
+        #[cfg(not(windows))]
+        let made = std::process::Command::new("/usr/bin/sqlite3").arg(&db).arg(statements.concat()).status().is_ok_and(|s| s.success());
+        if !made {
+            assert!(!cfg!(windows), "Windows has SQLite");
             let _ = std::fs::remove_dir_all(&dir);
             return;
         }
@@ -419,6 +434,8 @@ mod tests {
         let rows = read_rows(&db, 1000).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!((rows[0].id.as_str(), rows[0].name.as_deref()), ("a", Some("Fix the build")));
+        assert_eq!((rows[0].updated_at_ms, rows[0].cwd.as_str(), rows[0].originator.as_deref()), (2000, "/Users/me/app", Some("Codex Desktop")));
+        assert_eq!(read_rows(&dir.join("none.sqlite"), 0), None);
         assert_eq!(read_rows(&db, 5000), Some(Vec::new()));
         let _ = std::fs::remove_dir_all(&dir);
     }

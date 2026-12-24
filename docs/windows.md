@@ -104,4 +104,3 @@ and the comments on top of the file say what there is to set.
   extensions are installed. The CPU decodes them, at about half of one core for
   1920 × 1080 at 30 frames a second; larger ones the GPU, which takes some of its
   memory while they play.
-- The widget of Codex threads stays empty.
