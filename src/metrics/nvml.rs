@@ -58,8 +58,9 @@ pub struct Reading {
     pub usage: f64,
     pub temperature: f64,
     pub watts: f64,
-    /// Bytes in use.
+    /// Bytes in use, and all there are.
     pub memory: f64,
+    pub memory_total: f64,
     /// The GPU has no memory of its own: it is the system's, as on a DGX Spark.
     pub unified: bool,
 }
@@ -144,6 +145,7 @@ impl Nvml {
                 let mut m = Memory::default();
                 if (self.calls.memory)(d, &mut m) == SUCCESS && m.total > 0 {
                     all.memory += m.used as f64;
+                    all.memory_total += m.total as f64;
                 } else {
                     all.unified = true;
                     all.memory += self.held(d);

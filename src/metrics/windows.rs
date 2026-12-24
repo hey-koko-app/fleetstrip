@@ -129,8 +129,7 @@ impl Sampler {
     fn sample_gpu(&mut self) {
         let Some(nvml) = &self.nvml else { return };
         let r = nvml.read();
-        self.now.gpu = r.usage.min(100.0);
-        self.now.gpu_memory = r.memory;
+        self.now.read_gpu(&nvml.name, &r);
         self.now.power = r.watts;
         self.now.chip_temp = r.temperature;
     }

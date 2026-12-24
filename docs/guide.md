@@ -305,7 +305,7 @@ widgets never overlap. Each desktop has its own layout of each picture.
 | Analog Clock: the time on a dial, with a second hand, here or in another city | 2×2, 3×3, 4×2, 4×4 |
 | World Clock: up to four cities, a dial each | 4×1, 6×1, 8×1, 4×2, 6×2, 8×2, 4×4 |
 | CPU | 2×2, 4×2, 3×4, 4×4, 5×4, 4×5 |
-| GPU | 2×2, 4×2, 4×3, 3×4, 4×4 |
+| GPU: of a graphics card with memory of its own, also how full that is; at three rows or more its temperature and power, too | 2×2, 4×2, 4×3, 3×4, 4×4 |
 | Memory | 2×2, 4×2, 3×4, 4×4 |
 | Temperature & Power | 4×1, 2×2, 4×2 |
 | Network | 2×2, 4×2, 4×3 (with the disk) |

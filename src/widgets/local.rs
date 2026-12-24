@@ -131,21 +131,44 @@ pub fn cpu(c: &mut Canvas, t: &Strings, m: &LocalSnapshot, r: Rect) {
 
 // MARK: GPU
 
-/// The GPU: its load now and over two minutes, and with a full card the memory it holds.
+/// The memory in use of a GPU that has its own, of all it has.
+fn vram(m: &LocalSnapshot) -> String {
+    format!("{} / {} GB", gb(m.gpu_memory), (m.gpu_memory_total / GIB).round() as u64)
+}
+
+/// The GPU: its load now and over two minutes, and with a full card the memory
+/// it holds. One with memory of its own shows how full that is, its name, its
+/// temperature and the power it draws.
 pub fn gpu(c: &mut Canvas, t: &Strings, m: &LocalSnapshot, r: Rect) {
     c.plain_card(r);
     let th = c.theme();
+    let own_memory = m.gpu_memory_total > 0.0;
     let cores = if m.gpu_cores > 0 { (t.cores)(m.gpu_cores) } else { String::new() };
     if r.h < TWO_ROWS {
         if r.w < NARROW {
             tile(c, r, th.gpu, t.gpu, m.gpu, &m.gpu_history);
         } else {
-            wide(c, r, th.gpu, t.gpu, &cores, m.gpu, &m.gpu_history);
+            let note = if own_memory { format!("{} {}", t.vram, vram(m)) } else { cores };
+            wide(c, r, th.gpu, t.gpu, &note, m.gpu, &m.gpu_history);
         }
         return;
     }
     let (l, w) = (r.x + 24.0, r.w - 48.0);
     heading(c, r, 24.0, th.gpu, t.gpu);
+    if own_memory {
+        let (right, bottom) = (r.max_x() - 24.0, r.max_y() - 24.0);
+        c.text(&m.gpu_name, right, r.y + 38.0, s(20.0).semibold().color(th.ink2).right());
+        let ink = temperature_state(m.gpu_temp, th).unwrap_or(th.ink);
+        let temp = c.value(&reading(m.gpu_temp, 0), "°C", right, r.y + 76.0, 28.0, 18.0, ink, Align::Right);
+        let power = c.value(&reading(m.gpu_power, 0), "W", right, r.y + 108.0, 28.0, 18.0, th.ink, Align::Right);
+        let room = w - temp.max(power) - 12.0;
+        c.value_fit(&pct(m.gpu), "%", l, r.y + 108.0, &[(76.0, 38.0), (64.0, 32.0), (56.0, 28.0)], room, th.ink, Align::Left);
+        c.area(Rect::new(l, r.y + 132.0, w, r.h - 226.0), &m.gpu_history, 100.0, th.gpu, 2.5, true);
+        let held = c.text(&vram(m), right, bottom - 32.0, s(22.0).semibold().right());
+        c.text_max(t.vram, l, bottom - 32.0, s(22.0).color(th.ink2), w - held - 12.0);
+        c.meter(Rect::new(l, bottom - 18.0, w, 18.0), Some(100.0 * m.gpu_memory / m.gpu_memory_total), th.gpu);
+        return;
+    }
     if !cores.is_empty() {
         c.text(&cores, r.max_x() - 24.0, r.y + 38.0, s(20.0).color(th.ink3).right());
     }

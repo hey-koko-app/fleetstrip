@@ -157,8 +157,7 @@ impl Sampler {
     fn sample_gpu(&mut self) {
         let Some(nvml) = &self.nvml else { return };
         let r = nvml.read();
-        self.now.gpu = r.usage.min(100.0);
-        self.now.gpu_memory = r.memory;
+        self.now.read_gpu(&nvml.name, &r);
         // The whole machine's as the fleet's Sparks are estimated; elsewhere what the GPUs draw.
         self.now.power = if r.unified && r.watts > 0.0 { r.watts + SPARK_EXTRA_WATTS } else { r.watts };
     }

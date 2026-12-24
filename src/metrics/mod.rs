@@ -112,6 +112,12 @@ pub struct LocalSnapshot {
     pub load_average: f64,
     pub gpu_cores: u32,
     pub gpu_memory: f64,
+    /// Of a GPU with memory of its own: what it is called, all its memory, its
+    /// temperature and the watts it draws. Empty and 0 for any other.
+    pub gpu_name: String,
+    pub gpu_memory_total: f64,
+    pub gpu_temp: f64,
+    pub gpu_power: f64,
     pub mem_total: f64,
     pub mem_app: f64,
     pub mem_wired: f64,
@@ -147,6 +153,10 @@ impl Default for LocalSnapshot {
             load_average: 0.0,
             gpu_cores: 0,
             gpu_memory: 0.0,
+            gpu_name: String::new(),
+            gpu_memory_total: 0.0,
+            gpu_temp: 0.0,
+            gpu_power: 0.0,
             mem_total: 0.0,
             mem_app: 0.0,
             mem_wired: 0.0,
@@ -172,6 +182,19 @@ impl Default for LocalSnapshot {
 }
 
 impl LocalSnapshot {
+    /// Takes what NVML read of the GPUs called `name`.
+    #[cfg(not(target_os = "macos"))]
+    fn read_gpu(&mut self, name: &str, r: &nvml::Reading) {
+        self.gpu = r.usage.min(100.0);
+        self.gpu_memory = r.memory;
+        if !r.unified {
+            if self.gpu_name.is_empty() {
+                self.gpu_name = name.trim_start_matches("NVIDIA ").trim_start_matches("GeForce ").to_string();
+            }
+            (self.gpu_memory_total, self.gpu_temp, self.gpu_power) = (r.memory_total, r.temperature, r.watts);
+        }
+    }
+
     pub fn mem_used(&self) -> f64 {
         self.mem_app + self.mem_wired + self.mem_compressed
     }
@@ -237,5 +260,17 @@ mod tests {
     fn a_count_that_fell_gives_no_rate() {
         assert_eq!(rates(Some((0, 100)), (50, 0), 0.5), (100.0, 0.0));
         assert_eq!(rates(None, (50, 0), 0.5), (0.0, 0.0));
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn only_a_gpu_with_memory_of_its_own_tells_how_full_it_is() {
+        let own = nvml::Reading { usage: 40.0, temperature: 60.0, watts: 300.0, memory: 8e9, memory_total: 32e9, unified: false };
+        let mut m = LocalSnapshot::default();
+        m.read_gpu("NVIDIA GeForce RTX 5090", &own);
+        assert_eq!((m.gpu_name.as_str(), m.gpu_memory, m.gpu_memory_total, m.gpu_temp, m.gpu_power), ("RTX 5090", 8e9, 32e9, 60.0, 300.0));
+        let mut m = LocalSnapshot::default();
+        m.read_gpu("NVIDIA GB10", &nvml::Reading { unified: true, memory_total: 0.0, ..own });
+        assert_eq!((m.gpu_name.as_str(), m.gpu, m.gpu_memory, m.gpu_memory_total, m.gpu_power), ("", 40.0, 8e9, 0.0, 0.0));
     }
 }

@@ -649,6 +649,7 @@ fn demo_local() -> LocalSnapshot {
         gpu_history: work(2, 41.0, Some((46, 6.0))),
         down_history: transfer(3, 84.3, 64),
         up_history: transfer(4, 12.6, 92),
+        ..Default::default()
     }
 }
 
