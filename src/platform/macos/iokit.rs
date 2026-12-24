@@ -64,6 +64,10 @@ impl Obj {
         if o == 0 { None } else { Some(Self(o)) }
     }
 
+    pub fn id(&self) -> io_object_t {
+        self.0
+    }
+
     /// A property of the entry, if it has one.
     pub fn property(&self, key: &str) -> Option<Cf> {
         let k = cf::string(key);

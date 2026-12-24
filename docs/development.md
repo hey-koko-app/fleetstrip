@@ -77,7 +77,7 @@ to the gallery in both READMEs, in the group its menu puts it in.
 
 | Path | What it does |
 |---|---|
-| `src/panel/` | USB driver for the panel ([nusb](https://crates.io/crates/nusb), pure Rust); the wire format is in [protocol.md](protocol.md) |
+| `src/panel/` | The USB panels: which are plugged in, what each model is (`models.rs`), and a driver for each family ([nusb](https://crates.io/crates/nusb), pure Rust; HID ones through the system); the wire formats are in [protocol.md](protocol.md) |
 | `src/metrics/` | Readings of this machine (macOS: Mach, sysctl, IOKit, SMC) |
 | `src/fleet/` | The other machines, read over SSH |
 | `src/layout.rs` | The grid, the kinds of widget and their sizes, the built-in layouts |
@@ -99,7 +99,7 @@ to the gallery in both READMEs, in the group its menu puts it in.
 | `src/i18n.rs` | Every word the user sees, per language |
 | `src/theme.rs` | Light and dark colours |
 | `src/render/` | Drawing and text on a CPU canvas ([tiny-skia](https://crates.io/crates/tiny-skia), [rustybuzz](https://crates.io/crates/rustybuzz)) |
-| `src/output.rs` | Rotation, padding and JPEG encoding ([mozjpeg](https://crates.io/crates/mozjpeg)) |
+| `src/output.rs` | Rotation, padding, and JPEG or raw encoding ([mozjpeg](https://crates.io/crates/mozjpeg)) |
 | `src/engine.rs` | The once-a-second loop |
 | `src/floating.rs` | Size of the floating window and where it snaps (the window itself is in `src/platform/`) |
 | `src/settings_window.rs` | What the settings window offers and tells the app (the window itself is in `src/platform/`) |

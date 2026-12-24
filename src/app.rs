@@ -1281,11 +1281,12 @@ fn show_menu_at(menu: &Menu, window: &platform::FloatingWindow) {
 mod tests {
     use super::*;
     use crate::panel::PanelError;
-    use crate::panel::trofeo::Identity;
+    use crate::panel::models::{Identity, Wire};
 
     #[test]
     fn the_panel_line_is_cut_where_it_gets_long() {
-        let id = Identity { model: 69, variant: 1, serial: Some("0A1B2C3D".into()), reported: (1920, 440) };
+        let of = |wire, model, kind| Identity::of(wire, model, kind, Some("0A1B2C3D".into()), None).unwrap();
+        let id = of(Wire::Ly, 69, 2);
         let line = |lang: Lang, panel: PanelState, id: &Identity| {
             let t = lang.strings();
             (t.panel_line)(&engine::panel_info(t, &panel, Some(id)).join(" · "))
@@ -1294,9 +1295,9 @@ mod tests {
         assert_eq!(full, "Panel: connected · Trofeo Vision 11.3\" · S/N 0A1B2C3D");
         assert_eq!(shorten(&full, MENU_LINE), "Panel: connected · Trofeo Vision 11.3\"…");
         assert_eq!(shorten(&line(Lang::ZhHans, PanelState::Connected, &id), MENU_LINE), "屏幕：已连接 · Trofeo Vision 11.3\"…");
-        // Short enough, it stays whole; and a panel not connected has no name.
-        let unknown = Identity { model: 70, variant: 0, ..id.clone() };
-        assert_eq!(shorten(&line(Lang::En, PanelState::Connected, &unknown), MENU_LINE), "Panel: connected · S/N 0A1B2C3D");
+        // One without a name of its own goes by its size; and a panel not connected has no name.
+        let other = of(Wire::Bulk, 9, 0);
+        assert_eq!(shorten(&line(Lang::En, PanelState::Connected, &other), MENU_LINE), "Panel: connected · LCD 854 × 480…");
         assert_eq!(shorten(&line(Lang::En, PanelState::Searching, &id), MENU_LINE), "Panel: not found, check the USB cable");
         // One long part is cut inside.
         let busy = shorten(&line(Lang::ZhHans, PanelState::Problem(PanelError::Busy), &id), MENU_LINE);

@@ -4,6 +4,7 @@
 pub mod cf;
 pub mod floating;
 pub mod gallery;
+pub mod hid;
 pub mod iokit;
 pub mod settings_window;
 pub mod shortcuts;

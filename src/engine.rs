@@ -16,8 +16,8 @@ use crate::i18n::{Lang, Strings};
 use crate::layout::{self, Board, DEFAULT_SYMBOLS, Placed, Widget};
 use crate::metrics::{History, Sampler};
 use crate::output;
-use crate::panel::PanelError;
-use crate::panel::trofeo::{Identity, TrofeoPanel};
+use crate::panel::models::Identity;
+use crate::panel::{self, Panel, PanelError};
 use crate::platform;
 use crate::render::Canvas;
 use crate::screens::{self, EditView};
@@ -45,7 +45,7 @@ pub fn panel_info(t: &Strings, panel: &PanelState, identity: Option<&Identity>) 
         PanelState::Problem(e) => e.localized(t),
     };
     let known = identity.filter(|_| *panel == PanelState::Connected);
-    let name = known.and_then(|id| id.name()).map(str::to_string);
+    let name = known.map(|id| id.name());
     let serial = known.and_then(|id| id.serial.as_deref()).map(t.panel_serial);
     [Some(state), name, serial].into_iter().flatten().collect()
 }
@@ -478,7 +478,7 @@ struct Worker {
     machines: ssh::Client,
     sampler: Sampler,
     canvas: Result<Canvas, String>,
-    panel: Option<TrofeoPanel>,
+    panel: Option<Panel>,
     state: PanelState,
     next_attempt: Instant,
     calibrate_until: Option<Instant>,
@@ -1144,7 +1144,7 @@ impl Worker {
         if let Some(path) = &self.dump {
             let _ = std::fs::write(path, &jpeg);
         }
-        let result = self.panel.as_mut().map(|p| p.send_jpeg(&jpeg));
+        let result = self.panel.as_mut().map(|p| p.send(&jpeg));
         if self.timing {
             eprintln!(
                 "FleetStrip: sample {:.1} ms, window {:.1} ms, draw {:.1} ms, encode {:.1} ms ({} KB, {}), send {:.1} ms",
@@ -1331,17 +1331,17 @@ impl Worker {
         if self.panel.is_some() || Instant::now() < self.next_attempt {
             return;
         }
-        match TrofeoPanel::connect() {
+        match connect() {
             Ok(p) => {
                 let id = &p.identity;
                 eprintln!(
-                    "FleetStrip: panel connected, model {} kind {} ({}), serial {}, reports {}x{}",
+                    "FleetStrip: panel connected, model {} kind {} ({}), serial {}, {}x{}",
                     id.model,
-                    id.variant,
-                    id.name().unwrap_or("unknown"),
+                    id.kind,
+                    id.name(),
                     id.serial.as_deref().unwrap_or("none"),
-                    id.reported.0,
-                    id.reported.1
+                    id.size.0,
+                    id.size.1
                 );
                 self.panel = Some(p);
                 self.state = PanelState::Connected;
@@ -1356,6 +1356,12 @@ impl Worker {
             }
         }
     }
+}
+
+/// Connects to the 11.3" Trofeo Vision, the panel the pictures are drawn for.
+fn connect() -> Result<Panel, PanelError> {
+    let found = panel::list()?;
+    Panel::connect(found.iter().find(|f| f.id == "0416:5408").ok_or(PanelError::NotFound)?)
 }
 
 /// The size of the panel's picture, in pixels, as the panel is mounted.

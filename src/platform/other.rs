@@ -177,6 +177,25 @@ pub fn open_for_editing(path: &Path) {
     let _ = std::process::Command::new(opener).arg(path).spawn();
 }
 
+/// No HID devices yet: panels that are one are found, but not driven.
+pub enum HidDevice {}
+
+impl HidDevice {
+    pub fn open(_info: &nusb::DeviceInfo) -> Result<Self, crate::panel::PanelError> {
+        Err(crate::panel::PanelError::NoEndpoints)
+    }
+}
+
+impl crate::panel::Channel for HidDevice {
+    fn write(&mut self, _data: &[u8]) -> Result<(), crate::panel::PanelError> {
+        match *self {}
+    }
+
+    fn read(&mut self, _most: usize, _timeout: std::time::Duration) -> Result<Vec<u8>, crate::panel::PanelError> {
+        match *self {}
+    }
+}
+
 /// No floating window yet: `floating::SUPPORTED` is false, so the menu does not offer it.
 pub struct FloatingWindow;
 

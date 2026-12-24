@@ -63,6 +63,34 @@ pub fn dim(rgba: &mut [u8], percent: u32) {
     }
 }
 
+/// Turns a picture clockwise by a quarter (90) or three (270), for panels whose
+/// rows run the other way; other angles leave it as it is. Returns RGBA bytes
+/// with the width and height.
+pub fn turn(rgba: Cow<'_, [u8]>, w: u32, h: u32, degrees: u32) -> (Cow<'_, [u8]>, u32, u32) {
+    if degrees != 90 && degrees != 270 {
+        return (rgba, w, h);
+    }
+    let (wide, high) = (w as usize, h as usize);
+    let mut out = vec![0u8; rgba.len()];
+    for (i, px) in out.chunks_exact_mut(4).enumerate() {
+        // The turned picture's row and column, and where that pixel was.
+        let (y, x) = (i / high, i % high);
+        let from = if degrees == 90 { (high - 1 - x) * wide + y } else { x * wide + wide - 1 - y };
+        px.copy_from_slice(&rgba[from * 4..from * 4 + 4]);
+    }
+    (Cow::Owned(out), h, w)
+}
+
+/// The picture as raw pixels of 16 bits.
+pub fn rgb565(rgba: &[u8], big_endian: bool) -> Vec<u8> {
+    let mut out = Vec::with_capacity(rgba.len() / 2);
+    for px in rgba.chunks_exact(4) {
+        let v = (px[0] as u16 >> 3) << 11 | (px[1] as u16 >> 2) << 5 | px[2] as u16 >> 3;
+        out.extend_from_slice(&if big_endian { v.to_be_bytes() } else { v.to_le_bytes() });
+    }
+    out
+}
+
 /// How finely a JPEG keeps colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Chroma {
@@ -156,6 +184,28 @@ mod tests {
         let (v, w, h) = orient(&p, true, true, 4);
         assert_eq!((w, h), (3, 4));
         assert_eq!(reds(&v), [0, 0, 0, 4, 2, 0, 5, 3, 1, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_picture_turns_clockwise() {
+        // 0 1 2      3 0      2 5
+        // 3 4 5  ->  4 1  or  1 4
+        //            5 2      0 3
+        let p: Vec<u8> = (0..6).flat_map(|n| [n, 0, 0, 255]).collect();
+        let turned = |degrees| {
+            let (v, w, h) = turn(Cow::Borrowed(&p), 3, 2, degrees);
+            (reds(&v), w, h)
+        };
+        assert_eq!(turned(90), (vec![3, 0, 4, 1, 5, 2], 2, 3));
+        assert_eq!(turned(270), (vec![2, 5, 1, 4, 0, 3], 2, 3));
+        assert_eq!(turned(0), (vec![0, 1, 2, 3, 4, 5], 3, 2));
+    }
+
+    #[test]
+    fn raw_pixels_keep_five_six_and_five_bits() {
+        let px = [0xFF, 0, 0, 255, 0, 0xFF, 0, 255, 0, 0, 0xFF, 255];
+        assert_eq!(rgb565(&px, true), [0xF8, 0x00, 0x07, 0xE0, 0x00, 0x1F]);
+        assert_eq!(rgb565(&px, false), [0x00, 0xF8, 0xE0, 0x07, 0x1F, 0x00]);
     }
 
     #[test]
