@@ -25,8 +25,8 @@ you run, such as a cluster of NVIDIA DGX Sparks.
   of widgets, and works without a panel.
 - **On Windows and Linux as well**: on Windows it drives the panel from an icon
   in the taskbar's corner; on Linux as a service, also on a machine without a
-  screen or anyone logged in, such as a DGX Spark. The floating window is on
-  Windows too; the layout editor and the settings window are on the Mac only.
+  screen or anyone logged in, such as a DGX Spark. The floating window and
+  the layout editor are on Windows too; the settings window is on the Mac only.
 - **Light**: about 3% of one CPU core and 40 MB of memory on a Mac mini. No
   drivers, and no admin rights but for one udev rule on Linux.
 - **Read-only**: it only ever reads from your machines, and goes online only
@@ -305,12 +305,14 @@ On a Mac:
 3. To arrange the widgets, choose **Edit Layout…**, then drag them; click **+**
    to drag in new ones. For another desktop, choose **Desktop ▸ New Desktop…**.
 
-On Windows and Linux, list your machines, and choose and place the widgets, in
-the settings file ([how layouts are
-written](docs/guide.md#layouts-in-the-settings-file)): on Windows
-`%APPDATA%\FleetStrip\settings.toml`, which **Settings…** in the menu opens; on
-Linux, where there is no menu, `~/.config/fleetstrip/settings.toml`. Changes
-apply a few seconds after saving.
+On Windows, the icon is in the taskbar's corner; steps 1 and 3 are the same. List
+your machines in `%APPDATA%\FleetStrip\settings.toml`, which **Settings…** in the
+menu opens.
+
+On Linux there is no menu: list your machines, and choose and place the widgets,
+in `~/.config/fleetstrip/settings.toml` ([how layouts are
+written](docs/guide.md#layouts-in-the-settings-file)). Changes to the file apply
+a few seconds after saving.
 
 The [guide](docs/guide.md) covers every setting and widget.
 

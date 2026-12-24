@@ -17,11 +17,6 @@ pub fn set_login_item(_on: bool) -> Result<LoginItem, String> {
     Err("not supported on this system yet".into())
 }
 
-/// Not yet: a dialog to choose pictures and videos is for macOS only; the settings file takes a path.
-pub fn choose_media(_message: &str, _choose: &str, _start: Option<&Path>) -> Option<PathBuf> {
-    None
-}
-
 /// A PNG file as premultiplied RGBA, scaled down so its longer side is at most
 /// `max_side` pixels. Other formats are read on macOS only, for now.
 pub fn decode_image(path: &Path, max_side: u32) -> Option<(Vec<u8>, u32, u32)> {
@@ -78,39 +73,6 @@ pub fn ask_to_notify() {}
 pub fn notify(_title: &str, _body: &str) {}
 
 pub fn play_sound() {}
-
-/// No dialogs yet: nothing is done that needs asking first.
-pub fn confirm(_title: &str, _message: &str, _ok: &str, _cancel: &str) -> bool {
-    false
-}
-
-/// No dialogs yet: settings that need text are made in the settings file.
-pub fn ask_text(_title: &str, _message: &str, _initial: &str, _ok: &str, _cancel: &str) -> Option<String> {
-    None
-}
-
-/// No gallery yet: layouts are edited in the floating window, which there is none of.
-pub struct GalleryWindow;
-
-impl GalleryWindow {
-    pub fn new(_on_event: impl Fn(crate::gallery::Event) + 'static) -> Self {
-        Self
-    }
-
-    pub fn is_open(&self) -> bool {
-        false
-    }
-
-    pub fn open(&mut self, _shown: &crate::gallery::Shown, _beside: crate::floating::Frame) {}
-
-    pub fn close(&mut self) {}
-
-    pub fn follow(&mut self, _shown: &crate::gallery::Shown) {}
-
-    pub fn say(&self, _problem: Option<&str>) {}
-
-    pub fn stay_under(&mut self, _other: Option<isize>) {}
-}
 
 /// No settings window yet: `settings_window::SUPPORTED` is false, so the menu opens the settings file.
 pub struct SettingsWindow;

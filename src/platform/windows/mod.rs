@@ -2,12 +2,16 @@
 //! them, and the language, region and colours the user set.
 
 pub mod floating;
+mod dialogs;
 mod fonts;
+mod gallery;
 mod hid;
 pub mod quit;
 
+pub use dialogs::{ask_text, choose_media, confirm};
 pub use floating::FloatingWindow;
 pub use fonts::{fallback_faces, font_family, font_set};
+pub use gallery::GalleryWindow;
 pub use hid::HidDevice;
 
 use std::ffi::{CStr, c_void};
@@ -194,37 +198,60 @@ pub fn local_offset(unix: i64) -> i32 {
     ahead().unwrap_or(0)
 }
 
+type Calendar = *mut c_void;
+
+/// What is used of the ICU library in Windows, as ucal.h has it.
+struct Icu {
+    open: unsafe extern "C" fn(*const u16, i32, *const u8, i32, *mut i32) -> Calendar,
+    close: unsafe extern "C" fn(Calendar),
+    set: unsafe extern "C" fn(Calendar, f64, *mut i32),
+    get: unsafe extern "C" fn(Calendar, i32, *mut i32) -> i32,
+    zone: unsafe extern "C" fn(Calendar, *mut u16, i32, *mut i32) -> i32,
+    own: unsafe extern "C" fn(*mut u16, i32, *mut i32) -> i32,
+}
+
+fn icu() -> Option<&'static Icu> {
+    static ICU: std::sync::OnceLock<Option<Icu>> = std::sync::OnceLock::new();
+    let found = ICU.get_or_init(|| {
+        let lib = library("icu.dll")?;
+        /// The function `name`, as the type `F`, which has to be its own.
+        unsafe fn find<F: Copy>(lib: *mut c_void, name: &CStr) -> Option<F> {
+            const { assert!(size_of::<F>() == size_of::<*mut c_void>()) };
+            let f = address(lib, name);
+            // SAFETY: a function, taken as a pointer of the same size.
+            (!f.is_null()).then(|| unsafe { std::mem::transmute_copy::<*mut c_void, F>(&f) })
+        }
+        // SAFETY: the types are the functions' own.
+        unsafe {
+            Some(Icu {
+                open: find(lib, c"ucal_open")?,
+                close: find(lib, c"ucal_close")?,
+                set: find(lib, c"ucal_setMillis")?,
+                get: find(lib, c"ucal_get")?,
+                zone: find(lib, c"ucal_getTimeZoneID")?,
+                own: find(lib, c"ucal_getDefaultTimeZone")?,
+            })
+        }
+    });
+    found.as_ref()
+}
+
+/// The machine's own time zone, such as America/Chicago.
+pub fn time_zone() -> Option<String> {
+    let (mut name, mut status) = ([0u16; 128], 0);
+    // SAFETY: as much room as said. Above 0, a status is an error.
+    unsafe { (icu()?.own)(name.as_mut_ptr(), name.len() as i32, &mut status) };
+    Some(text(&name)).filter(|n| status <= 0 && n.contains('/'))
+}
+
 /// How many seconds clocks in the time zone called `zone` (Asia/Tokyo, UTC)
 /// are ahead of UTC at `unix`, by the ICU library in Windows. None for a name it does not know.
 pub fn utc_offset(zone: &str, unix: i64) -> Option<i32> {
-    type Calendar = *mut c_void;
     /// UCAL_ZONE_OFFSET and UCAL_DST_OFFSET.
     const FIELDS: [i32; 2] = [15, 16];
     /// What ICU makes of a name it does not know.
     const UNKNOWN: &str = "Etc/Unknown";
-    struct Icu {
-        open: unsafe extern "C" fn(*const u16, i32, *const u8, i32, *mut i32) -> Calendar,
-        close: unsafe extern "C" fn(Calendar),
-        set: unsafe extern "C" fn(Calendar, f64, *mut i32),
-        get: unsafe extern "C" fn(Calendar, i32, *mut i32) -> i32,
-        zone: unsafe extern "C" fn(Calendar, *mut u16, i32, *mut i32) -> i32,
-    }
-    static ICU: std::sync::OnceLock<Option<Icu>> = std::sync::OnceLock::new();
-    let icu = ICU.get_or_init(|| {
-        let lib = library("icu.dll")?;
-        let find = |name| Some(address(lib, name)).filter(|a| !a.is_null());
-        // SAFETY: the functions are declared as ucal.h has them.
-        unsafe {
-            Some(Icu {
-                open: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const u16, i32, *const u8, i32, *mut i32) -> Calendar>(find(c"ucal_open")?),
-                close: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(Calendar)>(find(c"ucal_close")?),
-                set: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(Calendar, f64, *mut i32)>(find(c"ucal_setMillis")?),
-                get: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(Calendar, i32, *mut i32) -> i32>(find(c"ucal_get")?),
-                zone: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(Calendar, *mut u16, i32, *mut i32) -> i32>(find(c"ucal_getTimeZoneID")?),
-            })
-        }
-    });
-    let icu = icu.as_ref()?;
+    let icu = icu()?;
     let name: Vec<u16> = zone.encode_utf16().collect();
     let mut status = 0;
     // SAFETY: a valid name of the length said; the calendar is closed on every way out. Above 0, a status is an error.
@@ -291,8 +318,9 @@ mod tests {
         assert_eq!(utc_offset("UTC", 0), Some(0));
         assert_eq!(utc_offset("Asia/Atlantis", 0), None);
         // This machine's own zone, with or without daylight saving time.
+        let own = time_zone().unwrap();
         for unix in [1_767_225_600, 1_782_864_000] {
-            assert!((-12 * 3600..=14 * 3600).contains(&local_offset(unix)));
+            assert_eq!(utc_offset(&own, unix), Some(local_offset(unix)));
         }
     }
 

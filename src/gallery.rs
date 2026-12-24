@@ -27,7 +27,8 @@ const NAME_WIDTH: f64 = 176.0;
 pub const NAME: f64 = 20.0;
 const UNDER_PREVIEW: f64 = 4.0;
 
-/// What the window tells the app. Points are on the screen, y growing upward.
+/// What the window tells the app. Points are on the screen, as the floating
+/// window's `picture_point` takes them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
     /// A widget of this kind and size is dragged, the mouse and the widget's

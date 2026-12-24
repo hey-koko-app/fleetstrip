@@ -121,3 +121,41 @@ impl FloatingWindow {
         None
     }
 }
+
+/// No dialogs here: the settings file takes a path.
+pub fn choose_media(_message: &str, _choose: &str, _start: Option<&Path>) -> Option<PathBuf> {
+    None
+}
+
+/// Nothing is done that needs asking first.
+pub fn confirm(_title: &str, _message: &str, _ok: &str, _cancel: &str) -> bool {
+    false
+}
+
+/// Settings that need text are made in the settings file.
+pub fn ask_text(_title: &str, _message: &str, _initial: &str, _ok: &str, _cancel: &str) -> Option<String> {
+    None
+}
+
+/// No gallery: layouts are edited in the floating window, which there is none of.
+pub struct GalleryWindow;
+
+impl GalleryWindow {
+    pub fn new(_on_event: impl Fn(crate::gallery::Event) + 'static) -> Self {
+        Self
+    }
+
+    pub fn is_open(&self) -> bool {
+        false
+    }
+
+    pub fn open(&mut self, _shown: &crate::gallery::Shown, _beside: crate::floating::Frame) {}
+
+    pub fn close(&mut self) {}
+
+    pub fn follow(&mut self, _shown: &crate::gallery::Shown) {}
+
+    pub fn say(&self, _problem: Option<&str>) {}
+
+    pub fn stay_under(&mut self, _other: Option<isize>) {}
+}

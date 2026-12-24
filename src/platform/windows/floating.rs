@@ -4,14 +4,16 @@
 //! of their own (a layered window). It moves itself when dragged, snapping to
 //! the edges of the screen. With the mouse over it, a close button shows on its
 //! top-right corner and one that resizes it on its bottom-right one. A turn of
-//! the wheel on it goes to another desktop. Layouts are not edited in it yet.
+//! the wheel on it goes to another desktop. While a layout is edited, the mouse
+//! works on that, the window moves only when dragged where there is no widget,
+//! and a button on its top-left corner opens the gallery of widgets.
 //!
 //! Frames are in points, as in `floating`: pixels by the scale of the screen
 //! the window is on, from the top left of the main screen, y growing downward.
 
 use super::wide;
 use crate::config::{WindowKind, WindowSettings};
-use crate::floating::{self, Badge, Event, Frame};
+use crate::floating::{self, Badge, Event, Frame, Pointer};
 use crate::i18n::Strings;
 use crate::render::{Rect, rounded};
 use crate::theme::{DARK, Theme};
@@ -31,10 +33,10 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_STYLE, GWLP_USERDATA, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, HWND_TOPMOST, IDC_ARROW, LoadCursorW, MA_NOACTIVATE, PostMessageW, RegisterClassW, SWP_HIDEWINDOW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE, GWL_STYLE, GWLP_USERDATA, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, HWND_TOPMOST, IDC_ARROW, LoadCursorW, MA_NOACTIVATE, PostMessageW, RegisterClassW, SWP_HIDEWINDOW,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ULW_ALPHA, UpdateLayeredWindow, WM_APP, WM_CAPTURECHANGED, WM_DISPLAYCHANGE,
     WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONUP, WM_SETTINGCHANGE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
 };
 
 /// The mouse left the window; asked for with `TrackMouseEvent`.
@@ -52,10 +54,10 @@ const OUTLINE: f64 = 1.0;
 
 /// A screen: all of it and the part windows may use, in pixels, and how many pixels a point has.
 #[derive(Clone, Copy)]
-struct Screen {
+pub(super) struct Screen {
     all: Frame,
     work: Frame,
-    scale: f64,
+    pub scale: f64,
 }
 
 impl Screen {
@@ -79,12 +81,12 @@ impl Screen {
     }
 
     /// The one with this pixel.
-    fn at((x, y): (f64, f64)) -> Option<Self> {
+    pub fn at((x, y): (f64, f64)) -> Option<Self> {
         // SAFETY: a plain point.
         Self::of(unsafe { MonitorFromPoint(POINT { x: x as i32, y: y as i32 }, MONITOR_DEFAULTTONULL) })
     }
 
-    fn main() -> Option<Self> {
+    pub fn main() -> Option<Self> {
         // SAFETY: a plain point.
         Self::of(unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) })
     }
@@ -102,12 +104,12 @@ impl Screen {
     }
 
     /// The part windows may use, in points.
-    fn area(&self) -> Frame {
+    pub fn area(&self) -> Frame {
         scaled(self.work, 1.0 / self.scale)
     }
 }
 
-fn scaled(f: Frame, k: f64) -> Frame {
+pub(super) fn scaled(f: Frame, k: f64) -> Frame {
     Frame::new(f.x * k, f.y * k, f.w * k, f.h * k)
 }
 
@@ -194,9 +196,23 @@ impl Corner {
     fn pixels(&self, place: &Place) -> Frame {
         let f = place.pixels();
         let size = (floating::BADGE * place.scale).round();
-        let y = if self.badge == Badge::Resize { f.y + f.h } else { f.y };
-        Frame::new((f.x + f.w - size / 2.0).round(), (y - size / 2.0).round(), size, size)
+        let (x, y) = match self.badge {
+            Badge::Close => (f.x + f.w, f.y),
+            Badge::Resize => (f.x + f.w, f.y + f.h),
+            Badge::Add => (f.x, f.y),
+        };
+        Frame::new((x - size / 2.0).round(), (y - size / 2.0).round(), size, size)
     }
+}
+
+/// A layout being edited in the window.
+#[derive(Clone, Copy)]
+struct Edited {
+    /// Where the window was before, to go back to, if it was shown.
+    before: Option<Place>,
+    /// The picture's size in layout units, and the percent of it asked for.
+    picture: (u32, u32),
+    percent: u32,
 }
 
 /// What the windows' messages and the app work on, both on the main thread.
@@ -206,17 +222,25 @@ struct State {
     on_event: Box<dyn Fn(Event)>,
     /// Null until the window first shows.
     window: Cell<HWND>,
-    corners: [Corner; 2],
+    corners: [Corner; 3],
     settings: RefCell<Option<WindowSettings>>,
     /// The size in layout units of the panel's picture lying down, which the strip has.
     strip: Cell<(u32, u32)>,
     /// Kind and size it shows; `WindowKind::Off` while hidden.
     shown: Cell<(WindowKind, u32)>,
+    /// The fraction of the picture's size it is shown at.
+    fraction: Cell<f64>,
+    editing: Cell<Option<Edited>>,
+    /// Where it is, once it was anywhere.
     place: Cell<Place>,
+    placed: Cell<bool>,
     /// The last picture, to draw the window at another size until the next comes.
     picture: RefCell<Option<Pixmap>>,
     theme: Cell<&'static Theme>,
     drag: Cell<Option<Drag>>,
+    /// While a layout is edited: where the mouse went down, to move the window
+    /// from there if that was on no widget.
+    pressed: Cell<Option<Drag>>,
     hold: Cell<Option<Hold>>,
     /// The mouse is over the window: the buttons show.
     hover: Cell<bool>,
@@ -255,9 +279,28 @@ impl State {
         (((x - f.x) / f.w).clamp(0.0, 1.0), ((y - f.y) / f.h).clamp(0.0, 1.0))
     }
 
-    /// The picture's size in layout units, and the sizes the window can have.
+    /// The picture's size in layout units.
     fn layout(&self) -> (u32, u32) {
-        floating::layout(self.shown.get().0, self.strip.get())
+        self.editing.get().map_or_else(|| floating::layout(self.shown.get().0, self.strip.get()), |e| e.picture)
+    }
+
+    /// The size shown, in percent of the picture's.
+    fn percent(&self) -> u32 {
+        self.editing.get().map_or(self.shown.get().1, |e| e.percent)
+    }
+
+    /// Where a window may be whose layout is edited, on the screen its top-left corner is on.
+    fn edited_area(&self) -> Option<Frame> {
+        let f = self.place.get().pixels();
+        Screen::at((f.x + 1.0, f.y + 1.0)).map(|s| floating::edit_area(s.area()))
+    }
+
+    /// The sizes the window can have now, in percent of the picture's.
+    fn offered(&self) -> Vec<u32> {
+        match self.editing.get() {
+            Some(e) => self.edited_area().map(|area| floating::edit_sizes(e.picture, area)).unwrap_or_default(),
+            None => WindowSettings::SIZES.to_vec(),
+        }
     }
 
     fn create(self: &Rc<Self>) {
@@ -279,12 +322,25 @@ impl State {
             return;
         }
         let f = place.pixels();
-        let radius = floating::corner_at(self.shown.get().1 as f64 / 100.0) * place.scale;
-        let opacity = self.settings.borrow().as_ref().map_or(100, WindowSettings::opacity);
+        let radius = floating::corner_at(self.fraction.get()) * place.scale;
+        // Opaque while its layout is edited, to see what one is doing.
+        let settings = self.settings.borrow().as_ref().map_or(100, WindowSettings::opacity);
+        let opacity = if self.editing.get().is_some() { 100 } else { settings };
         let pixels = self.picture.borrow().as_ref().and_then(|p| compose(p, (f.w as u32, f.h as u32), radius as f32, (OUTLINE * place.scale) as f32, self.theme.get()));
         let Some(pixels) = pixels else { return };
         put(window, &pixels, (f.x, f.y), opacity);
         show(window, true);
+    }
+
+    fn hide(&self) {
+        if self.is_shown() {
+            self.shown.set((WindowKind::Off, 0));
+            self.hover.set(false);
+            self.show_corners(false);
+            show(self.window.get(), false);
+            // Shown again, it starts with a new picture.
+            self.picture.replace(None);
+        }
     }
 
     fn draw_corner(&self, c: &Corner) {
@@ -294,8 +350,10 @@ impl State {
         put(c.window.get(), &p, (f.x, f.y), 100);
     }
 
+    /// Shows or hides the buttons: the one for the gallery only while a layout is edited.
     fn show_corners(&self, on: bool) {
         for c in &self.corners {
+            let on = on && (c.badge != Badge::Add || self.editing.get().is_some());
             if on {
                 let (x, y) = self.mouse();
                 c.lit.set(self.hold.get().is_some_and(|h| h.badge == c.badge) || c.pixels(&self.place.get()).contains(x, y));
@@ -338,6 +396,7 @@ impl State {
     /// Notes what the window shows, as `s` has it. Its size for that, in points.
     fn set_shown(&self, s: &WindowSettings) -> (f64, f64) {
         self.shown.set((s.show, (s.fraction() * 100.0).round() as u32));
+        self.fraction.set(s.fraction());
         floating::size(s, self.strip.get())
     }
 
@@ -352,7 +411,12 @@ impl State {
         let screen = Screen::at((x, y));
         let scale = screen.map_or(was.scale, |s| s.scale);
         let wanted = Frame { x: x / scale - drag.grab.0, y: y / scale - drag.grab.1, ..was.frame };
-        self.go(Place { frame: screen.map_or(wanted, |s| floating::snap(wanted, s.area())), scale });
+        self.go(Place { frame: screen.map_or(wanted, |s| floating::snap(wanted, self.room(s))), scale });
+    }
+
+    /// The part of a screen the window may take: with a layout edited, less the room for the buttons on its corners.
+    fn room(&self, s: Screen) -> Frame {
+        if self.editing.get().is_some() { floating::edit_area(s.area()) } else { s.area() }
     }
 
     /// The bottom-right corner goes with the mouse, which holds it: asks for the size nearest to it.
@@ -363,7 +427,7 @@ impl State {
         }
         hold.moved = true;
         let (w, h) = (x / place.scale + hold.grab.0 - place.frame.x, y / place.scale + hold.grab.1 - place.frame.y);
-        let size = floating::size_for(self.layout(), w, h, &WindowSettings::SIZES);
+        let size = floating::size_for(self.layout(), w, h, &self.offered());
         let asked = std::mem::replace(&mut hold.asked, size);
         self.hold.set(Some(hold));
         if size != asked {
@@ -399,7 +463,7 @@ impl State {
         let Some(s) = Screen::at(was.center()).or_else(Screen::main) else { return };
         let k = was.scale / s.scale;
         let frame = Frame { x: was.frame.x * k, y: was.frame.y * k, ..was.frame };
-        self.go(Place { frame: floating::snap(frame, s.area()), scale: s.scale });
+        self.go(Place { frame: floating::snap(frame, self.room(s)), scale: s.scale });
     }
 
     /// A message to the window or a button on it; None for what Windows does by itself.
@@ -415,6 +479,7 @@ impl State {
                 return (message == WM_DPICHANGED).then_some(0);
             }
             SCREENS_CHANGED => self.screens_changed(),
+            WM_MOUSEWHEEL | WM_MOUSEHWHEEL if self.editing.get().is_some() => {}
             WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
                 let by = if message == WM_MOUSEWHEEL { -turn(w) } else { turn(w) };
                 if let Some(way) = self.turned(by) {
@@ -425,6 +490,10 @@ impl State {
             WM_CAPTURECHANGED if l != window as LPARAM => {
                 self.drag.set(None);
                 self.hold.set(None);
+                // A widget held is let go where it is.
+                if self.pressed.take().is_some() {
+                    (self.on_event)(Event::Pointer(Pointer::Up, self.point()));
+                }
             }
             _ => match self.corners.iter().find(|c| c.window.get() == window) {
                 Some(c) => return self.corner_message(c, message),
@@ -440,12 +509,23 @@ impl State {
             WM_LBUTTONDOWN => {
                 let ((x, y), place) = (self.mouse(), self.place.get());
                 let grab = (x / place.scale - place.frame.x, y / place.scale - place.frame.y);
-                self.drag.set(Some(Drag { mouse: (x, y), grab, moved: false }));
+                let drag = Some(Drag { mouse: (x, y), grab, moved: false });
+                if self.editing.get().is_some() {
+                    self.pressed.set(drag);
+                    (self.on_event)(Event::Pointer(Pointer::Down, self.point()));
+                } else {
+                    self.drag.set(drag);
+                }
                 // SAFETY: a window of our own.
                 unsafe { SetCapture(window) };
             }
             WM_MOUSEMOVE => match self.drag.get() {
                 Some(drag) => self.drag_window(drag),
+                None if self.pressed.get().is_some() => (self.on_event)(Event::Pointer(Pointer::Drag, self.point())),
+                None if self.editing.get().is_some() => {
+                    tell_leaving(window);
+                    (self.on_event)(Event::Pointer(Pointer::Move, self.point()));
+                }
                 None => {
                     tell_leaving(window);
                     if !self.hover.get() {
@@ -455,9 +535,16 @@ impl State {
             },
             WM_LBUTTONUP => {
                 // Letting go of the mouse forgets the drag.
-                let drag = self.drag.take();
+                let (drag, pressed) = (self.drag.take(), self.pressed.take());
                 // SAFETY: only lets go of the mouse.
                 unsafe { ReleaseCapture() };
+                if self.editing.get().is_some() {
+                    // A window moved while editing stays only until editing ends: nothing to keep.
+                    if drag.is_some() || pressed.is_some() {
+                        (self.on_event)(Event::Pointer(Pointer::Up, self.point()));
+                    }
+                    return Some(0);
+                }
                 match drag {
                     Some(d) if d.moved => (self.on_event)(Event::Moved(self.place.get().saved())),
                     Some(_) => (self.on_event)(Event::Click(self.point())),
@@ -465,7 +552,12 @@ impl State {
                 }
             }
             WM_RBUTTONUP => (self.on_event)(Event::Menu(self.point())),
-            WM_MOUSELEAVE => (self.on_event)(Event::Hover(self.over())),
+            WM_MOUSELEAVE => {
+                if self.editing.get().is_some() {
+                    (self.on_event)(Event::Pointer(Pointer::Leave, (0.0, 0.0)));
+                }
+                (self.on_event)(Event::Hover(self.over()));
+            }
             _ => return None,
         }
         Some(0)
@@ -482,7 +574,7 @@ impl State {
                 let ((x, y), place) = (self.mouse(), self.place.get());
                 let f = place.frame;
                 let grab = (f.x + f.w - x / place.scale, f.y + f.h - y / place.scale);
-                self.hold.set(Some(Hold { badge: c.badge, mouse: (x, y), grab, asked: self.shown.get().1, moved: false }));
+                self.hold.set(Some(Hold { badge: c.badge, mouse: (x, y), grab, asked: self.percent(), moved: false }));
                 self.light(c, true);
                 // SAFETY: a window of our own.
                 unsafe { SetCapture(c.window.get()) };
@@ -508,7 +600,7 @@ impl State {
                     Some(h) if h.moved => (self.on_event)(Event::Hover(self.over())),
                     Some(h) if on && h.badge == Badge::Resize => (self.on_event)(Event::Sizes),
                     // Let go on the button, not after sliding off it: clicked.
-                    Some(_) if on => (self.on_event)(Event::Close),
+                    Some(h) if on => (self.on_event)(if h.badge == Badge::Add { Event::Add } else { Event::Close }),
                     _ => {}
                 }
             }
@@ -524,15 +616,15 @@ impl State {
 }
 
 /// Whether a window shows, wherever that is: over SSH there is no desktop to be seen on.
-fn is_visible(window: HWND) -> bool {
+pub(super) fn is_visible(window: HWND) -> bool {
     // SAFETY: a window of our own.
     unsafe { GetWindowLongPtrW(window, GWL_STYLE) as u32 & WS_VISIBLE != 0 }
 }
 
-/// Shows or hides a window, if it is not already, leaving the focus and the
-/// order of the windows alone. `ShowWindow` does as the program's starter asks
+/// Shows or hides a window of ours, if it is not already, leaving the focus and
+/// the order of the windows alone. `ShowWindow` does as the program's starter asks
 /// the first time, which may be to hide it.
-fn show(window: HWND, on: bool) {
+pub(super) fn show(window: HWND, on: bool) {
     if is_visible(window) != on {
         let how = if on { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW };
         // SAFETY: a window of our own.
@@ -554,7 +646,7 @@ pub fn with_menu(window: *const c_void, menu: impl FnOnce(isize)) {
 }
 
 /// Has Windows tell once the mouse leaves the window.
-fn tell_leaving(window: HWND) {
+pub(super) fn tell_leaving(window: HWND) {
     let mut ask = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: window, dwHoverTime: 0 };
     // SAFETY: a window of our own.
     unsafe { TrackMouseEvent(&mut ask) };
@@ -567,6 +659,14 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, w: WPARAM, l: L
         let done = if state.is_null() { None } else { (*state).message(window, message, w, l) };
         done.unwrap_or_else(|| DefWindowProcW(window, message, w, l))
     }
+}
+
+/// A window that goes with the mouse, which it is no target for: to show what the mouse carries. Hidden.
+pub(super) fn make_carried() -> HWND {
+    let window = make_window(null_mut(), null());
+    // SAFETY: a window of our own.
+    unsafe { SetWindowLongPtrW(window, GWL_EXSTYLE, GetWindowLongPtrW(window, GWL_EXSTYLE) | WS_EX_TRANSPARENT as isize) };
+    window
 }
 
 /// A window without a frame, hidden, above all others and in no taskbar, that never takes the focus.
@@ -609,7 +709,7 @@ fn compose(picture: &Pixmap, (w, h): (u32, u32), radius: f32, line: f32, theme: 
 }
 
 /// Gives a window these pixels at this place, as opaque as said, in percent.
-fn put(window: HWND, p: &Pixmap, (x, y): (f64, f64), opacity: u32) {
+pub(super) fn put(window: HWND, p: &Pixmap, (x, y): (f64, f64), opacity: u32) {
     let (w, h) = (p.width() as i32, p.height() as i32);
     let header = BITMAPINFOHEADER {
         biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -667,14 +767,18 @@ impl FloatingWindow {
         let state = State {
             on_event: Box::new(on_event),
             window: Cell::new(null_mut()),
-            corners: [Corner::new(Badge::Close), Corner::new(Badge::Resize)],
+            corners: [Corner::new(Badge::Close), Corner::new(Badge::Resize), Corner::new(Badge::Add)],
             settings: RefCell::new(None),
             strip: Cell::new((crate::screens::WIDTH, crate::screens::HEIGHT)),
             shown: Cell::new((WindowKind::Off, 0)),
+            fraction: Cell::new(1.0),
+            editing: Cell::new(None),
+            placed: Cell::new(false),
             place: Cell::new(Place { frame: Frame::new(0.0, 0.0, 0.0, 0.0), scale: 1.0 }),
             picture: RefCell::new(None),
             theme: Cell::new(&DARK),
             drag: Cell::new(None),
+            pressed: Cell::new(None),
             hold: Cell::new(None),
             hover: Cell::new(false),
             wheel: Cell::new((0, None, None)),
@@ -698,15 +802,11 @@ impl FloatingWindow {
         let st = &self.state;
         let before = st.settings.replace(Some(s.clone()));
         let same_strip = st.strip.replace(strip) == strip;
+        if st.editing.get().is_some() {
+            return;
+        }
         if s.show == WindowKind::Off {
-            if st.is_shown() {
-                st.shown.set((WindowKind::Off, 0));
-                st.hover.set(false);
-                st.show_corners(false);
-                show(st.window.get(), false);
-                // Shown again, it starts with a new picture.
-                st.picture.replace(None);
-            }
+            st.hide();
             return;
         }
         let shown = (s.show, (s.fraction() * 100.0).round() as u32);
@@ -716,10 +816,9 @@ impl FloatingWindow {
             }
             return;
         }
-        let first = st.window.get().is_null();
         st.create();
         let (w, h) = st.set_shown(s);
-        let place = if first {
+        let place = if !st.placed.replace(true) {
             Place::first(s.position, w, h)
         } else {
             let was = st.place.get();
@@ -739,22 +838,90 @@ impl FloatingWindow {
         }
     }
 
-    /// Layouts are not edited here yet: `editor::SUPPORTED` is false, so the menu does not offer it.
-    pub fn edit(&mut self, _size: Option<(u32, u32)>) -> f64 {
-        1.0
+    /// Shows a picture of `size` (in layout units) whose layout is being
+    /// edited, at the size last chosen for that if the screen has room for it,
+    /// and the mouse then edits it; None goes back to what the settings say.
+    /// Returns the fraction of the picture's size it is shown at.
+    pub fn edit(&mut self, size: Option<(u32, u32)>) -> f64 {
+        let st = self.state.clone();
+        let Some((w, h)) = size else {
+            let Some(edited) = st.editing.take() else { return 1.0 };
+            st.pressed.set(None);
+            st.hide();
+            // Not shown before, it goes where it was left, and not where the layout was.
+            st.placed.set(edited.before.is_some());
+            if let Some(place) = edited.before {
+                st.place.set(place);
+            }
+            let settings = st.settings.borrow().clone();
+            if let Some(s) = settings {
+                self.apply(&s, st.strip.get());
+            }
+            return 1.0;
+        };
+        st.create();
+        let was = st.place.get();
+        let before = match st.editing.get() {
+            Some(edited) => edited.before,
+            None => st.is_shown().then_some(was),
+        };
+        let screen = if st.is_shown() { Screen::at(was.center()) } else { None }.or_else(Screen::main);
+        let (whole, scale) = screen.map_or((Frame::new(0.0, 0.0, w as f64, h as f64), 1.0), |s| (s.area(), s.scale));
+        let (cx, cy) = if st.is_shown() { scaled(was.frame, was.scale / scale).center() } else { whole.center() };
+        let area = floating::edit_area(whole);
+        let wished = st.settings.borrow().as_ref().and_then(|s| s.edit_size);
+        let percent = floating::edit_size((w, h), area, wished);
+        let fraction = floating::edit_fraction((w, h), area, percent);
+        let (fw, fh) = (w as f64 * fraction, h as f64 * fraction);
+        st.editing.set(Some(Edited { before, picture: (w, h), percent }));
+        st.shown.set((WindowKind::Strip, 0));
+        st.fraction.set(fraction);
+        // The next picture is of this layout, and comes at once: the last may have another shape.
+        st.picture.replace(None);
+        st.place.set(Place { frame: floating::snap(Frame::new(cx - fw / 2.0, cy - fh / 2.0, fw, fh), area), scale });
+        // The buttons stay while editing, whatever the mouse does.
+        st.hover.set(false);
+        st.show_corners(true);
+        (st.on_event)(Event::Backing(scale));
+        fraction
     }
 
-    pub fn move_with_mouse(&mut self) {}
+    /// While a layout is edited: the mouse went down on no widget, so the
+    /// window moves with it from where it went down, until it comes up.
+    pub fn move_with_mouse(&mut self) {
+        if self.state.editing.get().is_some() {
+            self.state.drag.set(self.state.pressed.take());
+        }
+    }
 
-    pub fn resize_edited(&mut self, _percent: u32) -> Option<f64> {
-        None
+    /// While a layout is edited: shows it at `percent` of the picture's size,
+    /// keeping the window's top-left corner where the screen has room. Returns
+    /// the fraction it is shown at, or None if it is not being edited.
+    pub fn resize_edited(&mut self, percent: u32) -> Option<f64> {
+        let st = &self.state;
+        let (edited, area) = (st.editing.get()?, st.edited_area()?);
+        let (w, h) = edited.picture;
+        let percent = floating::edit_size(edited.picture, area, Some(percent));
+        let fraction = floating::edit_fraction(edited.picture, area, percent);
+        let was = st.place.get();
+        let frame = Frame { w: w as f64 * fraction, h: h as f64 * fraction, ..was.frame };
+        st.editing.set(Some(Edited { percent, ..edited }));
+        st.fraction.set(fraction);
+        st.go(Place { frame: floating::snap(frame, area), ..was });
+        // Until the settings say so too, for a switch to another picture.
+        if let Some(s) = st.settings.borrow_mut().as_mut() {
+            s.edit_size = Some(percent);
+        }
+        Some(fraction)
     }
 
     /// The sizes the window can have, in percent of the picture's, each with
-    /// whether it is offered and whether it is the one shown.
+    /// whether it is offered and whether it is the one shown. While a layout is
+    /// edited, those the screen has no room for are not offered.
     pub fn sizes(&self) -> Vec<(u32, bool, bool)> {
-        let shown = self.state.shown.get().1;
-        WindowSettings::SIZES.map(|s| (s, true, s == shown)).to_vec()
+        let (shown, offered) = (self.state.percent(), self.state.offered());
+        let all = if self.state.editing.get().is_some() { WindowSettings::EDIT_SIZES } else { WindowSettings::SIZES };
+        all.map(|s| (s, offered.contains(&s), s == shown)).to_vec()
     }
 
     pub fn show_picture(&mut self, rgba: Vec<u8>, width: u32, height: u32, theme: &'static Theme) {
@@ -771,9 +938,12 @@ impl FloatingWindow {
     /// The mouse came over the window or a button on it, or left them all:
     /// shows or hides the buttons on the corners. They stay while the resize
     /// button is held, for the corner only catches up with the mouse from one
-    /// size to the next.
+    /// size to the next, and all the while a layout is edited.
     pub fn hover(&mut self, over: bool) {
         let st = &self.state;
+        if st.editing.get().is_some() {
+            return;
+        }
         let over = (over || st.hold.get().is_some()) && st.is_shown();
         if st.hover.replace(over) != over {
             st.show_corners(over);
@@ -789,10 +959,10 @@ impl FloatingWindow {
 
     /// Resizes the window, by the button on its corner, to `percent` of the
     /// picture's size at once, keeping its top-left corner; the settings
-    /// then follow. Returns whether it did.
+    /// then follow. Returns whether it did (not while a layout is edited).
     pub fn resize(&mut self, percent: u32) -> bool {
         let st = &self.state;
-        let Some(mut s) = st.settings.borrow().clone().filter(|_| st.is_shown()) else { return false };
+        let Some(mut s) = st.settings.borrow().clone().filter(|_| st.is_shown() && st.editing.get().is_none()) else { return false };
         s.size = percent;
         let (w, h) = st.set_shown(&s);
         let was = st.place.get();
@@ -815,13 +985,16 @@ impl FloatingWindow {
         Some(self.state.window.get() as *const c_void).filter(|w| !w.is_null())
     }
 
-    /// For the gallery of widgets, which there is none of yet.
+    /// Where the window is on the screen, in pixels, y growing downward.
     pub fn frame(&self) -> Option<Frame> {
-        None
+        self.state.is_shown().then(|| self.state.place.get().pixels())
     }
 
-    pub fn picture_point(&self, _mouse: (f64, f64), _middle: (f64, f64)) -> Option<(f64, f64)> {
-        None
+    /// Where the point `middle` of the screen is, as a fraction of the picture
+    /// from its top left, if the mouse at `mouse` is over the window. In pixels.
+    pub fn picture_point(&self, mouse: (f64, f64), middle: (f64, f64)) -> Option<(f64, f64)> {
+        let f = self.frame().filter(|f| f.contains(mouse.0, mouse.1))?;
+        Some(((middle.0 - f.x) / f.w, (middle.1 - f.y) / f.h))
     }
 }
 
@@ -908,8 +1081,8 @@ mod tests {
         send(main, WM_MOUSEMOVE, 0);
         assert_eq!(took(), [Event::Hover(true)]);
         w.hover(true);
-        let [close, resize] = [st.corners[0].window.get(), st.corners[1].window.get()];
-        assert!(visible(close) && visible(resize));
+        let [close, resize, add] = [0, 1, 2].map(|i: usize| st.corners[i].window.get());
+        assert!(visible(close) && visible(resize) && !visible(add));
         // The corner dragged to where three quarters is the nearest size.
         mouse(500.0, 450.0);
         send(resize, WM_LBUTTONDOWN, 0);
@@ -949,5 +1122,71 @@ mod tests {
         assert_eq!(at(Some((-90_000, 0))), at(None));
         assert_eq!(at(Some((300, 250))), Frame::new(300.0, 250.0, 200.0, 200.0));
         assert_eq!(at(None).y, area.y + floating::GAP);
+    }
+
+    #[test]
+    fn a_layout_is_edited_large_with_the_mouse_at_work_on_it() {
+        if Screen::main().is_none() {
+            return;
+        }
+        let events: Rc<RefCell<Vec<Event>>> = Rc::default();
+        let heard = events.clone();
+        let mut w = FloatingWindow::new(move |e| heard.borrow_mut().push(e));
+        let took = || std::mem::take(&mut *events.borrow_mut());
+        let s = WindowSettings { show: WindowKind::Square, size: 25, position: Some((300, 250)), ..Default::default() };
+        w.apply(&s, STRIP);
+        let st = w.state.clone();
+        let before = st.place.get().frame;
+        let fraction = w.edit(Some((400, 400)));
+        let f = st.place.get().frame;
+        assert_eq!((f.w, f.h), (400.0 * fraction, 400.0 * fraction));
+        // It keeps its middle, as far as the screen has room, and shows every button.
+        assert!(fraction >= 0.5 && f.contains(before.center().0, before.center().1));
+        assert!(st.corners.iter().all(|c| is_visible(c.window.get())));
+        took();
+        let k = st.place.get().scale;
+        let main = st.window.get();
+        // SAFETY: windows of our own.
+        let send = |window, message| unsafe { SendMessageW(window, message, 0, 0) };
+        let mouse = |x: f64, y: f64| st.mouse.set(Some(((f.x + x * f.w) * k, (f.y + y * f.h) * k)));
+        let near = |e: Event, kind: Pointer, x: f64, y: f64| matches!(e, Event::Pointer(p, at) if p == kind && (at.0 - x).abs() < 0.02 && (at.1 - y).abs() < 0.02);
+        // On a widget, the mouse works on it.
+        mouse(0.25, 0.25);
+        send(main, WM_MOUSEMOVE);
+        send(main, WM_LBUTTONDOWN);
+        mouse(0.75, 0.5);
+        send(main, WM_MOUSEMOVE);
+        send(main, WM_LBUTTONUP);
+        let e = took();
+        assert!(e.len() == 4 && near(e[0], Pointer::Move, 0.25, 0.25) && near(e[1], Pointer::Down, 0.25, 0.25), "{e:?}");
+        assert!(near(e[2], Pointer::Drag, 0.75, 0.5) && near(e[3], Pointer::Up, 0.75, 0.5), "{e:?}");
+        assert_eq!(st.place.get().frame, f);
+        // On none, the window goes with it.
+        mouse(0.5, 0.5);
+        send(main, WM_LBUTTONDOWN);
+        w.move_with_mouse();
+        mouse(0.5, 0.4);
+        send(main, WM_MOUSEMOVE);
+        send(main, WM_LBUTTONUP);
+        assert!(st.place.get().frame.y < f.y);
+        assert!(matches!(took()[..], [Event::Pointer(Pointer::Down, _), Event::Pointer(Pointer::Up, _)]));
+        // What is carried over it lands where its middle is.
+        let p = st.place.get().pixels();
+        let middle = (p.x + p.w / 4.0, p.y + p.h / 2.0);
+        assert_eq!(w.picture_point((p.x + 1.0, p.y + 1.0), middle), Some((0.25, 0.5)));
+        assert_eq!(w.picture_point((p.x - 5.0, p.y), middle), None);
+        // The button for the gallery, on the top left.
+        st.mouse.set(Some((p.x, p.y)));
+        send(st.corners[2].window.get(), WM_LBUTTONDOWN);
+        send(st.corners[2].window.get(), WM_LBUTTONUP);
+        assert_eq!(took(), [Event::Add]);
+        // Another size, one of those for editing.
+        assert_eq!(w.resize_edited(50), Some(0.5));
+        assert_eq!(w.sizes().iter().map(|s| (s.0, s.2)).collect::<Vec<_>>(), [(100, false), (75, false), (50, true)]);
+        assert!(!w.resize(25));
+        // Done, it is back where it was.
+        w.edit(None);
+        assert_eq!((st.place.get().frame, w.sizes()[2]), (before, (25, true, true)));
+        assert!(!is_visible(st.corners[2].window.get()));
     }
 }

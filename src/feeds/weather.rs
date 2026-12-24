@@ -116,9 +116,14 @@ pub type Book = HashMap<String, Report>;
 /// The city of the system's time zone, such as "Chicago" for America/Chicago.
 pub fn zone_city() -> Option<String> {
     let zone = std::env::var("TZ").ok().filter(|z| z.contains('/')).or_else(|| {
-        let link = std::fs::read_link("/etc/localtime").ok()?;
-        let s = link.to_string_lossy().into_owned();
-        Some(s.split("zoneinfo/").nth(1)?.to_string())
+        #[cfg(windows)]
+        return crate::platform::windows::time_zone();
+        #[cfg(not(windows))]
+        {
+            let link = std::fs::read_link("/etc/localtime").ok()?;
+            let s = link.to_string_lossy().into_owned();
+            Some(s.split("zoneinfo/").nth(1)?.to_string())
+        }
     })?;
     let city = zone.rsplit('/').next()?.replace('_', " ");
     (!zone.starts_with("Etc/") && !city.is_empty()).then_some(city)
