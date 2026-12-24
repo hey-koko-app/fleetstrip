@@ -90,6 +90,7 @@ and the comments on top of the file say what there is to set.
   averaged over the last minute.
 - Fonts not installed, such as the Mac's, give way to Segoe UI Variable and
   Microsoft YaHei.
-- Pictures in the media widget have to be PNG; videos and animations are not
-  read. There are no notifications or sounds, and the widget of Codex threads
+- Pictures in the media widget can be JPEG, PNG, BMP, TIFF and GIF, also
+  animated, and HEIC, WebP and AVIF where their extensions from the Microsoft
+  Store are installed. Videos are not read. There are no notifications or sounds, and the widget of Codex threads
   stays empty.
