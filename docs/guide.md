@@ -120,7 +120,7 @@ knows more than one.
 
 - **Show**: off, the strip (the panel's picture) or a square.
 - **Size**: 75%, 50% or 25% of 1920 × 400 or 400 × 400 points. The strip has the
-  shape of the panel in use, 400 points high.
+  shape of the panel in use, about 400 points high.
 - **Opacity**: 100% (the default), 75% or 50%. Less, and what is under the
   window shows through. While you edit a layout the window is always opaque.
 
@@ -294,7 +294,8 @@ one for a folder of photos.
 Every picture is a grid of nearly square cells: 20 × 4 on the panel lying
 down, 4 × 20 standing on its end, and 4 × 4 in the floating window's square and
 on square panels. A panel of another shape has four rows and as many columns as
-its shape asks for, such as 11 × 4 at 1280 × 480 (two rows on the lowest).
+its shape asks for, an even number so that widgets of two and four columns fill
+it, such as 12 × 4 at 1280 × 480 (two rows on the lowest).
 A widget covers a block of cells in one of the sizes it is made for, and
 widgets never overlap. Each desktop has its own layout of each picture.
 
@@ -389,7 +390,7 @@ name = "Markets"
 fallback = "Local"           # shown instead while no machine answers; left out, none
                              # preset = "fleet" or "alone": the layout of pictures not written
 
-[[desktops.strip]]           # strip, standing or square; panels.11x4 for a panel of 11 x 4 cells
+[[desktops.strip]]           # strip, standing or square; panels.12x4 for a panel of 12 x 4 cells
 widget = "weather"
 city = "Shanghai"            # left out: the city of this Mac's time zone
 at = [0, 0]                  # top-left cell: [column, row]

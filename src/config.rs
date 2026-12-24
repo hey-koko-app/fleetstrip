@@ -633,7 +633,7 @@ const HEADER: &str = "\
 # show      off, strip (the panel's picture) or square (a square picture)
 # last      what it showed before it was turned off, for the menu to turn it on again
 # size      75, 50 or 25 (percent of 1920 x 400 or 400 x 400 points; for a panel of another shape,
-#           of 400 points in height and as wide as its shape asks for)
+#           about 400 points high and as wide as its shape asks for)
 # edit_size 100, 75 or 50: the same while a layout is edited (by default 75, or 100 for the square)
 # opacity   100 (the default), 75 or 50 percent: less, and what is under the window shows through
 # position  where it was left: [x, y] in points from the top left of the main screen
@@ -664,7 +664,7 @@ const HEADER: &str = "\
 # [[desktops.strip]]  one table per widget of a picture of the desktop above.
 #   Pictures: strip (the panel lying, 20 x 4 cells), standing (on its end, 4 x 20),
 #   square (the square window and square panels, 4 x 4), and for panels of other shapes
-#   panels.11x4 and the like, by columns and rows: [[desktops.panels.11x4]].
+#   panels.12x4 and the like, by columns and rows: [[desktops.panels.12x4]].
 #   Delete a picture's tables to get its preset's layout back, or on a panel the one
 #   fitted from another panel's.
 # widget    clock, analog-clock, world-clock, cpu, gpu, memory, sensors, network, disk, this-mac,

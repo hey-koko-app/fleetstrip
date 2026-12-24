@@ -43,6 +43,10 @@ impl Board {
     /// The picture for a panel of `width` x `height` pixels, as it is mounted.
     /// Its short side is four cells, so text comes out about as large on any
     /// panel as its height allows; two on the lowest, where four could not be read.
+    /// The long side is an even number of cells, as most widgets are two or four
+    /// wide: where square cells come to an odd one, there is one more, and each
+    /// is a little higher than wide.
+    /// Panels of only a few cells keep an odd one, for their text is small already.
     pub fn of(width: u32, height: u32) -> Board {
         let (width, height) = (width.max(1), height.max(1));
         match (width, height) {
@@ -51,9 +55,13 @@ impl Board {
             _ if width == height => Board::Square,
             _ => {
                 let short = width.min(height);
-                let cells = if short < 200 { 2.0 } else { 4.0 };
-                let units = cells * PITCH + 2.0 * MARGIN - GAP;
-                let of = |side: u32| (side as f32 * units / short as f32).round().min(8000.0) as u16;
+                let long = width.max(height);
+                let units = |cells: f32| cells * PITCH + 2.0 * MARGIN - GAP;
+                // Pixels per unit with square cells, and with one cell more along the panel.
+                let square = short as f32 / units(if short < 200 { 2.0 } else { 4.0 });
+                let along = ((long as f32 / square - 2.0 * MARGIN + GAP) / PITCH).round();
+                let scale = if along > 8.0 && along % 2.0 != 0.0 { long as f32 / units(along + 1.0) } else { square };
+                let of = |side: u32| (side as f32 / scale).round().min(8000.0) as u16;
                 Board::Panel(Shape { width: of(width), height: of(height) })
             }
         }
@@ -102,7 +110,7 @@ impl Board {
     }
 
     /// What the settings call the layout of a panel's shape, by its grid:
-    /// "11x4". Panels of nearly the same shape share it.
+    /// "12x4". Panels of nearly the same shape share it.
     pub fn grid_name(self) -> String {
         let (cols, rows) = self.grid();
         format!("{cols}x{rows}")
@@ -1003,10 +1011,10 @@ mod tests {
 
     /// Panels of every shape supported, lying, in pixels, with their grids.
     const PANELS: [((u32, u32), (u8, u8)); 12] = [
-        ((1920, 462), (17, 4)),
+        ((1920, 462), (18, 4)),
         ((1920, 440), (18, 4)),
-        ((1600, 720), (9, 4)),
-        ((1280, 480), (11, 4)),
+        ((1600, 720), (10, 4)),
+        ((1280, 480), (12, 4)),
         ((960, 540), (7, 4)),
         ((960, 320), (12, 4)),
         ((854, 480), (7, 4)),
@@ -1057,10 +1065,10 @@ mod tests {
         assert_eq!(kinds(&default_layout(Board::of(800, 480), Preset::Fleet)), [Kind::ThisMac, Kind::Machines]);
         // What filled the strip fills the panel.
         let media = Placed::new(Widget::media(String::new()), [0, 0], [20, 4]);
-        assert_eq!(refit(Board::Strip, &[media.clone()], board), [Placed::new(media.widget, [0, 0], [11, 4])]);
+        assert_eq!(refit(Board::Strip, &[media.clone()], board), [Placed::new(media.widget, [0, 0], [12, 4])]);
         assert!(refit(Board::Strip, &[], board).is_empty());
         // The other way round it grows, and so do widgets with a larger size.
-        let media = Placed::new(Widget::media(String::new()), [0, 0], [11, 4]);
+        let media = Placed::new(Widget::media(String::new()), [0, 0], [12, 4]);
         assert_eq!(refit(board, &[media], Board::Strip)[0].size, [20, 4]);
         let weather = refit(board, &[Placed::new(Widget::Weather { city: String::new(), unit: TemperatureUnit::Auto }, [0, 0], [4, 2])], Board::Strip);
         assert_eq!(weather[0].size, [4, 2]);

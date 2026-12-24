@@ -310,7 +310,7 @@ mod tests {
         let kinds = |items: Vec<Placed>| items.iter().map(|p| p.widget.kind()).collect::<Vec<_>>();
         for board in [Board::Strip, Board::Standing, Board::of(1600, 720)] {
             assert_eq!(kinds(d.get(board)), kinds(own.clone()), "{board:?}");
-            assert_eq!(d.source(board).map(Board::grid), Some((11, 4)));
+            assert_eq!(d.source(board).map(Board::grid), Some((12, 4)));
         }
         // The square is the window's, not a panel's: it stays empty.
         assert!(d.get(Board::Square).is_empty());
@@ -344,7 +344,7 @@ mod tests {
         assert_eq!(d.get(small), own);
         assert!(d.get(Board::of(1600, 720)).is_empty());
         let text = toml::to_string(&d).unwrap();
-        assert!(text.contains("[[panels.11x4]]"), "{text}");
+        assert!(text.contains("[[panels.12x4]]"), "{text}");
         assert_eq!(toml::from_str::<Desktop>(&text).unwrap(), d);
         // Back to the built-in layout, though the strip was changed.
         d.reset(small, Some(Preset::Alone));
