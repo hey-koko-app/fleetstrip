@@ -163,7 +163,7 @@ unsafe fn fill(dialog: HWND, ask: &mut Ask) {
 }
 
 /// The system's font for messages, and a semibold one a little larger for titles.
-fn fonts(dpi: u32) -> [HFONT; 2] {
+pub(super) fn fonts(dpi: u32) -> [HFONT; 2] {
     let mut m = NONCLIENTMETRICSW { cbSize: size_of::<NONCLIENTMETRICSW>() as u32, ..Default::default() };
     // SAFETY: as much room as said, and fonts of plain descriptions.
     unsafe {
@@ -191,7 +191,7 @@ fn height(words: &str, font: HFONT, width: i32) -> i32 {
 /// Runs `f` with the system's current look for what it makes. A program that
 /// does not ask for that in a manifest gets the controls of Windows 95; the
 /// shell's own manifest asks as well.
-fn with_themes(f: impl FnOnce()) {
+pub(super) fn with_themes(f: impl FnOnce()) {
     /// ACTCTX_FLAG_ASSEMBLY_DIRECTORY_VALID and ACTCTX_FLAG_RESOURCE_NAME_VALID.
     const GIVEN: u32 = 4 | 8;
     /// The shell's manifest, by its number.

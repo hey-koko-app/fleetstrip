@@ -7,24 +7,27 @@ mod fonts;
 mod gallery;
 mod hid;
 pub mod quit;
+pub mod settings_window;
 
 pub use dialogs::{ask_text, choose_media, confirm};
 pub use floating::FloatingWindow;
 pub use fonts::{fallback_faces, font_family, font_set};
 pub use gallery::GalleryWindow;
 pub use hid::HidDevice;
+pub use settings_window::SettingsWindow;
 
+use crate::platform::LoginItem;
 use std::ffi::{CStr, c_void};
 use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
-use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, INVALID_HANDLE_VALUE, STILL_ACTIVE, SYSTEMTIME};
+use windows_sys::Win32::Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, FILETIME, HANDLE, INVALID_HANDLE_VALUE, STILL_ACTIVE, SYSTEMTIME};
 use windows_sys::Win32::Globalization::{
     GetLocaleInfoEx, GetUserPreferredUILanguages, LCMAP_SIMPLIFIED_CHINESE, LCMAP_TRADITIONAL_CHINESE, LCMapStringEx, LOCALE_IFIRSTDAYOFWEEK, LOCALE_SISO3166CTRYNAME, MUI_LANGUAGE_NAME,
 };
 use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE, STD_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
-use windows_sys::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW};
+use windows_sys::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_BINARY, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW};
 use windows_sys::Win32::System::RemoteDesktop::{WTS_CURRENT_SESSION, WTSFreeMemory, WTSINFOEXW, WTSQuerySessionInformationW, WTSSessionInfoEx};
 use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
 use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTimeEx};
@@ -141,6 +144,52 @@ pub fn first_weekday() -> u32 {
 
 pub fn fahrenheit() -> bool {
     region(LOCALE_SISO3166CTRYNAME).is_some_and(|r| super::fahrenheit_region(&format!("en-{r}")))
+}
+
+/// Where the programs are listed that start as the user logs in, and which of them were turned off in Task Manager.
+const START: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const START_ALLOWED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+
+/// Whether FleetStrip starts as the user logs in.
+pub fn login_item() -> LoginItem {
+    if starts(START, START_ALLOWED) { LoginItem::On } else { LoginItem::Off }
+}
+
+/// Has it start then, from where it is now, or no more.
+pub fn set_login_item(on: bool) -> Result<LoginItem, String> {
+    set_start(START, START_ALLOWED, on)?;
+    Ok(login_item())
+}
+
+const START_NAME: &str = "FleetStrip";
+
+fn starts(list: &str, allowed: &str) -> bool {
+    let mut state = [0u8; 12];
+    let mut size = state.len() as u32;
+    // SAFETY: valid names, and as much room as said.
+    let e = unsafe { RegGetValueW(HKEY_CURRENT_USER, wide(allowed).as_ptr(), wide(START_NAME).as_ptr(), RRF_RT_REG_BINARY, null_mut(), state.as_mut_ptr().cast(), &mut size) };
+    // An odd first byte is off; without any, nobody turned it off.
+    registry_text(HKEY_CURRENT_USER, list, START_NAME).is_some() && (e != 0 || state[0] % 2 == 0)
+}
+
+fn set_start(list: &str, allowed: &str, on: bool) -> Result<(), String> {
+    let (list, allowed, name) = (wide(list), wide(allowed), wide(START_NAME));
+    // SAFETY: valid names, and a text as long as said.
+    let e = unsafe {
+        if on {
+            let program = std::env::current_exe().map_err(|e| e.to_string())?;
+            let command = wide(format!("\"{}\"", program.display()));
+            // Turned off in Task Manager before, it is on again.
+            RegDeleteKeyValueW(HKEY_CURRENT_USER, allowed.as_ptr(), name.as_ptr());
+            RegSetKeyValueW(HKEY_CURRENT_USER, list.as_ptr(), name.as_ptr(), REG_SZ, command.as_ptr().cast(), (command.len() * 2) as u32)
+        } else {
+            match RegDeleteKeyValueW(HKEY_CURRENT_USER, list.as_ptr(), name.as_ptr()) {
+                ERROR_FILE_NOT_FOUND => 0,
+                e => e,
+            }
+        }
+    };
+    if e == 0 { Ok(()) } else { Err(std::io::Error::from_raw_os_error(e as i32).to_string()) }
 }
 
 const COLORS: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
@@ -322,6 +371,32 @@ mod tests {
         for unix in [1_767_225_600, 1_782_864_000] {
             assert_eq!(utc_offset(&own, unix), Some(local_offset(unix)));
         }
+    }
+
+    #[test]
+    fn it_starts_at_login_once_told_to() {
+        use windows_sys::Win32::System::Registry::{REG_BINARY, RegDeleteTreeW};
+        // Not in the lists the system has, but in some of the test's own.
+        let own = format!(r"Software\FleetStrip test {}", std::process::id());
+        let (list, allowed) = (format!(r"{own}\Run"), format!(r"{own}\Allowed"));
+        assert!(!starts(&list, &allowed));
+        set_start(&list, &allowed, false).unwrap();
+        set_start(&list, &allowed, true).unwrap();
+        assert!(starts(&list, &allowed));
+        let command = registry_text(HKEY_CURRENT_USER, &list, START_NAME).unwrap();
+        assert!(command.starts_with('"') && command.ends_with(".exe\""), "{command}");
+        // Turned off in Task Manager.
+        let off = [3u8; 12];
+        // SAFETY: valid names, and bytes as many as said.
+        unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, wide(&allowed).as_ptr(), wide(START_NAME).as_ptr(), REG_BINARY, off.as_ptr().cast(), 12) };
+        let was_off = !starts(&list, &allowed);
+        set_start(&list, &allowed, true).unwrap();
+        let on_again = starts(&list, &allowed);
+        set_start(&list, &allowed, false).unwrap();
+        let gone = !starts(&list, &allowed);
+        // SAFETY: a valid name.
+        unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, wide(&own).as_ptr()) };
+        assert!(was_off && on_again && gone);
     }
 
     #[test]

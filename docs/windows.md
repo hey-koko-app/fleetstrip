@@ -2,10 +2,7 @@
 
 On Windows FleetStrip drives the panel and has an icon in the taskbar's corner,
 with a menu to switch desktops and panels, show the floating window, edit
-layouts, open the settings file and quit. There is no settings window yet:
-machines and everything else are set in `%APPDATA%\FleetStrip\settings.toml`.
-Changes apply a few seconds after saving, and the comments on top of the file
-say what there is to set.
+layouts, open the settings and quit.
 
 Tried on Windows 11 with an RTX 5090 and the 1280 × 480 Trofeo Vision. That
 panel takes no driver and no administrator. Quit the panel's own software
@@ -33,8 +30,9 @@ Stop it that way, not with `taskkill` or the Task Manager: ended in the middle
 of a picture, a panel can stop answering until it is unplugged. Logging out lets
 the picture on its way finish, too.
 
-To remove FleetStrip, quit it and delete the program and
-`%APPDATA%\FleetStrip`; it writes nothing else.
+To remove FleetStrip, turn off **Start at login** in its settings if it is on,
+quit it, and delete the program and `%APPDATA%\FleetStrip`; it writes nothing
+else.
 
 To build it on a Mac instead, with
 [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) on the `PATH`:
@@ -64,8 +62,22 @@ to drag its widgets about; the + on its corner opens the gallery to add others,
 and a right-click has the rest. It works as the [guide](guide.md#editing-a-layout)
 tells of the Mac.
 
-The settings file has the rest, under `[window]`: `show = "square"` for a square
-of widgets in place of the strip, and `opacity`.
+## The settings
+
+**Settings…** in the menu opens a window with the [settings the guide tells
+of](guide.md#the-settings-window), but for these differences:
+
+- The fonts offered are those of Windows; **Other…** takes any installed, by its
+  name in English.
+- **Start at login** starts the program from where it is now: turn it off and on
+  again after moving it.
+- In the list of desktops, choose one, and the buttons under the list move,
+  rename or delete it.
+- There is no Notifications tab, as there are no notifications or sounds yet.
+
+Machines and a few more settings are in `%APPDATA%\FleetStrip\settings.toml`,
+which **Edit Settings File…** opens. Changes apply a few seconds after saving,
+and the comments on top of the file say what there is to set.
 
 ## What is read, and what is not yet
 

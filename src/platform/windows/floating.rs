@@ -244,6 +244,8 @@ struct State {
     hold: Cell<Option<Hold>>,
     /// The mouse is over the window: the buttons show.
     hover: Cell<bool>,
+    /// The window it stays under for now, instead of being above all.
+    under: Cell<Option<HWND>>,
     /// How far the wheel turned since it last switched, and when it last turned and switched.
     wheel: Cell<(i32, Option<Instant>, Option<Instant>)>,
     #[cfg(test)]
@@ -313,6 +315,12 @@ impl State {
             // Owned by the window, they stay above it.
             c.window.set(make_window(main, Rc::as_ptr(self)));
         }
+        self.bring_up();
+    }
+
+    /// Puts the window above all others, or right under the one it stays under. The buttons go with it.
+    fn bring_up(&self) {
+        bring_up(self.window.get(), self.under.get());
     }
 
     /// Draws the last picture at the window's size and place, and shows it if it was not.
@@ -385,7 +393,7 @@ impl State {
             let windows = self.corners.iter().filter(|c| c.shown.get()).map(|c| (c.window.get(), c.pixels(&place)));
             for (window, f) in std::iter::once((self.window.get(), place.pixels())).chain(windows) {
                 // SAFETY: windows of our own.
-                unsafe { SetWindowPos(window, HWND_TOPMOST, f.x as i32, f.y as i32, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER) };
+                unsafe { SetWindowPos(window, null_mut(), f.x as i32, f.y as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER) };
             }
         }
         if was.scale != place.scale {
@@ -615,6 +623,14 @@ impl State {
     }
 }
 
+/// Puts a window of ours above all others, or right under the one given.
+pub(super) fn bring_up(window: HWND, under: Option<HWND>) {
+    if !window.is_null() {
+        // SAFETY: a window of our own. After an ordinary window, it is no longer one above all.
+        unsafe { SetWindowPos(window, under.unwrap_or(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+    }
+}
+
 /// Whether a window shows, wherever that is: over SSH there is no desktop to be seen on.
 pub(super) fn is_visible(window: HWND) -> bool {
     // SAFETY: a window of our own.
@@ -781,6 +797,7 @@ impl FloatingWindow {
             pressed: Cell::new(None),
             hold: Cell::new(None),
             hover: Cell::new(false),
+            under: Cell::new(None),
             wheel: Cell::new((0, None, None)),
             #[cfg(test)]
             mouse: Cell::new(None),
@@ -791,8 +808,11 @@ impl FloatingWindow {
     /// The buttons have no tool tips yet.
     pub fn set_language(&mut self, _t: &Strings) {}
 
-    /// There is no settings window yet for it to be under.
-    pub fn stay_under(&mut self, _other: Option<isize>) {}
+    /// Keeps the window right under the one with this number, or with None above all others again.
+    pub fn stay_under(&mut self, other: Option<isize>) {
+        self.state.under.set(other.map(|w| w as HWND));
+        self.state.bring_up();
+    }
 
     /// Shows, hides, resizes or places the window as the settings say. Where it
     /// was left is read only when it first appears; after that the window itself
@@ -1001,7 +1021,7 @@ impl FloatingWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, SendMessageW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, HWND_NOTOPMOST, SendMessageW};
 
     const STRIP: (u32, u32) = (1067, 400);
 
@@ -1188,5 +1208,32 @@ mod tests {
         w.edit(None);
         assert_eq!((st.place.get().frame, w.sizes()[2]), (before, (25, true, true)));
         assert!(!is_visible(st.corners[2].window.get()));
+    }
+
+    #[test]
+    fn it_makes_way_for_the_settings() {
+        if Screen::main().is_none() {
+            return;
+        }
+        // SAFETY: windows of our own, here and below.
+        let above_all = |window| unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0 };
+        let settings = make_window(null_mut(), null());
+        // SAFETY: as above.
+        unsafe { SetWindowPos(settings, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+        let mut w = FloatingWindow::new(|_| {});
+        w.apply(&WindowSettings { show: WindowKind::Square, size: 50, ..Default::default() }, STRIP);
+        let st = w.state.clone();
+        let all = [st.window.get(), st.corners[0].window.get()];
+        assert!(all.iter().all(|w| above_all(*w)) && !above_all(settings));
+        w.stay_under(Some(settings as isize));
+        assert!(all.iter().all(|w| !above_all(*w)));
+        // Moved meanwhile, it stays there.
+        let place = st.place.get();
+        st.go(Place { frame: Frame { y: place.frame.y + 20.0, ..place.frame }, ..place });
+        assert!(!above_all(all[0]));
+        w.stay_under(None);
+        assert!(all.iter().all(|w| above_all(*w)));
+        // SAFETY: as above.
+        unsafe { DestroyWindow(settings) };
     }
 }

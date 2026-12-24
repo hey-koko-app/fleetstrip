@@ -548,8 +548,14 @@ pub fn run() -> ! {
         eprintln!("FleetStrip is running already");
         std::process::exit(1)
     };
+    let mut builder = EventLoopBuilder::<UserEvent>::with_user_event();
+    #[cfg(windows)]
+    {
+        use tao::platform::windows::EventLoopBuilderExtWindows;
+        builder.with_msg_hook(platform::windows::settings_window::seen_to);
+    }
     #[allow(unused_mut)]
-    let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let mut event_loop = builder.build();
     #[cfg(unix)]
     {
         let proxy = event_loop.create_proxy();

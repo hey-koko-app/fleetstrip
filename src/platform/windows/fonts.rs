@@ -41,6 +41,20 @@ pub fn font_set(fonts: &FontSettings) -> FontSet {
     set
 }
 
+/// The font letters and digits are written in: the one chosen, or what stands in for it.
+pub fn latin_in_use(fonts: &FontSettings) -> String {
+    in_use(&fonts.latin, &LATIN)
+}
+
+/// The same for Chinese.
+pub fn chinese_in_use(fonts: &FontSettings) -> String {
+    in_use(&fonts.chinese, &CHINESE)
+}
+
+fn in_use(chosen: &str, defaults: &[&str]) -> String {
+    std::iter::once(chosen).chain(defaults.iter().copied()).find_map(font_family).unwrap_or_else(|| chosen.to_string())
+}
+
 /// The faces of a font that has `c`, when no font chosen has it.
 pub fn fallback_faces(c: char) -> Option<Faces> {
     REST.iter().filter_map(|n| family(n)).map(|f| f.1).find(|faces| {

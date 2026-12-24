@@ -87,23 +87,23 @@ pub use macos::{
 mod other;
 #[cfg(not(target_os = "macos"))]
 pub use other::{
-    Animation, DesktopShortcuts, SettingsWindow, Video, ask_to_notify, decode_image, edit_keys, host_app, keep_awake, login_item, notify, play_sound, set_login_item,
+    Animation, DesktopShortcuts, Video, ask_to_notify, decode_image, edit_keys, host_app, keep_awake, notify, play_sound,
 };
 
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::{
-    FloatingWindow, GalleryWindow, HidDevice, ask_text, chinese_as, choose_media, confirm, fahrenheit, fallback_faces, first_weekday, font_family, font_set, open_for_editing, preferred_languages,
-    program_path, screen_locked, system_dark, utc_offset,
+    FloatingWindow, GalleryWindow, HidDevice, SettingsWindow, ask_text, chinese_as, choose_media, confirm, fahrenheit, fallback_faces, first_weekday, font_family, font_set, login_item,
+    open_for_editing, preferred_languages, program_path, screen_locked, set_login_item, system_dark, utc_offset,
 };
 
 #[cfg(windows)]
 pub mod windows;
 #[cfg(windows)]
 pub use windows::{
-    FloatingWindow, GalleryWindow, HidDevice, ask_text, chinese_as, choose_media, confirm, fahrenheit, fallback_faces, first_weekday, font_family, font_set, local_offset, open_for_editing,
-    preferred_languages, process_runs, program_path, screen_locked, system_dark, utc_offset,
+    FloatingWindow, GalleryWindow, HidDevice, SettingsWindow, ask_text, chinese_as, choose_media, confirm, fahrenheit, fallback_faces, first_weekday, font_family, font_set, local_offset, login_item,
+    open_for_editing, preferred_languages, process_runs, program_path, screen_locked, set_login_item, system_dark, utc_offset,
 };
 
 /// A program to run in the background. Windows would open a console window for it.

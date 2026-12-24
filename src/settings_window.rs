@@ -5,7 +5,7 @@
 use crate::config::{Appearance, Language, Orientation, ReplySettings, WindowKind};
 
 /// Whether this platform has the window yet. Without it, Settings… opens the settings file.
-pub const SUPPORTED: bool = cfg!(target_os = "macos");
+pub const SUPPORTED: bool = cfg!(any(target_os = "macos", windows));
 
 /// What the user changed or asked for in the window.
 #[derive(Clone, Debug, PartialEq)]
@@ -53,6 +53,7 @@ pub enum Script {
 }
 
 /// The Chinese fonts offered: their family names, and what they are called in Chinese.
+#[cfg(not(windows))]
 pub const CHINESE_FONTS: [(&str, &str); 8] = [
     ("Yuanti SC", "圆体"),
     ("PingFang SC", "苹方"),
@@ -64,7 +65,14 @@ pub const CHINESE_FONTS: [(&str, &str); 8] = [
     ("HanziPen SC", "翩翩体"),
 ];
 
+#[cfg(windows)]
+pub const CHINESE_FONTS: [(&str, &str); 6] =
+    [("Microsoft YaHei", "微软雅黑"), ("DengXian", "等线"), ("SimHei", "黑体"), ("SimSun", "宋体"), ("KaiTi", "楷体"), ("FangSong", "仿宋")];
+
 /// The fonts offered for letters and digits.
+#[cfg(windows)]
+pub const LATIN_FONTS: [&str; 6] = ["Segoe UI Variable", "Segoe UI", "Bahnschrift", "Georgia", "Cascadia Mono", "Consolas"];
+#[cfg(not(windows))]
 pub const LATIN_FONTS: [&str; 5] = ["SF Pro Rounded", "New York", "Avenir Next", "Helvetica Neue", "SF Mono"];
 
 /// The brightness slider's steps, in percent.

@@ -9,6 +9,7 @@ pub use hid::HidDevice;
 
 use crate::config::WindowSettings;
 use crate::floating::Event;
+use crate::platform::LoginItem;
 use std::path::{Path, PathBuf};
 
 /// Chinese characters are not converted yet.
@@ -158,4 +159,31 @@ impl GalleryWindow {
     pub fn say(&self, _problem: Option<&str>) {}
 
     pub fn stay_under(&mut self, _other: Option<isize>) {}
+}
+
+pub fn login_item() -> LoginItem {
+    LoginItem::Unavailable
+}
+
+pub fn set_login_item(_on: bool) -> Result<LoginItem, String> {
+    Err("not supported on Linux: see docs/linux.md for the service".into())
+}
+
+/// No settings window: `settings_window::SUPPORTED` is false.
+pub struct SettingsWindow;
+
+impl SettingsWindow {
+    pub fn new(_on_change: impl Fn(crate::settings_window::Change) + 'static) -> Self {
+        Self
+    }
+
+    pub fn open(&mut self, _status: &crate::engine::Status) {}
+
+    pub fn show(&mut self, _status: &crate::engine::Status) {}
+
+    pub fn number(&self) -> Option<isize> {
+        None
+    }
+
+    pub fn show_login(&self) {}
 }

@@ -7,7 +7,7 @@
 //! Places in the window are in points from the top left of all the previews,
 //! which scroll; points on the screen are in pixels, y growing downward.
 
-use super::floating::{Screen, is_visible, make_carried, put, scaled, show, tell_leaving, with_menu};
+use super::floating::{Screen, bring_up, is_visible, make_carried, put, scaled, show, tell_leaving, with_menu};
 use super::wide;
 use crate::floating::Frame;
 use crate::gallery::{self, Event, Flow, Shown};
@@ -28,7 +28,7 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, GWLP_USERDATA, GetClientRect, GetCursorPos, GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST, IDC_ARROW,
-    LoadCursorW, MA_NOACTIVATE, MF_CHECKED, MF_STRING, MINMAXINFO, RegisterClassW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+    LoadCursorW, MA_NOACTIVATE, MF_CHECKED, MF_STRING, MINMAXINFO, RegisterClassW, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
     SetWindowTextW, TPM_RETURNCMD, TPM_RIGHTALIGN, TrackPopupMenu, WM_CAPTURECHANGED, WM_CLOSE, WM_DPICHANGED, WM_ERASEBKGND, WM_GETMINMAXINFO, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE,
     WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SIZE, WNDCLASSW, WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
 };
@@ -643,6 +643,8 @@ fn make_window(wall: &Rc<Wall>, at: Frame) {
 pub struct GalleryWindow {
     on_event: Rc<dyn Fn(Event)>,
     open: Option<Rc<Wall>>,
+    /// The window it stays under for now, instead of being above all.
+    under: Option<HWND>,
 }
 
 impl Drop for GalleryWindow {
@@ -654,7 +656,7 @@ impl Drop for GalleryWindow {
 impl GalleryWindow {
     /// The window, not open yet. `on_event` hears what is done in it.
     pub fn new(on_event: impl Fn(Event) + 'static) -> Self {
-        Self { on_event: Rc::new(on_event), open: None }
+        Self { on_event: Rc::new(on_event), open: None, under: None }
     }
 
     pub fn is_open(&self) -> bool {
@@ -682,8 +684,7 @@ impl GalleryWindow {
         }
         self.say(None);
         if let Some(w) = &self.open {
-            // SAFETY: a window of our own.
-            unsafe { SetWindowPos(w.window.get(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+            bring_up(w.window.get(), self.under);
         }
     }
 
@@ -725,8 +726,13 @@ impl GalleryWindow {
         }
     }
 
-    /// There is no settings window yet for it to be under.
-    pub fn stay_under(&mut self, _other: Option<isize>) {}
+    /// Keeps the window right under the one with this number, or with None above all others again.
+    pub fn stay_under(&mut self, other: Option<isize>) {
+        self.under = other.map(|w| w as HWND);
+        if let Some(w) = &self.open {
+            bring_up(w.window.get(), self.under);
+        }
+    }
 }
 
 #[cfg(test)]
