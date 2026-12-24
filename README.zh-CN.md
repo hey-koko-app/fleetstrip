@@ -1,8 +1,8 @@
 # <img src="docs/images/icon.webp" alt="" width="56" align="absmiddle"> FleetStrip
 
-把 USB 长条副屏变成 Mac 和身边每台机器的实时状态窗。FleetStrip 在 macOS 上驱动
-**Thermalright Trofeo Vision 11.3"** 这类 USB 液晶长条屏，同时显示这台 Mac 和你的
-其他机器，比如一组 NVIDIA DGX Spark。
+把 USB 长条副屏变成 Mac 和身边每台机器的实时状态窗。FleetStrip 在 macOS 或 Linux 上驱动
+**Thermalright Trofeo Vision 11.3"** 这类 USB 液晶长条屏，同时显示本机和你的其他机器，
+比如一组 NVIDIA DGX Spark。
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/fleet-light.webp">
@@ -18,7 +18,10 @@
 - **小组件自由排列**：在格子里拖动小组件，就能移动、调大小、添加和移除。
 - **多个桌面**：想要几组小组件就建几个桌面，在菜单栏里切换，或者在悬浮窗上滑动切换，也可以每隔几分钟自动轮换。
 - **也能放在 Mac 屏幕上**：悬浮窗显示同样的画面，或者一块方形的小组件，没接长条屏也能用。
-- **占用低**：在 Mac mini 上约占单核 CPU 的 3%、内存约 40 MB。免驱动、免管理员权限。
+- **也支持 Linux**：以后台服务的方式驱动长条屏，没接显示器、没人登录的机器也能用，比如 DGX Spark。
+  菜单、悬浮窗和布局编辑器只有 Mac 上有。
+- **占用低**：在 Mac mini 上约占单核 CPU 的 3%、内存约 40 MB。免驱动；除了在 Linux 上要加一条 udev 规则，
+  都不需要管理员权限。
 - **只读**：对各台机器只读不写；只有加了需要联网的小组件之后才会联网：天气、日出日落、空气质量、股票、
   Claude 和 Codex 用量，以及时钟里认不出的城市。
 - **英文、简体中文和繁体中文，浅色和深色。**
@@ -223,6 +226,8 @@
 
 ## 安装
 
+### macOS
+
 需要 macOS 13 及以上、Apple 芯片。还没有发布签名的安装包；从源码编译需要先装
 [Rust](https://rustup.rs) 和 Xcode 命令行工具：
 
@@ -235,7 +240,22 @@ open target/release/FleetStrip.app
 
 想长期使用，把 `FleetStrip.app` 拷到“应用程序”文件夹。
 
+### Linux
+
+已在 DGX Spark（Ubuntu 24.04，Arm）上配合 1280 × 480 的 Trofeo Vision 试过。需要先装
+[Rust](https://rustup.rs)、C 编译器和 `fontconfig`，显示中文还需要 `fonts-noto-cjk`：
+
+```sh
+git clone https://github.com/hey-koko-app/koko-fleetstrip.git
+cd koko-fleetstrip
+cargo build --release
+```
+
+接下来怎样让普通用户能打开屏幕、作为服务运行，以及怎样卸载，见 [docs/linux.md](docs/linux.md)（英文）。
+
 ## 上手
+
+在 Mac 上：
 
 1. FleetStrip 只在菜单栏显示一个图标。插上长条屏，或者在菜单里选 **悬浮窗**，在屏幕上看。
 2. 要加入你的机器，选 **设置… ▸ 通用 ▸ 编辑设置文件…** 把它们列出来。每台机器都要能用密钥 `ssh` 登录：
@@ -248,6 +268,9 @@ open target/release/FleetStrip.app
    ```
 
 3. 要排列小组件，选 **编辑布局…**，然后拖动它们；点 **+** 可以拖入新的小组件。要再建一个桌面，选 **桌面 ▸ 新建桌面…**。
+
+Linux 上没有菜单：在 `~/.config/fleetstrip/settings.toml` 里列出你的机器，选择和排列小组件
+（[布局的写法](docs/guide.zh-CN.md#在设置文件里写布局)），保存后几秒内生效。
 
 所有设置和小组件的详细说明见[使用说明](docs/guide.zh-CN.md)。
 

@@ -1,9 +1,9 @@
 # <img src="docs/images/icon.webp" alt="" width="56" align="absmiddle"> FleetStrip
 
 A live status strip for your Mac and the machines around it. FleetStrip drives
-USB LCD panels such as the **Thermalright Trofeo Vision 11.3"** from macOS,
-and shows this Mac next to the other machines you run, such as a cluster of
-NVIDIA DGX Sparks.
+USB LCD panels such as the **Thermalright Trofeo Vision 11.3"** from macOS, or
+from Linux, and shows the computer it runs on next to the other machines you
+run, such as a cluster of NVIDIA DGX Sparks.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/fleet-light.webp">
@@ -23,8 +23,11 @@ NVIDIA DGX Sparks.
   or with a swipe on the floating window, or taking turns every few minutes.
 - **On your screen too**: a floating window shows the same picture, or a square
   of widgets, and works without a panel.
+- **On Linux as well**: it drives the panel as a service, also on a machine
+  without a screen or anyone logged in, such as a DGX Spark. The menu, the
+  floating window and the layout editor are on the Mac only.
 - **Light**: about 3% of one CPU core and 40 MB of memory on a Mac mini. No
-  drivers, no admin rights.
+  drivers, and no admin rights but for one udev rule on Linux.
 - **Read-only**: it only ever reads from your machines, and goes online only
   for the widgets that need to, once you add one: weather, sunrise and sunset,
   air quality, stocks, Claude and Codex usage, and a clock's city it does not
@@ -234,6 +237,8 @@ just shows its logo. The wire formats are in [docs/protocol.md](docs/protocol.md
 
 ## Install
 
+### macOS
+
 You need macOS 13 or later on Apple Silicon. Signed builds are not published
 yet; to build from source you need [Rust](https://rustup.rs) and the Xcode
 command line tools:
@@ -247,7 +252,23 @@ open target/release/FleetStrip.app
 
 Copy `FleetStrip.app` to `/Applications` to keep it.
 
+### Linux
+
+Tried on a DGX Spark (Ubuntu 24.04, Arm) with the 1280 × 480 Trofeo Vision. You
+need [Rust](https://rustup.rs), a C compiler and `fontconfig`:
+
+```sh
+git clone https://github.com/hey-koko-app/koko-fleetstrip.git
+cd koko-fleetstrip
+cargo build --release
+```
+
+[docs/linux.md](docs/linux.md) goes on from there: letting your user open the
+panel, running FleetStrip as a service, and uninstalling it.
+
 ## Getting started
+
+On a Mac:
 
 1. FleetStrip lives in the menu bar. Plug in the panel, or choose
    **Floating Window** to see it on screen.
@@ -264,6 +285,11 @@ Copy `FleetStrip.app` to `/Applications` to keep it.
 3. To arrange the widgets, choose **Edit Layout…**, then drag them; click **+**
    to drag in new ones. For another desktop, choose **Desktop ▸ New Desktop…**.
 
+On Linux there is no menu: list your machines, and choose and place the widgets,
+in `~/.config/fleetstrip/settings.toml` ([how layouts are
+written](docs/guide.md#layouts-in-the-settings-file)). Changes apply a few
+seconds after saving.
+
 The [guide](docs/guide.md) covers every setting and widget.
 
 ## Development
@@ -278,7 +304,7 @@ See [docs/development.md](docs/development.md) for snapshots and a map of the co
 ## Roadmap
 
 - Signed and notarized release builds, Homebrew cask
-- Linux (for example on a DGX Spark itself), then Windows
+- Windows
 - More fleet sources
 
 ## License
