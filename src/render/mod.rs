@@ -248,7 +248,19 @@ impl Canvas {
     /// A canvas for a layout of `width` x `height` units, drawn at `scale` pixels per unit.
     pub fn scaled(width: u32, height: u32, scale: f32) -> Result<Self, String> {
         let px = |n: u32| (n as f32 * scale).round().max(1.0) as u32;
-        let pixmap = Pixmap::new(px(width), px(height)).ok_or("invalid canvas size")?;
+        Self::made((width, height), (px(width), px(height)), scale)
+    }
+
+    /// A canvas for a layout of `units`, of exactly `pixels`: for a panel, which
+    /// takes no other size, and whose shape the layout's units only come near to.
+    pub fn sized(units: (u32, u32), pixels: (u32, u32)) -> Result<Self, String> {
+        let across = pixels.0 as f32 / units.0.max(1) as f32;
+        let down = pixels.1 as f32 / units.1.max(1) as f32;
+        Self::made(units, pixels, across.min(down))
+    }
+
+    fn made((width, height): (u32, u32), (w, h): (u32, u32), scale: f32) -> Result<Self, String> {
+        let pixmap = Pixmap::new(w, h).ok_or("invalid canvas size")?;
         Ok(Self {
             pixmap,
             fonts: Fonts::load(&FontSettings::default())?,
@@ -532,7 +544,9 @@ impl Canvas {
     }
 
     pub fn background(&mut self) {
-        let r = Rect::new(0.0, 0.0, self.width(), self.height());
+        // To the last pixel, where the picture is a little larger than the layout in it.
+        let whole = |units: f32, pixels: u32| units.max(pixels as f32 / self.scale);
+        let r = Rect::new(0.0, 0.0, whole(self.width, self.pixmap.width()), whole(self.height, self.pixmap.height()));
         if let (Some(rect), Some(shader)) =
             (r.skia(), vertical(0.0, r.h, self.theme.background_top, self.theme.background_bottom))
         {

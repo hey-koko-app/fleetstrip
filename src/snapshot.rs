@@ -3,7 +3,7 @@
 //! ```text
 //! fleetstrip snapshot OUT.png [local|live|demo|demo-local|demo-widgets|busy|many|few|calibration|square|demo-square]
 //!                             [--lang en|zh-Hans|zh-Hant] [--appearance light|dark] [--scale N]
-//!                             [--vertical|--horizontal] [--edit] [--desktop NAME]
+//!                             [--vertical|--horizontal] [--edit] [--desktop NAME] [--panel WIDTHxHEIGHT]
 //! fleetstrip snapshot OUT.png widget KIND|all [--size COLSxROWS] [--lang …] [--appearance …] [--scale N]
 //! ```
 //!
@@ -16,6 +16,8 @@
 //! picture. `--scale` draws at that many pixels per unit, as the floating
 //! window does. `--vertical` draws the panel's picture standing, 400 x 1920, as
 //! it is drawn for a panel mounted on its end, before it is turned to be sent.
+//! `--panel` draws the picture of a panel of that many pixels, such as
+//! 1280x480, with the layout it has or is fitted for it.
 //! `--edit` adds what the layout editor shows. Language, appearance and
 //! orientation default to the settings file.
 //!
@@ -43,7 +45,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 pub fn run(args: &[String]) -> Result<(), String> {
-    let usage = "fleetstrip snapshot OUT.png [local|live|demo|demo-local|demo-widgets|busy|many|few|calibration|square|demo-square|widget KIND|all] [--lang en|zh-Hans|zh-Hant] [--appearance light|dark] [--scale N] [--vertical|--horizontal] [--edit] [--desktop NAME] [--size COLSxROWS]";
+    let usage = "fleetstrip snapshot OUT.png [local|live|demo|demo-local|demo-widgets|busy|many|few|calibration|square|demo-square|widget KIND|all] [--lang en|zh-Hans|zh-Hant] [--appearance light|dark] [--scale N] [--vertical|--horizontal] [--edit] [--desktop NAME] [--panel WIDTHxHEIGHT] [--size COLSxROWS]";
     let settings = Store::open().current;
     let (mut language, mut appearance) = (settings.language, settings.appearance);
     let mut scale = 1.0f32;
@@ -51,6 +53,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut edit = false;
     let mut desktop_name: Option<String> = None;
     let mut size: Option<[u8; 2]> = None;
+    let mut panel: Option<(u32, u32)> = None;
     let mut positional = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -80,6 +83,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     Some([c.trim().parse().ok()?, r.trim().parse().ok()?])
                 });
                 size = Some(parsed.ok_or(usage)?);
+            }
+            "--panel" => {
+                let parsed = it.next().and_then(|v| {
+                    let (w, h) = v.split_once('x')?;
+                    Some((w.trim().parse().ok()?, h.trim().parse().ok()?))
+                });
+                panel = Some(parsed.filter(|(w, h)| (100..=4096).contains(w) && (100..=4096).contains(h)).ok_or(usage)?);
             }
             "--scale" => {
                 scale = it.next().and_then(|v| v.parse().ok()).filter(|v| (0.1..=4.0).contains(v)).ok_or(usage)?;
@@ -175,7 +185,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
             llm_history.add(v);
         }
     }
-    let board = if mode.ends_with("square") {
+    let pixels = panel.map(|(w, h)| if vertical { (h, w) } else { (w, h) });
+    let board = if let Some((w, h)) = pixels {
+        Board::of(w, h)
+    } else if mode.ends_with("square") {
         Board::Square
     } else if vertical {
         Board::Standing
@@ -238,7 +251,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
     };
     let codex_tokens = if demo { sample.codex_tokens.clone() } else { crate::codex_tokens::count_now() };
     let (w, h) = board.size();
-    let mut canvas = Canvas::scaled(w, h, scale)?;
+    let mut canvas = match pixels {
+        Some(pixels) => Canvas::sized((w, h), pixels)?,
+        None => Canvas::scaled(w, h, scale)?,
+    };
     canvas.set_theme(Theme::get(appearance));
     // Sample pictures in the default fonts, so that they come out the same on any Mac.
     if !demo {
@@ -780,6 +796,7 @@ fn showcase(board: Board) -> Vec<Placed> {
             p(media, [0, 17], [4, 3]),
         ],
         Board::Square => vec![p(Claude, [0, 0], [4, 2]), p(weather, [0, 2], [2, 2]), p(stocks, [2, 2], [2, 2])],
+        Board::Panel(_) => crate::layout::refit(board.model(), &showcase(board.model()), board),
     }
 }
 

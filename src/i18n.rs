@@ -420,7 +420,8 @@ pub struct Strings {
     pub media_speed: &'static str,
     pub media_speed_name: fn(Speed) -> String,
     pub editing_board: &'static str,
-    pub board_name: fn(Board) -> &'static str,
+    /// A picture whose layout can be edited, and its size in pixels.
+    pub board_name: fn(Board, (u32, u32)) -> String,
     /// The submenu that puts a picture's layout back, and its choices: a built-in layout, or empty (None).
     pub reset_layout: &'static str,
     pub reset_to: fn(Option<Preset>) -> &'static str,
@@ -1025,10 +1026,10 @@ pub static EN: Strings = Strings {
     media_speed: "Playback Speed",
     media_speed_name: |s| if s == Speed::NORMAL { format!("{s} (Normal)") } else { s.to_string() },
     editing_board: "Picture",
-    board_name: |b| match b {
-        Board::Strip => "Panel Lying (1920 × 400)",
-        Board::Standing => "Panel Standing (400 × 1920)",
-        Board::Square => "Square Window (400 × 400)",
+    board_name: |b, (w, h)| match b {
+        Board::Square => format!("Square ({w} × {h})"),
+        _ if b.lying() => format!("Panel Lying ({w} × {h})"),
+        _ => format!("Panel Standing ({w} × {h})"),
     },
     reset_layout: "Reset Layout",
     reset_to: |p| match p {
@@ -1528,10 +1529,10 @@ pub static ZH_HANS: Strings = Strings {
     media_speed: "播放速度",
     media_speed_name: |s| if s == Speed::NORMAL { format!("{s}（正常）") } else { s.to_string() },
     editing_board: "编辑的画面",
-    board_name: |b| match b {
-        Board::Strip => "横向屏幕（1920 × 400）",
-        Board::Standing => "竖向屏幕（400 × 1920）",
-        Board::Square => "方块悬浮窗（400 × 400）",
+    board_name: |b, (w, h)| match b {
+        Board::Square => format!("方块（{w} × {h}）"),
+        _ if b.lying() => format!("横向屏幕（{w} × {h}）"),
+        _ => format!("竖向屏幕（{w} × {h}）"),
     },
     reset_layout: "恢复布局",
     reset_to: |p| match p {
@@ -2028,10 +2029,10 @@ pub static ZH_HANT: Strings = Strings {
     media_speed: "播放速度",
     media_speed_name: |s| if s == Speed::NORMAL { format!("{s}（正常）") } else { s.to_string() },
     editing_board: "編輯的畫面",
-    board_name: |b| match b {
-        Board::Strip => "橫向螢幕（1920 × 400）",
-        Board::Standing => "直向螢幕（400 × 1920）",
-        Board::Square => "方塊浮動視窗（400 × 400）",
+    board_name: |b, (w, h)| match b {
+        Board::Square => format!("方塊（{w} × {h}）"),
+        _ if b.lying() => format!("橫向螢幕（{w} × {h}）"),
+        _ => format!("直向螢幕（{w} × {h}）"),
     },
     reset_layout: "還原佈局",
     reset_to: |p| match p {

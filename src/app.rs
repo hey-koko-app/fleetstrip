@@ -449,7 +449,7 @@ fn edit_menu(t: &Strings, e: &Editor, target: Target, units: &[String], desktops
     let _ = d.append(&fallback);
     let boards = Submenu::new(t.editing_board, true);
     for b in Board::ALL {
-        let _ = boards.append(&check((t.board_name)(b), true, b == e.board, Action::Board(b)));
+        let _ = boards.append(&check(&(t.board_name)(b, b.size()), true, b == e.board, Action::Board(b)));
     }
     let reset = Submenu::new(t.reset_layout, true);
     for to in [Some(Preset::Fleet), Some(Preset::Alone), None] {

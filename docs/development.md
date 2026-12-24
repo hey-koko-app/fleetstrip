@@ -32,6 +32,8 @@ Options:
 - `--lang en|zh-Hans|zh-Hant` and `--appearance light|dark`.
 - `--scale 1.5` draws at that many pixels per unit, as the floating window does.
 - `--vertical` draws the panel's picture standing, as for a panel on its end.
+- `--panel 1280x480` draws the picture for a panel of that many pixels, with the
+  layout it has or is fitted for it.
 - `--edit` adds what the layout editor shows.
 - `--desktop NAME` draws that desktop of the settings file, for `local` and `live`.
 - `--size 4x2` draws a single widget at that many columns and rows; left out,

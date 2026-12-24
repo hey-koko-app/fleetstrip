@@ -1,9 +1,10 @@
 //! Layouts: which widgets a picture shows, and where. Every picture is a grid
 //! of nearly square cells, about 81 units a side with 14 between them, inside
 //! a margin of 16: 20 x 4 cells on the strip, 4 x 20 standing, 4 x 4 in the
-//! square. A widget covers a block of cells in one of the sizes it is drawn
-//! for, and widgets never overlap. Layouts belong to desktops (`desktop`): each
-//! desktop has one for each picture.
+//! square, and on panels of other shapes as many as their shape has room for.
+//! A widget covers a block of cells in one of the sizes it is drawn for, and
+//! widgets never overlap. Layouts belong to desktops (`desktop`): each desktop
+//! has one for each picture, and one not made yet is fitted from the strip's.
 
 use crate::config::TemperatureUnit;
 use crate::render::Rect;
@@ -12,19 +13,51 @@ use serde::{Deserialize, Deserializer, Serialize};
 pub const MARGIN: f32 = 16.0;
 pub const GAP: f32 = 14.0;
 
+/// From one cell to the next, about: what a picture's grid is counted by.
+const PITCH: f32 = 95.5;
+
 /// One of the pictures FleetStrip draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Board {
-    /// The panel lying down, 1920 x 400, and the floating window's strip.
+    /// A panel of 1920 x 400 lying down.
     Strip,
-    /// The panel standing on its end, 400 x 1920.
+    /// The same standing on its end, 400 x 1920.
     Standing,
-    /// The floating window's square, 400 x 400.
+    /// A square, 400 x 400: in the floating window, or on a square panel.
     Square,
+    /// A panel of another shape, lying or standing.
+    Panel(Shape),
+}
+
+/// The size in layout units of a panel's picture that is neither the strip nor square.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Shape {
+    width: u16,
+    height: u16,
 }
 
 impl Board {
+    /// The pictures with a layout of their own in every desktop.
     pub const ALL: [Board; 3] = [Board::Strip, Board::Standing, Board::Square];
+
+    /// The picture for a panel of `width` x `height` pixels, as it is mounted.
+    /// Its short side is four cells, so text comes out about as large on any
+    /// panel as its height allows; two on the lowest, where four could not be read.
+    pub fn of(width: u32, height: u32) -> Board {
+        let (width, height) = (width.max(1), height.max(1));
+        match (width, height) {
+            (1920, 400) => Board::Strip,
+            (400, 1920) => Board::Standing,
+            _ if width == height => Board::Square,
+            _ => {
+                let short = width.min(height);
+                let cells = if short < 200 { 2.0 } else { 4.0 };
+                let units = cells * PITCH + 2.0 * MARGIN - GAP;
+                let of = |side: u32| (side as f32 * units / short as f32).round().min(8000.0) as u16;
+                Board::Panel(Shape { width: of(width), height: of(height) })
+            }
+        }
+    }
 
     /// The picture's size in layout units.
     pub fn size(self) -> (u32, u32) {
@@ -32,16 +65,37 @@ impl Board {
             Board::Strip => (1920, 400),
             Board::Standing => (400, 1920),
             Board::Square => (400, 400),
+            Board::Panel(s) => (s.width as u32, s.height as u32),
         }
     }
 
     /// Columns and rows of cells.
     pub fn grid(self) -> (u8, u8) {
+        let cells = |units: u32| ((units as f32 - 2.0 * MARGIN + GAP) / PITCH).round().clamp(1.0, 80.0) as u8;
+        let (w, h) = self.size();
+        (cells(w), cells(h))
+    }
+
+    /// Whether the picture is at least as wide as it is high.
+    pub fn lying(self) -> bool {
+        let (w, h) = self.size();
+        w >= h
+    }
+
+    /// The picture a layout for this one is fitted from until it has one of its own.
+    pub fn model(self) -> Board {
         match self {
-            Board::Strip => (20, 4),
-            Board::Standing => (4, 20),
-            Board::Square => (4, 4),
+            Board::Panel(_) if self.lying() => Board::Strip,
+            Board::Panel(_) => Board::Standing,
+            _ => self,
         }
+    }
+
+    /// What the settings call the layout of a panel's shape, by its grid:
+    /// "11x4". Panels of nearly the same shape share it.
+    pub fn grid_name(self) -> String {
+        let (cols, rows) = self.grid();
+        format!("{cols}x{rows}")
     }
 
     /// Distance from one cell to the next, across and down.
@@ -694,6 +748,135 @@ fn set_aside(board: Board, plan: &mut [Placed], rest: &[usize], left: ([u8; 2], 
     false
 }
 
+/// The sizes a widget may take when it is fitted into another picture: those
+/// it is drawn for that `to` can hold and that cover no more cells than `size`,
+/// largest first and of as many cells those nearest its shape; or else the
+/// smallest it is drawn for. Empty if `to` holds none.
+fn sizes_within(kind: Kind, size: [u8; 2], to: Board) -> Vec<[u8; 2]> {
+    let (cols, rows) = to.grid();
+    let mut sizes: Vec<[u8; 2]> = match kind.sizes() {
+        Sizes::List(list) => list.iter().copied().filter(|&s| to.holds([0, 0], s)).collect(),
+        Sizes::AtLeast { min, .. } => (min[0]..=cols).flat_map(|w| (min[1]..=rows).map(move |h| [w, h])).collect(),
+    };
+    let unlike = |s: [u8; 2]| s[0].abs_diff(size[0]) as u16 + s[1].abs_diff(size[1]) as u16;
+    sizes.sort_by_key(|&s| (std::cmp::Reverse(cells(s)), unlike(s)));
+    let least = sizes.last().copied();
+    sizes.retain(|&s| cells(s) <= cells(size));
+    if sizes.is_empty() {
+        sizes.extend(least);
+    }
+    sizes
+}
+
+fn cells(size: [u8; 2]) -> u16 {
+    size[0] as u16 * size[1] as u16
+}
+
+/// Places for blocks of these sizes, each in the first free one along the
+/// picture's long side; the blocks in their order or, if that does not work
+/// out, the largest first. None if they do not all fit.
+fn pack(board: Board, sizes: &[[u8; 2]]) -> Option<Vec<[u8; 2]>> {
+    let (cols, rows) = board.grid();
+    if sizes.iter().map(|&s| cells(s)).sum::<u16>() > cols as u16 * rows as u16 {
+        return None;
+    }
+    let along: Vec<[u8; 2]> = if board.lying() {
+        (0..cols).flat_map(|x| (0..rows).map(move |y| [x, y])).collect()
+    } else {
+        (0..rows).flat_map(|y| (0..cols).map(move |x| [x, y])).collect()
+    };
+    let in_order: Vec<usize> = (0..sizes.len()).collect();
+    let mut largest_first = in_order.clone();
+    largest_first.sort_by_key(|&i| std::cmp::Reverse(cells(sizes[i])));
+    [in_order, largest_first].iter().find_map(|order| {
+        let mut placed: Vec<Placed> = Vec::with_capacity(sizes.len());
+        let mut places = vec![[0, 0]; sizes.len()];
+        for &i in order {
+            let at = *along.iter().find(|&&at| fits(board, &placed, None, at, sizes[i]))?;
+            places[i] = at;
+            placed.push(Placed::new(Widget::Clock, at, sizes[i]));
+        }
+        Some(places)
+    })
+}
+
+/// The layout `items` of `from`, fitted into `to`: its widgets in their order,
+/// each as large as there is room for, all of them giving way about alike;
+/// small ones are left out where even the smallest sizes are too many.
+pub fn refit(from: Board, items: &[Placed], to: Board) -> Vec<Placed> {
+    use std::cell::RefCell;
+    // Asked for again with every picture drawn: the last ones are kept.
+    type Known = ((Board, Board, Vec<Placed>), Vec<Placed>);
+    thread_local!(static KNOWN: RefCell<Vec<Known>> = const { RefCell::new(Vec::new()) });
+    if from == to {
+        return items.to_vec();
+    }
+    let known = KNOWN.with_borrow(|k| k.iter().find(|((f, t, i), _)| *f == from && *t == to && i == items).map(|(_, fitted)| fitted.clone()));
+    known.unwrap_or_else(|| {
+        let fitted = fit_into(from, items, to);
+        KNOWN.with_borrow_mut(|k| {
+            if k.len() >= 16 {
+                k.remove(0);
+            }
+            k.push(((from, to, items.to_vec()), fitted.clone()));
+        });
+        fitted
+    })
+}
+
+fn fit_into(from: Board, items: &[Placed], to: Board) -> Vec<Placed> {
+    let mut items: Vec<&Placed> = arrange(from, items).into_iter().map(|(p, _)| p).collect();
+    items.sort_by_key(|p| if from.lying() { p.at } else { [p.at[1], p.at[0]] });
+    items.retain(|p| !sizes_within(p.widget.kind(), p.size, to).is_empty());
+    loop {
+        if let Some(fitted) = fit_all(&items, to) {
+            return fitted;
+        }
+        // Too many: the smallest without which the others fit is left out, or
+        // the smallest of all and then one more; of those as small, the last.
+        let mut out: Vec<usize> = (0..items.len()).rev().collect();
+        out.sort_by_key(|&i| cells(items[i].size));
+        let without = |i: usize| -> Vec<&Placed> { items.iter().enumerate().filter(|&(j, _)| j != i).map(|(_, p)| *p).collect() };
+        if let Some(fitted) = out.iter().find_map(|&i| fit_all(&without(i), to)) {
+            return fitted;
+        }
+        items = without(out[0]);
+    }
+}
+
+/// All of `items`, in this order, fitted into `to`. None if there is no room even at their smallest.
+fn fit_all(items: &[&Placed], to: Board) -> Option<Vec<Placed>> {
+    let sizes: Vec<Vec<[u8; 2]>> = items.iter().map(|p| sizes_within(p.widget.kind(), p.size, to)).collect();
+    // How much of its own size each still has, in thousandths.
+    let share = |i: usize, s: [u8; 2]| cells(s) as u32 * 1000 / cells(items[i].size).max(1) as u32;
+    let taken = |level: &[usize]| -> Vec<[u8; 2]> { level.iter().zip(&sizes).map(|(&l, s)| s[l]).collect() };
+    let mut level = vec![0; items.len()];
+    let mut places = loop {
+        if let Some(places) = pack(to, &taken(&level)) {
+            break places;
+        }
+        // The one that has kept the most gives way.
+        let i = (0..items.len()).filter(|&i| level[i] + 1 < sizes[i].len()).max_by_key(|&i| (share(i, sizes[i][level[i]]), cells(sizes[i][level[i]])))?;
+        level[i] += 1;
+    };
+    // What room is left goes to those that gave way the most.
+    loop {
+        let mut order: Vec<usize> = (0..items.len()).filter(|&i| level[i] > 0).collect();
+        order.sort_by_key(|&i| share(i, sizes[i][level[i]]));
+        let larger = order.into_iter().find_map(|i| {
+            (0..level[i]).filter(|&l| cells(sizes[i][l]) > cells(sizes[i][level[i]])).find_map(|l| {
+                let mut grown = level.clone();
+                grown[i] = l;
+                pack(to, &taken(&grown)).map(|places| (grown, places))
+            })
+        });
+        let Some((grown, at)) = larger else { break };
+        (level, places) = (grown, at);
+    }
+    let sizes = taken(&level);
+    Some(items.iter().zip(places).zip(sizes).map(|((p, at), size)| Placed::new(p.widget.clone(), at, size)).collect())
+}
+
 /// A built-in layout of a picture.
 pub fn default_layout(board: Board, preset: Preset) -> Vec<Placed> {
     use Widget::*;
@@ -718,6 +901,7 @@ pub fn default_layout(board: Board, preset: Preset) -> Vec<Placed> {
         ],
         (Board::Standing, Preset::Fleet) => vec![p(ThisMac, [0, 0], [4, 4]), p(Fleet, [0, 4], [4, 2]), p(Machines, [0, 6], [4, 14])],
         (Board::Square, _) => vec![p(Cpu, [0, 0], [2, 2]), p(Gpu, [2, 0], [2, 2]), p(Memory, [0, 2], [2, 2]), p(Sensors, [2, 2], [2, 2])],
+        (Board::Panel(_), _) => refit(board.model(), &default_layout(board.model(), preset), board),
     }
 }
 
@@ -769,6 +953,8 @@ impl Layouts {
             Board::Strip => &self.strip,
             Board::Standing => &self.standing,
             Board::Square => &self.square,
+            // Versions that had these layouts knew no other panels.
+            Board::Panel(_) => return None,
         };
         scenes.get(preset).cloned()
     }
@@ -777,7 +963,16 @@ impl Layouts {
 /// Reads a layout, leaving out widgets that are not understood (a misspelt or
 /// newer kind) instead of refusing the whole settings file.
 pub(crate) fn lenient<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<Placed>>, D::Error> {
-    let Some(values) = Option::<Vec<toml::Value>>::deserialize(d)? else { return Ok(None) };
+    Ok(Option::<Vec<toml::Value>>::deserialize(d)?.map(understood))
+}
+
+/// The same of the layouts for panels' shapes, each under the name of its grid.
+pub(crate) fn lenient_panels<'de, D: Deserializer<'de>>(d: D) -> Result<std::collections::BTreeMap<String, Vec<Placed>>, D::Error> {
+    let all = std::collections::BTreeMap::<String, Vec<toml::Value>>::deserialize(d)?;
+    Ok(all.into_iter().map(|(grid, values)| (grid, understood(values))).collect())
+}
+
+fn understood(values: Vec<toml::Value>) -> Vec<Placed> {
     let mut items = Vec::with_capacity(values.len());
     for v in values {
         match v.clone().try_into::<Placed>() {
@@ -785,12 +980,72 @@ pub(crate) fn lenient<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<Plac
             Err(e) => eprintln!("FleetStrip: widget left out of the layout: {v}: {e}"),
         }
     }
-    Ok(Some(items))
+    items
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Panels of every shape supported, lying, in pixels, with their grids.
+    const PANELS: [((u32, u32), (u8, u8)); 12] = [
+        ((1920, 462), (17, 4)),
+        ((1920, 440), (18, 4)),
+        ((1600, 720), (9, 4)),
+        ((1280, 480), (11, 4)),
+        ((960, 540), (7, 4)),
+        ((960, 320), (12, 4)),
+        ((854, 480), (7, 4)),
+        ((800, 480), (7, 4)),
+        ((640, 480), (5, 4)),
+        ((640, 172), (8, 2)),
+        ((320, 240), (5, 4)),
+        ((320, 176), (4, 2)),
+    ];
+
+    #[test]
+    fn a_panel_of_any_shape_has_nearly_square_cells() {
+        for ((w, h), (cols, rows)) in PANELS {
+            let (lying, standing) = (Board::of(w, h), Board::of(h, w));
+            assert_eq!((lying.grid(), standing.grid()), ((cols, rows), (rows, cols)), "{w}x{h}");
+            assert_eq!(lying.grid_name(), format!("{cols}x{rows}"));
+            for board in [lying, standing] {
+                let cell = board.rect([0, 0], [1, 1]);
+                assert!((0.88..1.14).contains(&(cell.w / cell.h)), "{w}x{h}: {cell:?}");
+            }
+        }
+        // The strip and squares stay the pictures they were.
+        assert_eq!((Board::of(1920, 400), Board::of(400, 1920)), (Board::Strip, Board::Standing));
+        assert_eq!((Board::of(480, 480), Board::of(240, 240)), (Board::Square, Board::Square));
+        assert_eq!(Board::ALL.map(Board::grid), [(20, 4), (4, 20), (4, 4)]);
+    }
+
+    #[test]
+    fn a_layout_is_fitted_into_a_panel_of_another_shape() {
+        for ((w, h), _) in PANELS {
+            for board in [Board::of(w, h), Board::of(h, w)] {
+                for preset in [Preset::Fleet, Preset::Alone] {
+                    let items = default_layout(board, preset);
+                    // Something shows, everything can be drawn, in sizes made for it.
+                    assert!(!items.is_empty(), "{board:?} {preset:?}");
+                    assert_eq!(arrange(board, &items).len(), items.len(), "{board:?} {preset:?}");
+                    assert!(items.iter().all(|p| p.widget.kind().sizes().allows(p.size)), "{board:?} {preset:?}");
+                }
+            }
+        }
+        // On a panel not much smaller nothing is left out, in the same order.
+        let board = Board::of(1280, 480);
+        let kinds = |items: &[Placed]| items.iter().map(|p| p.widget.kind()).collect::<Vec<_>>();
+        for preset in [Preset::Fleet, Preset::Alone] {
+            assert_eq!(kinds(&default_layout(board, preset)), kinds(&default_layout(Board::Strip, preset)));
+        }
+        // Where not all fit, those that leave room for the larger ones go.
+        assert_eq!(kinds(&default_layout(Board::of(800, 480), Preset::Fleet)), [Kind::ThisMac, Kind::Machines]);
+        // What filled the strip fills the panel.
+        let media = Placed::new(Widget::media(String::new()), [0, 0], [20, 4]);
+        assert_eq!(refit(Board::Strip, &[media.clone()], board), [Placed::new(media.widget, [0, 0], [11, 4])]);
+        assert!(refit(Board::Strip, &[], board).is_empty());
+    }
 
     #[test]
     fn cells_are_nearly_square_and_fill_the_picture() {
