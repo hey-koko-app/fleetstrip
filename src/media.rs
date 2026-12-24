@@ -1,5 +1,6 @@
 //! Pictures and videos for the media widget: a folder of them taking turns,
-//! or one file, read by macOS itself. Pictures with ImageIO (JPEG, PNG, HEIC,
+//! or one file, read by the system itself; how Windows does is in `platform`.
+//! On macOS, pictures with ImageIO (JPEG, PNG, HEIC,
 //! GIF, TIFF, WebP and more, animated ones frame by frame), scaled down to the
 //! widget as they are read; videos with AVFoundation, which decodes them in
 //! hardware and scales them to the widget, played a few frames a second, at
@@ -623,5 +624,49 @@ mod tests {
         let home = crate::config::home().unwrap();
         assert_eq!(expand("~/Pictures"), home.join("Pictures"));
         assert_eq!(expand("/tmp/x"), PathBuf::from("/tmp/x"));
+    }
+
+    /// Reads every file of the folder FLEETSTRIP_TEST_MEDIA, if that is set:
+    /// each is to be wider than high, and red, green, blue and yellow in its
+    /// quarters once upright. For kinds of files that cannot be made here.
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn files_made_for_it_are_read_upright() {
+        let Some(dir) = std::env::var_os("FLEETSTRIP_TEST_MEDIA") else { return };
+        for file in list(Path::new(&dir)).unwrap() {
+            let name = file.file_name().unwrap().to_string_lossy().into_owned();
+            let started = Instant::now();
+            let (frames, first) = if is_video(&file) {
+                let Some(mut video) = crate::platform::Video::open(&file, (640, 360), false, 0.0) else {
+                    println!("{name}: cannot be read here");
+                    continue;
+                };
+                let first = video.next(0.0);
+                let mut frames = 1;
+                while video.next(0.0).is_some() {
+                    frames += 1;
+                }
+                // From the middle on.
+                let (at, _) = crate::platform::Video::open(&file, (640, 360), false, 1.0).unwrap().next(1.0).unwrap();
+                assert!((1.0..1.2).contains(&at), "{name}: {at}");
+                (frames, first.map(|f| f.1))
+            } else {
+                (1, crate::platform::decode_image(&file, 640))
+            };
+            let took = started.elapsed().as_secs_f64() * 1000.0 / frames as f64;
+            let Some((data, w, h)) = first else {
+                println!("{name}: cannot be read here");
+                continue;
+            };
+            let at = |x: u32, y: u32| [0, 1, 2].map(|i| data[((y * w + x) * 4 + i) as usize]);
+            let quarters = [at(w / 4, h / 4), at(w * 3 / 4, h / 4), at(w / 4, h * 3 / 4), at(w * 3 / 4, h * 3 / 4)];
+            println!("{name}: {w} x {h}, {frames} frames, {took:.1} ms each, {quarters:?}");
+            for (q, wanted) in quarters.iter().zip([[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]]) {
+                assert!(q.iter().zip(wanted).all(|(a, b): (&u8, u8)| a.abs_diff(b) < 70), "{name}: {quarters:?}");
+            }
+            assert!(w > h, "{name}");
+            // To its very edges, without a line of another colour.
+            assert!(at(0, h - 1)[2] > 150 && at(w - 1, 0)[1] > 150, "{name}: {:?} {:?}", at(0, h - 1), at(w - 1, 0));
+        }
     }
 }

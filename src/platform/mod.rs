@@ -87,14 +87,14 @@ pub use macos::{
 mod other;
 #[cfg(not(target_os = "macos"))]
 pub use other::{
-    Video, edit_keys, keep_awake,
+    edit_keys, keep_awake,
 };
 
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::{
-    Animation, DesktopShortcuts, FloatingWindow, GalleryWindow, HidDevice, SettingsWindow, ask_text, ask_to_notify, bring_forward, chinese_as, choose_media, confirm, decode_image, fahrenheit, fallback_faces, first_weekday, font_family, font_set, login_item,
+    Animation, DesktopShortcuts, FloatingWindow, GalleryWindow, HidDevice, SettingsWindow, Video, ask_text, ask_to_notify, bring_forward, chinese_as, choose_media, confirm, decode_image, fahrenheit, fallback_faces, first_weekday, font_family, font_set, login_item,
     notify, open_address, open_for_editing, play_sound, preferred_languages, program_path, screen_locked, set_login_item, system_dark, utc_offset,
 };
 
@@ -102,7 +102,7 @@ pub use linux::{
 pub mod windows;
 #[cfg(windows)]
 pub use windows::{
-    Animation, DesktopShortcuts, FloatingWindow, GalleryWindow, HidDevice, SettingsWindow, ask_text, ask_to_notify, bring_forward, chinese_as, choose_media, confirm, decode_image, fahrenheit, fallback_faces, first_weekday, font_family, font_set, local_offset, login_item,
+    Animation, DesktopShortcuts, FloatingWindow, GalleryWindow, HidDevice, SettingsWindow, Video, ask_text, ask_to_notify, bring_forward, chinese_as, choose_media, confirm, decode_image, fahrenheit, fallback_faces, first_weekday, font_family, font_set, local_offset, login_item,
     notify, open_address, open_for_editing, play_sound, preferred_languages, process_runs, program_path, screen_locked, set_login_item, system_dark, utc_offset,
 };
 

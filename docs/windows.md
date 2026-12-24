@@ -99,4 +99,9 @@ and the comments on top of the file say what there is to set.
   Microsoft YaHei.
 - Pictures in the media widget can be JPEG, PNG, BMP, TIFF and GIF, also
   animated, and HEIC, WebP and AVIF where their extensions from the Microsoft
-  Store are installed. Videos are not read. The widget of Codex threads stays empty.
+  Store are installed.
+- Videos can be MP4, MOV, MKV, AVI and WMV, and HEVC and WebM where their
+  extensions are installed. The CPU decodes them, at about half of one core for
+  1920 × 1080 at 30 frames a second; larger ones the GPU, which takes some of its
+  memory while they play.
+- The widget of Codex threads stays empty.

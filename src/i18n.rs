@@ -898,7 +898,7 @@ pub static EN: Strings = Strings {
     media_loading: "Loading…",
     media_not_found: "The folder or file is gone",
     media_nothing: "No pictures or videos here",
-    media_unsupported: "macOS cannot play these videos",
+    media_unsupported: if cfg!(windows) { "Windows cannot play these videos" } else { "macOS cannot play these videos" },
     media_unsupported_hint: "MP4 and MOV play",
     media_unreadable: "Cannot read these files",
 
@@ -1409,7 +1409,7 @@ pub static ZH_HANS: Strings = Strings {
     media_loading: "正在载入…",
     media_not_found: "找不到所选的文件夹或文件",
     media_nothing: "这里没有图片或视频",
-    media_unsupported: "macOS 播放不了这些视频",
+    media_unsupported: if cfg!(windows) { "Windows 播放不了这些视频" } else { "macOS 播放不了这些视频" },
     media_unsupported_hint: "MP4 和 MOV 可以播放",
     media_unreadable: "读不出这些文件",
 
@@ -1914,7 +1914,7 @@ pub static ZH_HANT: Strings = Strings {
     media_loading: "正在載入…",
     media_not_found: "找不到所選的資料夾或檔案",
     media_nothing: "這裡沒有圖片或影片",
-    media_unsupported: "macOS 播放不了這些影片",
+    media_unsupported: if cfg!(windows) { "Windows 播放不了這些影片" } else { "macOS 播放不了這些影片" },
     media_unsupported_hint: "MP4 和 MOV 可以播放",
     media_unreadable: "讀不出這些檔案",
 

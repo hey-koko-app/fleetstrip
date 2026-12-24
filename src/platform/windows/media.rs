@@ -1,20 +1,29 @@
 //! Pictures, read by Windows' own imaging component (WIC): JPEG, PNG, GIF,
 //! BMP, TIFF, and HEIC, WebP and AVIF where their extensions from the Store
-//! are installed. Animated GIFs are read frame by frame.
+//! are installed. Animated GIFs are read frame by frame. Videos by its Media
+//! Foundation, which decodes them and scales each frame to about the size it is
+//! drawn at.
 
 use super::wide;
 use std::cell::RefCell;
 use std::path::Path;
 use tiny_skia::{FilterQuality, IntSize, Pixmap, PixmapPaint, Transform};
-use windows::Win32::Foundation::GENERIC_READ;
+use windows::Win32::Foundation::{GENERIC_READ, HMODULE};
+use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+use windows::Win32::Graphics::Direct3D11::{D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Multithread};
 use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_ContainerFormatGif, GUID_ContainerFormatJpeg, GUID_ContainerFormatTiff, GUID_WICPixelFormat32bppPRGBA, IWICBitmapDecoder, IWICBitmapSource, IWICImagingFactory,
     IWICMetadataQueryReader, WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand,
 };
+use windows::Win32::Media::MediaFoundation::{
+    IMFDXGIDeviceManager, IMFMediaType, IMFSample, IMFSourceReader, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE, MF_MT_VIDEO_ROTATION,
+    MF_MT_MINIMUM_DISPLAY_APERTURE, MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SOURCE_READER_ALL_STREAMS, MF_SOURCE_READER_D3D_MANAGER, MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READERF_ENDOFSTREAM, MF_VERSION, MFCreateAttributes,
+    MFCreateDXGIDeviceManager, MFCreateMediaType, MFCreateSourceReaderFromURL, MFMediaType_Video, MFSTARTUP_LITE, MFShutdown, MFStartup, MFVideoFormat_RGB32, MFVideoInterlace_Progressive,
+};
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::Variant::{VT_UI1, VT_UI2, VT_UI4};
-use windows::core::PCWSTR;
+use windows::core::{GUID, Interface, PCWSTR};
 
 /// A frame: premultiplied RGBA, its width and its height.
 pub type Rgba = (Vec<u8>, u32, u32);
@@ -246,6 +255,180 @@ fn shrunk(p: &Pixmap, side: u32) -> Option<Rgba> {
     let mut out = Pixmap::new(w, h)?;
     out.draw_pixmap(0, 0, p.as_ref(), &PixmapPaint { quality: FilterQuality::Bicubic, ..Default::default() }, Transform::from_scale(k, k), None);
     Some((out.take(), w, h))
+}
+
+/// Media Foundation, for as long as this lives. Kept after what uses it.
+struct Foundation(bool);
+
+impl Foundation {
+    fn new() -> Self {
+        // SAFETY: undone as often as it is done.
+        Self(unsafe { MFStartup(MF_VERSION, MFSTARTUP_LITE) }.is_ok())
+    }
+}
+
+impl Drop for Foundation {
+    fn drop(&mut self) {
+        if self.0 {
+            // SAFETY: as above.
+            let _ = unsafe { MFShutdown() };
+        }
+    }
+}
+
+/// Units of 100 ns, which videos count time in, in a second.
+const TICKS: f64 = 1e7;
+const VIDEO: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
+
+/// Videos with more pixels than this are decoded by the GPU. Any other the CPU
+/// decodes easily, and the GPU's memory is left to those who need it.
+const LARGE: u32 = 1920 * 1200;
+
+/// A video file's frames, in order.
+pub struct Video {
+    reader: IMFSourceReader,
+    /// A frame's size as it comes.
+    size: (u32, u32),
+    _foundation: Foundation,
+    _com: Com,
+}
+
+/// Two numbers a media type has in one.
+fn pair(of: &IMFMediaType, key: &GUID) -> Option<(u32, u32)> {
+    // SAFETY: a valid key.
+    unsafe { of.GetUINT64(key) }.ok().map(|v| ((v >> 32) as u32, v as u32))
+}
+
+/// The size of a video's picture, less what its frames have beside it: 1080
+/// lines are often stored in 1088.
+fn picture_size(of: &IMFMediaType) -> Option<(u32, u32)> {
+    let whole = pair(of, &MF_MT_FRAME_SIZE).filter(|s| s.0 > 0 && s.1 > 0)?;
+    // An MFVideoArea: where the picture starts, in 8 bytes, its width and its height.
+    let mut area = [0u8; 16];
+    // SAFETY: as much room as said.
+    let known = unsafe { of.GetBlob(&MF_MT_MINIMUM_DISPLAY_APERTURE, &mut area, None) }.is_ok();
+    let number = |at: usize| u32::from_le_bytes([area[at], area[at + 1], area[at + 2], area[at + 3]]);
+    Some((number(8), number(12))).filter(|(w, h)| known && (1..=whole.0).contains(w) && (1..=whole.1).contains(h)).or(Some(whole))
+}
+
+/// The GPU, for Media Foundation to decode with.
+fn decoding_gpu() -> Option<IMFDXGIDeviceManager> {
+    // SAFETY: valid objects, and places for those made.
+    unsafe {
+        let mut device = None;
+        let how = D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+        D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, HMODULE::default(), how, None, D3D11_SDK_VERSION, Some(&mut device), None, None).ok()?;
+        let device = device?;
+        // It is used by threads of Media Foundation's own.
+        let _ = device.cast::<ID3D11Multithread>().ok()?.SetMultithreadProtected(true);
+        let (mut token, mut manager) = (0, None);
+        MFCreateDXGIDeviceManager(&mut token, &mut manager).ok()?;
+        let manager = manager?;
+        manager.ResetDevice(&device, token).ok()?;
+        Some(manager)
+    }
+}
+
+/// A reader of a file's video alone, decoded by `gpu` if there is one.
+fn video_reader(path: &Path, gpu: Option<&IMFDXGIDeviceManager>) -> Option<IMFSourceReader> {
+    // SAFETY: valid objects, and values of the kind each key takes.
+    unsafe {
+        let mut wishes = None;
+        MFCreateAttributes(&mut wishes, 3).ok()?;
+        let wishes = wishes?;
+        // The reader is to turn frames into RGB, and to scale them.
+        wishes.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1).ok()?;
+        if let Some(gpu) = gpu {
+            wishes.SetUnknown(&MF_SOURCE_READER_D3D_MANAGER, gpu).ok()?;
+            wishes.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1).ok()?;
+        }
+        let reader = MFCreateSourceReaderFromURL(PCWSTR(wide(path).as_ptr()), &wishes).ok()?;
+        reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false).ok()?;
+        reader.SetStreamSelection(VIDEO, true).ok()?;
+        Some(reader)
+    }
+}
+
+impl Video {
+    /// Opens a video to read its frames from `from` seconds into it, at about
+    /// `size` pixels: large enough to fill it, or (`fit`) to fit in it, never
+    /// larger than the video's own. None if Windows cannot read it.
+    pub fn open(path: &Path, size: (u32, u32), fit: bool, from: f64) -> Option<Video> {
+        let (com, foundation) = (Com::new(), Foundation::new());
+        // SAFETY: valid objects, keys and values of the kind each key takes.
+        unsafe {
+            let mut reader = video_reader(path, None)?;
+            let native = reader.GetNativeMediaType(VIDEO, 0).ok()?;
+            let (nw, nh) = picture_size(&native)?;
+            if nw * nh > LARGE {
+                if let Some(faster) = decoding_gpu().and_then(|gpu| video_reader(path, Some(&gpu))) {
+                    reader = faster;
+                }
+            }
+            // Pixels may be wider than high, or the other way round.
+            let (px, py) = pair(&native, &MF_MT_PIXEL_ASPECT_RATIO).filter(|p| p.0 > 0 && p.1 > 0).unwrap_or((1, 1));
+            let (nw, nh) = (nw as f64 * px as f64 / py as f64, nh as f64);
+            // Turned upright, as the file says, by the reader: it is asked for frames that need no turning.
+            let turned = matches!(native.GetUINT32(&MF_MT_VIDEO_ROTATION), Ok(90 | 270));
+            let (nw, nh) = if turned { (nh, nw) } else { (nw, nh) };
+            // Never larger than it is.
+            let (w, h) = (size.0 as f64, size.1 as f64);
+            let k = if fit { (w / nw).min(h / nh) } else { (w / nw).max(h / nh) }.min(1.0);
+            let even = |v: f64| (((v * k) / 2.0).round().max(1.0) * 2.0) as u32;
+            let (w, h) = (even(nw), even(nh));
+
+            let wanted = MFCreateMediaType().ok()?;
+            wanted.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video).ok()?;
+            wanted.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32).ok()?;
+            wanted.SetUINT64(&MF_MT_FRAME_SIZE, (w as u64) << 32 | h as u64).ok()?;
+            wanted.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, 1 << 32 | 1).ok()?;
+            wanted.SetUINT32(&MF_MT_VIDEO_ROTATION, 0).ok()?;
+            wanted.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32).ok()?;
+            // Rows from the top down.
+            wanted.SetUINT32(&MF_MT_DEFAULT_STRIDE, w * 4).ok()?;
+            reader.SetCurrentMediaType(VIDEO, None, &wanted).ok()?;
+            // It goes on from the key frame before.
+            if from > 0.0 && from.is_finite() {
+                reader.SetCurrentPosition(&GUID::zeroed(), &PROPVARIANT::from((from * TICKS) as i64)).ok()?;
+            }
+            Some(Video { reader, size: (w, h), _foundation: foundation, _com: com })
+        }
+    }
+
+    /// The first frame shown at or after `from` seconds, upright, and its time;
+    /// the ones before it are passed over. None at the end.
+    pub fn next(&mut self, from: f64) -> Option<(f64, Rgba)> {
+        loop {
+            let (mut told, mut at, mut sample) = (0, 0, None);
+            // SAFETY: places for each of what it gives.
+            unsafe { self.reader.ReadSample(VIDEO, 0, None, Some(&mut told), Some(&mut at), Some(&mut sample)) }.ok()?;
+            if told & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
+                return None;
+            }
+            let at = at as f64 / TICKS;
+            // There may be none yet, as after a change of the stream.
+            let Some(sample) = sample.filter(|_| at >= from) else { continue };
+            return Some((at, self.pixels(&sample)?));
+        }
+    }
+
+    /// A frame as RGBA, as it comes.
+    fn pixels(&self, sample: &IMFSample) -> Option<Rgba> {
+        let (w, h) = self.size;
+        let whole = w as usize * h as usize * 4;
+        // SAFETY: locked, the buffer has as many bytes as it says; it is unlocked after they are copied.
+        unsafe {
+            let buffer = sample.ConvertToContiguousBuffer().ok()?;
+            let (mut data, mut long) = (std::ptr::null_mut(), 0);
+            buffer.Lock(&mut data, None, Some(&mut long)).ok()?;
+            let out = (!data.is_null() && long as usize >= whole).then(|| {
+                let bgrx = std::slice::from_raw_parts(data, whole);
+                bgrx.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect()
+            });
+            let _ = buffer.Unlock();
+            Some((out?, w, h))
+        }
+    }
 }
 
 #[cfg(test)]

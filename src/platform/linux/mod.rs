@@ -241,3 +241,16 @@ impl DesktopShortcuts {
         Self
     }
 }
+
+/// Videos are read on macOS and Windows only, for now.
+pub struct Video;
+
+impl Video {
+    pub fn open(_path: &Path, _size: (u32, u32), _fit: bool, _from: f64) -> Option<Video> {
+        None
+    }
+
+    pub fn next(&mut self, _from: f64) -> Option<(f64, (Vec<u8>, u32, u32))> {
+        None
+    }
+}
