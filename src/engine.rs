@@ -459,7 +459,7 @@ const WAVE_FRAME: Duration = Duration::from_millis(200);
 /// About how long it takes to encode a picture that moves.
 const ENCODING: Duration = Duration::from_millis(4);
 /// How often it is looked which panels are plugged in.
-const LOOK: Duration = Duration::from_secs(2);
+const LOOK: Duration = Duration::from_secs(5);
 /// How long the picture of a desktop left takes to go as the new one comes in.
 const SLIDE: Duration = Duration::from_millis(700);
 /// The time between pictures while widgets of the layout being edited slide:
