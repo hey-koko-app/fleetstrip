@@ -62,6 +62,7 @@ for f in $out/widget-*.png; do
 done
 cargo run --release --example make-icon -- $out/FleetStrip.iconset
 cwebp -quiet -lossless -z 9 $out/FleetStrip.iconset/icon_128x128@2x.png -o docs/images/icon.webp
+cargo run --release --example make-icon -- packaging/windows/fleetstrip.ico
 ```
 
 A new widget gets its pictures from the same loop. It is drawn at 4 × 2 unless
