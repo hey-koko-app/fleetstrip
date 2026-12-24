@@ -598,7 +598,7 @@ const HEADER: &str = "\
 # FleetStrip settings. Changes apply a few seconds after saving.
 #
 # language    auto (match the system), en, zh-Hans, zh-Hant
-# appearance  auto (match the system), light, dark
+# appearance  auto (match the system; on Linux without a desktop, dark), light, dark
 # current_desktop  the desktop shown, by name: chosen in the menu, by swiping on the floating window,
 #             or with the command fleetstrip desktop
 #

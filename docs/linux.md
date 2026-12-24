@@ -118,6 +118,26 @@ sudo udevadm control --reload           # the panel is root's again once plugged
 rm -r ~/.config/fleetstrip              # the settings
 ```
 
+## Appearance, language and region
+
+- `appearance = "auto"` follows the desktop, light or dark, while your user is
+  logged in to one that tells programs which, as GNOME and KDE do. Without a
+  desktop it is dark.
+- The language, the day weeks start on and the unit of temperatures come from the
+  system's locale, as `locale` lists it. To have others for FleetStrip alone, such
+  as weeks from Monday on a system in American English, run
+  `systemctl --user edit fleetstrip`, add these lines, and restart the service with
+  `systemctl --user restart fleetstrip`:
+
+  ```ini
+  [Service]
+  Environment=LC_TIME=en_GB.UTF-8
+  ```
+
+  The locale has to be installed (`locale -a` lists those that are); weeks start
+  on Monday where it is not. `systemctl --user revert fleetstrip` takes the lines
+  away again.
+
 ## What is read, and what is not yet
 
 - CPU, memory, network, disks, temperatures and fans come from `/proc` and

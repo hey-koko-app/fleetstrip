@@ -1,5 +1,5 @@
 //! What Linux has: fonts by fontconfig, HID devices by hidraw, the language
-//! and region by the environment.
+//! and region by the environment, the appearance by the desktop's portal.
 
 mod fonts;
 mod heif;
@@ -14,6 +14,8 @@ use crate::config::WindowSettings;
 use crate::floating::Event;
 use crate::platform::LoginItem;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 
 /// Chinese characters are not converted yet.
 pub fn chinese_as(_text: &str, _traditional: bool) -> Option<String> {
@@ -37,7 +39,7 @@ pub fn utc_offset(zone: &str, unix: i64) -> Option<i32> {
     if !known || zone.contains("..") {
         return None;
     }
-    let out = std::process::Command::new("date").env("TZ", zone).args(["-d", &format!("@{unix}"), "+%z"]).output().ok()?;
+    let out = Command::new("date").env("TZ", zone).args(["-d", &format!("@{unix}"), "+%z"]).output().ok()?;
     let text = String::from_utf8(out.stdout).ok()?;
     let z = text.trim();
     let sign = if z.starts_with('-') { -1 } else { 1 };
@@ -45,25 +47,65 @@ pub fn utc_offset(zone: &str, unix: i64) -> Option<i32> {
     Some(sign * (h * 3600 + m * 60))
 }
 
-/// The day weeks start on: Monday, as ISO 8601 has it, until the system is asked.
-pub fn first_weekday() -> u32 {
-    1
+/// The locale for one kind of thing, such as LC_TIME for dates: "en_US.UTF-8".
+fn locale_for(kind: &str) -> Option<String> {
+    ["LC_ALL", kind, "LANG"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
 }
 
+/// The day weeks start on, 0 for Sunday, as the locale for dates has it. Monday,
+/// as ISO 8601 has it, where that is of no region ("C") or not installed.
+pub fn first_weekday() -> u32 {
+    // The environment stays the same while FleetStrip runs.
+    static DAY: OnceLock<u32> = OnceLock::new();
+    let ask = || {
+        locale_for("LC_TIME").filter(|l| !["C", "POSIX"].contains(&l.split('.').next().unwrap_or("")))?;
+        let out = Command::new("locale").args(["first_weekday", "week-1stday"]).output().ok()?;
+        // It complains of a locale not installed, and answers for "C".
+        out.stderr.is_empty().then(|| weekday(&String::from_utf8_lossy(&out.stdout)))?
+    };
+    *DAY.get_or_init(|| ask().unwrap_or(1))
+}
+
+/// The day weeks start on, from what `locale` says of it: which day of the week
+/// that is, counted from 1, and the date of one that counts as day 1.
+fn weekday(said: &str) -> Option<u32> {
+    let mut lines = said.lines().map(str::trim);
+    let first: u32 = lines.next()?.parse().ok().filter(|n| (1..=7).contains(n))?;
+    let day_one = match lines.next()? {
+        "19971130" => 0, // a Sunday
+        "19971201" => 1,
+        _ => return None,
+    };
+    Some((day_one + first - 1) % 7)
+}
+
+/// Whether the desktop is dark, which its portal tells programs. Also dark
+/// without a desktop to go by, as on a machine nobody is logged in to.
 pub fn system_dark() -> bool {
-    false
+    let out = Command::new("busctl")
+        // A portal that does not run is not started: there is no desktop then.
+        .args(["--user", "--auto-start=no", "--timeout=1", "call", "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop"])
+        .args(["org.freedesktop.portal.Settings", "Read", "ss", "org.freedesktop.appearance", "color-scheme"])
+        .stdin(Stdio::null())
+        .output();
+    match out {
+        Ok(out) if out.status.success() => prefers_dark(&String::from_utf8_lossy(&out.stdout)),
+        _ => true,
+    }
+}
+
+/// From the portal's answer, such as "v v u 1": 1 is dark, 2 light, and 0 no
+/// preference, which desktops show as light.
+fn prefers_dark(answer: &str) -> bool {
+    answer.trim_end().ends_with("u 1")
 }
 
 pub fn screen_locked() -> bool {
     false
 }
 
-/// From LC_ALL or LANG, for example "en_US.UTF-8".
 pub fn fahrenheit() -> bool {
-    ["LC_ALL", "LC_MEASUREMENT", "LANG"]
-        .iter()
-        .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
-        .is_some_and(|v| crate::platform::fahrenheit_region(&v))
+    locale_for("LC_MEASUREMENT").is_some_and(|v| crate::platform::fahrenheit_region(&v))
 }
 
 /// The program a process runs.
@@ -72,7 +114,7 @@ pub fn program_path(pid: i32) -> Option<PathBuf> {
 }
 
 pub fn open_for_editing(path: &Path) {
-    let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+    let _ = Command::new("xdg-open").arg(path).spawn();
 }
 
 /// No floating window here: `floating::SUPPORTED` is false.
@@ -209,5 +251,26 @@ pub struct DesktopShortcuts;
 impl DesktopShortcuts {
     pub fn new(_on_press: impl Fn(i32) + 'static) -> Self {
         Self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn weeks_start_as_the_locale_says() {
+        // en_US, en_GB, and one that counts from a Monday.
+        assert_eq!(weekday("1\n19971130\n"), Some(0));
+        assert_eq!(weekday("2\n19971130\n"), Some(1));
+        assert_eq!(weekday("1\n19971201\n"), Some(1));
+        assert_eq!(weekday("7\n19971130\n"), Some(6));
+        assert_eq!((weekday(""), weekday("0\n19971130\n"), weekday("1\n\n")), (None, None, None));
+    }
+
+    #[test]
+    fn a_desktop_says_whether_it_is_dark() {
+        assert!(prefers_dark("v v u 1\n"));
+        assert!(!prefers_dark("v v u 2\n") && !prefers_dark("v v u 0\n") && !prefers_dark(""));
     }
 }
