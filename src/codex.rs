@@ -330,12 +330,7 @@ impl Threads {
 /// Brings the Codex app to the front, at the thread.
 pub fn bring_forward(s: &Session) {
     let id: String = s.id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
-    let url = format!("codex://threads/{id}");
-    std::thread::spawn(move || {
-        if let Err(e) = Command::new("/usr/bin/open").arg(&url).status() {
-            eprintln!("FleetStrip: cannot open {url}: {e}");
-        }
-    });
+    crate::platform::open_address(&format!("codex://threads/{id}"));
 }
 
 #[cfg(test)]

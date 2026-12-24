@@ -220,3 +220,24 @@ impl Animation {
         None
     }
 }
+
+/// Nothing is clicked here: there is no floating window.
+pub fn bring_forward(_pid: i32, _folder: Option<&str>) {}
+
+pub fn open_address(_address: &str) {}
+
+/// No notifications or sounds.
+pub fn ask_to_notify() {}
+
+pub fn notify(_title: &str, _body: &str) {}
+
+pub fn play_sound() {}
+
+/// No keyboard shortcuts: there is no menu either.
+pub struct DesktopShortcuts;
+
+impl DesktopShortcuts {
+    pub fn new(_on_press: impl Fn(i32) + 'static) -> Self {
+        Self
+    }
+}

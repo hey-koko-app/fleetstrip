@@ -2,6 +2,8 @@
 //! them, and the language, region and colours the user set.
 
 pub mod floating;
+mod alerts;
+mod apps;
 mod dialogs;
 mod fonts;
 mod gallery;
@@ -9,7 +11,10 @@ mod hid;
 mod media;
 pub mod quit;
 pub mod settings_window;
+mod shortcuts;
 
+pub use alerts::{ask_to_notify, notify, play_sound};
+pub use apps::{bring_forward, open_address};
 pub use dialogs::{ask_text, choose_media, confirm};
 pub use floating::FloatingWindow;
 pub use fonts::{fallback_faces, font_family, font_set};
@@ -17,6 +22,7 @@ pub use gallery::GalleryWindow;
 pub use hid::HidDevice;
 pub use media::{Animation, decode_image};
 pub use settings_window::SettingsWindow;
+pub use shortcuts::DesktopShortcuts;
 
 use crate::platform::LoginItem;
 use std::ffi::{CStr, c_void};

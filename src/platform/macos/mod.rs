@@ -480,7 +480,7 @@ pub fn program_path(pid: i32) -> Option<PathBuf> {
 /// The app a process runs in: the bundle of the first process, from it up
 /// through its parents, that lives inside one. A helper app inside another
 /// app's bundle counts as that app.
-pub fn host_app(pid: i32) -> Option<PathBuf> {
+fn host_app(pid: i32) -> Option<PathBuf> {
     let mut pid = pid;
     for _ in 0..16 {
         if pid <= 1 {
@@ -501,6 +501,28 @@ pub fn host_app(pid: i32) -> Option<PathBuf> {
         pid = info.pbi_ppid as i32;
     }
     None
+}
+
+/// Brings the app forward that the process `pid` runs in; an editor with its window for `folder`.
+pub fn bring_forward(pid: i32, folder: Option<&str>) {
+    let Some(app) = host_app(pid) else { return };
+    let mut open = std::process::Command::new("/usr/bin/open");
+    open.arg("-a").arg(&app).args(folder);
+    std::thread::spawn(move || {
+        if let Err(e) = open.status() {
+            eprintln!("FleetStrip: cannot bring {} forward: {e}", app.display());
+        }
+    });
+}
+
+/// Opens an address with the app that is for it.
+pub fn open_address(address: &str) {
+    let address = address.to_string();
+    std::thread::spawn(move || {
+        if let Err(e) = std::process::Command::new("/usr/bin/open").arg(&address).status() {
+            eprintln!("FleetStrip: cannot open {address}: {e}");
+        }
+    });
 }
 
 /// Notifications need the app's bundle; run as a bare command there is none.

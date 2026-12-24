@@ -7,7 +7,7 @@ use super::dialogs::{fonts, with_themes};
 use super::floating::{Screen, is_visible, show};
 use super::fonts::{chinese_in_use, latin_in_use};
 use super::{text, wide};
-use crate::config::{Appearance, BRIGHTNESS_MIN, Language, Orientation, RotationSettings, WindowKind, WindowSettings};
+use crate::config::{Appearance, BRIGHTNESS_MIN, Language, Orientation, ReplySettings, RotationSettings, WindowKind, WindowSettings};
 use crate::engine::{self, Status};
 use crate::i18n::{Lang, Strings};
 use crate::platform::{self, LoginItem};
@@ -220,6 +220,22 @@ impl Form<'_> {
         window
     }
 
+    /// The two checkboxes for what happens when a session replies, a label before the first.
+    fn replies(&mut self, label: &str, notify: &str, sound: &str, change: fn(ReplySettings) -> Change, t: &Strings) -> [HWND; 2] {
+        self.label(label, t);
+        let boxes = [notify, sound].map(|title| {
+            let window = self.control("BUTTON", title, BS_AUTOCHECKBOX as u32 | WS_TABSTOP, (MARGIN + LABELS, self.y, CONTROLS, HEIGHT));
+            self.next(LINE - 4.0);
+            window
+        });
+        for window in boxes {
+            let on_change = self.on_change.clone();
+            self.on(window, 0, move || on_change(change(ReplySettings { notify: is_on(boxes[0]), sound: is_on(boxes[1]) })));
+        }
+        self.next(GROUP);
+        boxes
+    }
+
     fn button(&mut self, title: &str, change: Change) {
         let window = self.control("BUTTON", title, WS_TABSTOP, (MARGIN + LABELS, self.y, CONTROL, BUTTON));
         let on_change = self.on_change.clone();
@@ -379,6 +395,9 @@ struct Contents {
     window_opacity: Choice<u32>,
     rotation: Choice<u32>,
     desktops: Rc<Desktops>,
+    /// Whether to notify, and to play a sound, when a session replies.
+    claude: [HWND; 2],
+    codex: [HWND; 2],
 }
 
 impl Drop for Contents {
@@ -554,6 +573,10 @@ impl Contents {
         f.note(t.desktops_note, 34.0);
         tallest = tallest.max(f.y);
 
+        let mut f = Form { page: form(t.settings_notifications), k: scale, font, y: MARGIN, on_change, acts: &mut acts, number: &number };
+        let claude = f.replies(t.claude_code, t.claude_notify, t.claude_sound, Change::Claude, t);
+        let codex = f.replies(t.codex, t.codex_notify, t.codex_sound, Change::Codex, t);
+
         // The tabs go round the pages, and the window round the tabs.
         let mut r = RECT { left: 0, top: 0, right: px(2.0 * MARGIN + LABELS + CONTROLS), bottom: px(tallest + MARGIN - 6.0) };
         let (w, h) = (r.right, r.bottom);
@@ -591,6 +614,8 @@ impl Contents {
             window_opacity,
             rotation,
             desktops,
+            claude,
+            codex,
         }
     }
 
@@ -633,6 +658,10 @@ impl Contents {
             self.rotation.select(&s.rotation);
         }
         self.desktops.show(s);
+        for (boxes, replies) in [(self.claude, s.claude), (self.codex, s.codex)] {
+            check(boxes[0], replies.notify);
+            check(boxes[1], replies.sound);
+        }
     }
 
     fn show_brightness(&self, percent: u32) {
@@ -1018,6 +1047,10 @@ mod tests {
         choose(2, c.window.window, 2);
         choose(2, c.window_opacity.window, 1);
         assert_eq!(took(), [Change::Window(WindowKind::Square), Change::WindowOpacity(75)]);
+
+        check(c.codex[1], true);
+        tells(4, c.codex[1], 0);
+        assert_eq!(took(), [Change::Codex(ReplySettings { notify: false, sound: true })]);
 
         // The desktops: which take turns, their order, and names but for FleetStrip's own.
         let d = &c.desktops;

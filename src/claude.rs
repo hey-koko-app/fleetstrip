@@ -63,8 +63,14 @@ pub struct Session {
 impl Session {
     /// The last part of its folder.
     pub fn folder(&self) -> &str {
-        self.cwd.trim_end_matches('/').rsplit('/').next().unwrap_or(&self.cwd)
+        last_folder(&self.cwd)
     }
+}
+
+/// The last part of a folder's path, as the system writes paths.
+pub fn last_folder(path: &str) -> &str {
+    let apart = |c: char| c == '/' || cfg!(windows) && c == '\\';
+    path.trim_end_matches(apart).rsplit(apart).next().unwrap_or(path)
 }
 
 /// One of Claude Code's session files, as far as it is used here.
@@ -151,17 +157,8 @@ fn sessions_dir() -> Option<PathBuf> {
 /// Brings the app a session runs in to the front: for an editor, the window
 /// with the session's folder.
 pub fn bring_forward(s: &Session) {
-    let Some(app) = crate::platform::host_app(s.pid) else { return };
-    let mut open = std::process::Command::new("/usr/bin/open");
-    open.arg("-a").arg(&app);
-    if matches!(s.source, Source::VsCode | Source::JetBrains) && !s.cwd.is_empty() {
-        open.arg(&s.cwd);
-    }
-    std::thread::spawn(move || {
-        if let Err(e) = open.status() {
-            eprintln!("FleetStrip: cannot bring {} forward: {e}", app.display());
-        }
-    });
+    let editor = matches!(s.source, Source::VsCode | Source::JetBrains) && !s.cwd.is_empty();
+    crate::platform::bring_forward(s.pid, editor.then_some(s.cwd.as_str()));
 }
 
 /// How long a reply stays new, in milliseconds.

@@ -31,8 +31,10 @@ of a picture, a panel can stop answering until it is unplugged. Logging out lets
 the picture on its way finish, too.
 
 To remove FleetStrip, turn off **Start at login** in its settings if it is on,
-quit it, and delete the program and `%APPDATA%\FleetStrip`; it writes nothing
-else.
+quit it, and delete the program and `%APPDATA%\FleetStrip`. Once a notification
+was turned on, Windows also knows its name and icon by the registry key
+`HKEY_CURRENT_USER\Software\Classes\AppUserModelId\io.github.hey-koko-app.fleetstrip`,
+which can go too. It writes nothing else.
 
 To build it on a Mac instead, with
 [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) on the `PATH`:
@@ -62,6 +64,11 @@ to drag its widgets about; the + on its corner opens the gallery to add others,
 and a right-click has the rest. It works as the [guide](guide.md#editing-a-layout)
 tells of the Mac.
 
+## Keyboard shortcuts
+
+**Ctrl+Alt+Win+←** and **→** go to the desktop before and the next one, whichever
+program is in front.
+
 ## The settings
 
 **Settings…** in the menu opens a window with the [settings the guide tells
@@ -73,7 +80,6 @@ of](guide.md#the-settings-window), but for these differences:
   again after moving it.
 - In the list of desktops, choose one, and the buttons under the list move,
   rename or delete it.
-- There is no Notifications tab, as there are no notifications or sounds yet.
 
 Machines and a few more settings are in `%APPDATA%\FleetStrip\settings.toml`,
 which **Edit Settings File…** opens. Changes apply a few seconds after saving,
@@ -93,5 +99,4 @@ and the comments on top of the file say what there is to set.
   Microsoft YaHei.
 - Pictures in the media widget can be JPEG, PNG, BMP, TIFF and GIF, also
   animated, and HEIC, WebP and AVIF where their extensions from the Microsoft
-  Store are installed. Videos are not read. There are no notifications or sounds, and the widget of Codex threads
-  stays empty.
+  Store are installed. Videos are not read. The widget of Codex threads stays empty.

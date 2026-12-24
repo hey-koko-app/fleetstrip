@@ -79,7 +79,7 @@ pub use macos::shortcuts::DesktopShortcuts;
 pub use macos::video::{Animation, Video};
 #[cfg(target_os = "macos")]
 pub use macos::{
-    ask_text, ask_to_notify, bold_menu_text, chinese_as, confirm, choose_media, decode_image, edit_keys, fahrenheit, fallback_faces, first_weekday, font_family, font_set, host_app, keep_awake, login_item, notify,
+    ask_text, ask_to_notify, bold_menu_text, bring_forward, chinese_as, confirm, choose_media, decode_image, edit_keys, fahrenheit, fallback_faces, first_weekday, font_family, font_set, keep_awake, login_item, notify, open_address,
     open_for_editing, play_sound, preferred_languages, program_path, screen_locked, set_login_item, system_dark, utc_offset,
 };
 
@@ -87,23 +87,23 @@ pub use macos::{
 mod other;
 #[cfg(not(target_os = "macos"))]
 pub use other::{
-    DesktopShortcuts, Video, ask_to_notify, edit_keys, host_app, keep_awake, notify, play_sound,
+    Video, edit_keys, keep_awake,
 };
 
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::{
-    Animation, FloatingWindow, GalleryWindow, HidDevice, SettingsWindow, ask_text, chinese_as, choose_media, confirm, decode_image, fahrenheit, fallback_faces, first_weekday, font_family, font_set, login_item,
-    open_for_editing, preferred_languages, program_path, screen_locked, set_login_item, system_dark, utc_offset,
+    Animation, DesktopShortcuts, FloatingWindow, GalleryWindow, HidDevice, SettingsWindow, ask_text, ask_to_notify, bring_forward, chinese_as, choose_media, confirm, decode_image, fahrenheit, fallback_faces, first_weekday, font_family, font_set, login_item,
+    notify, open_address, open_for_editing, play_sound, preferred_languages, program_path, screen_locked, set_login_item, system_dark, utc_offset,
 };
 
 #[cfg(windows)]
 pub mod windows;
 #[cfg(windows)]
 pub use windows::{
-    Animation, FloatingWindow, GalleryWindow, HidDevice, SettingsWindow, ask_text, chinese_as, choose_media, confirm, decode_image, fahrenheit, fallback_faces, first_weekday, font_family, font_set, local_offset, login_item,
-    open_for_editing, preferred_languages, process_runs, program_path, screen_locked, set_login_item, system_dark, utc_offset,
+    Animation, DesktopShortcuts, FloatingWindow, GalleryWindow, HidDevice, SettingsWindow, ask_text, ask_to_notify, bring_forward, chinese_as, choose_media, confirm, decode_image, fahrenheit, fallback_faces, first_weekday, font_family, font_set, local_offset, login_item,
+    notify, open_address, open_for_editing, play_sound, preferred_languages, process_runs, program_path, screen_locked, set_login_item, system_dark, utc_offset,
 };
 
 /// A program to run in the background. Windows would open a console window for it.

@@ -40,6 +40,12 @@ enum UserEvent {
     Quit,
 }
 
+/// The menu's text for going to the desktop before or after, with the keys for
+/// it where the menu does not write them by itself, as `platform::DesktopShortcuts` has them.
+fn with_keys(text: &str, arrow: &str) -> String {
+    if cfg!(windows) { format!("{text}\tCtrl+Alt+Win+{arrow}") } else { text.to_string() }
+}
+
 fn tray_icon(ok: bool) -> Option<Icon> {
     #[cfg(target_os = "macos")]
     let (rgba, w, h) = icon::tray(ok);
@@ -88,8 +94,8 @@ impl Items {
             desktop: Submenu::new(t.desktop, true),
             desktop_items: Vec::new(),
             desktop_made: (Vec::new(), String::new()),
-            previous_desktop: MenuItem::new(t.previous_desktop, true, arrow(Code::ArrowLeft)),
-            next_desktop: MenuItem::new(t.next_desktop, true, arrow(Code::ArrowRight)),
+            previous_desktop: MenuItem::new(with_keys(t.previous_desktop, "←"), true, arrow(Code::ArrowLeft)),
+            next_desktop: MenuItem::new(with_keys(t.next_desktop, "→"), true, arrow(Code::ArrowRight)),
             // A new desktop opens in the editor.
             new_desktop: MenuItem::new(t.new_desktop, editor::SUPPORTED, None),
             window: CheckMenuItem::new(t.floating_window, true, false, None),
@@ -135,8 +141,8 @@ impl Items {
         }
         self.panels.set_text(t.panel_used);
         self.desktop.set_text(t.desktop);
-        self.previous_desktop.set_text(t.previous_desktop);
-        self.next_desktop.set_text(t.next_desktop);
+        self.previous_desktop.set_text(with_keys(t.previous_desktop, "←"));
+        self.next_desktop.set_text(with_keys(t.next_desktop, "→"));
         self.new_desktop.set_text(t.new_desktop);
         self.window.set_text(t.floating_window);
         self.settings.set_text(t.settings);
