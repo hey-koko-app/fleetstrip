@@ -260,10 +260,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
     if !demo {
         canvas.set_fonts(&settings.font);
     }
-    // The first picture or frame of each media widget, read now.
+    // The first picture or frame of each media widget, read now, for a panel in its pixels.
+    let media_scale = if pixels.is_some() { canvas.scale() } else { 1.0 };
     let media: crate::media::Book = crate::layout::arrange(board, &items)
         .into_iter()
-        .filter_map(|(p, r)| crate::media::Want::of(&p.widget, r))
+        .filter_map(|(p, r)| crate::media::Want::of(&p.widget, r, media_scale))
         .map(|w| {
             let made_up = (demo && w.path.is_empty()).then(|| demo_picture(w.size)).flatten();
             let still = match made_up {
@@ -293,6 +294,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         codex_usage: &codex_usage,
         codex_tokens: Some(&codex_tokens),
         media: &media,
+        media_scale,
         zones: &zones,
         // Sample pictures start weeks as people of their language mostly do.
         week_start: if demo { sample.week_start() } else { platform::first_weekday() },
@@ -327,7 +329,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     canvas.pixmap.save_png(out).map_err(|e| format!("{out}: {e}"))?;
     let t = Instant::now();
     let (rgba, w, h) = output::orient(&canvas.pixmap, false, false, canvas.pixmap.height());
-    let jpeg = output::jpeg(&rgba, w, h, output::Chroma::Full).map(|j| j.len()).unwrap_or(0);
+    let jpeg = output::jpeg(&rgba, w, h, output::Chroma::Full, crate::panel::MAX_JPEG).map(|j| j.len()).unwrap_or(0);
     println!(
         "{w}x{h}, JPEG {jpeg} bytes; draw {:.1} ms first, {:.1} ms cached; encode {:.1} ms",
         first.as_secs_f64() * 1e3,
@@ -416,7 +418,7 @@ impl Sample {
         let mut canvas = Canvas::scaled((r.max_x() + MARGIN).round() as u32, (r.max_y() + MARGIN).round() as u32, scale)?;
         canvas.set_theme(Theme::get(look.mode));
         canvas.set_fonts(&look.font);
-        let media: crate::media::Book = crate::media::Want::of(&widget, r)
+        let media: crate::media::Book = crate::media::Want::of(&widget, r, 1.0)
             .and_then(|w| {
                 let picture = demo_picture(w.size)?;
                 Some((w, crate::media::Showing { frame: Some(std::sync::Arc::new(picture)), ..Default::default() }))
@@ -444,6 +446,7 @@ impl Sample {
             codex_usage: &self.codex_usage,
             codex_tokens: Some(&self.codex_tokens),
             media: &media,
+            media_scale: 1.0,
             zones: &self.zones,
             week_start: self.week_start(),
         };

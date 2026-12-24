@@ -165,7 +165,7 @@ orientation = "horizontal"   # horizontal, vertical
 rotate_180 = false
 output_height = 400          # of the 11.3" panel only; others take their own height
 brightness = 90              # 10 to 100 percent
-smooth_video = true          # false: videos at 10 frames a second, colour kept sharp
+smooth_video = true          # false: videos at 10 frames a second (20 on 1280 × 480), colour kept sharp
 
 [[panels]]             # one per panel known; FleetStrip adds them
 id = "0416:5302"
@@ -266,7 +266,8 @@ one for a folder of photos.
   the floating window (a mouse's wheel works too): fingers to the left, or the
   wheel turned down, for the next one. The old picture moves
   aside and fades as the new one comes in (from the right for the next
-  desktop, from the left for the one before), at 25 pictures a second, and the
+  desktop, from the left for the one before), at 25 pictures a second (40 on
+  the 1280 × 480 panel), and the
   new desktop's name shows at the bottom for a moment, with a dot for each
   desktop.
 - **Take turns**: in the settings window's **Desktops** tab, have the desktops
@@ -490,17 +491,18 @@ size = [8, 4]
   pace.
 - **Videos** are read by macOS too, with AVFoundation (MP4, MOV, M4V; H.264,
   HEVC, ProRes and the rest macOS plays), decoded in hardware, scaled to the
-  widget and turned upright. They play to their end at 20 frames a second, at
+  widget and turned upright. They play to their end at 20 frames a second (30 on
+  the 1280 × 480 panel), at
   the widget's speed and without sound; a video alone plays over and over.
 - Formats macOS does not play (MKV, WebM, AVI and the like) are passed over:
   convert them to MP4 to show them.
 
-While a picture moves, the panel and the window are drawn 20 times a second
-instead of once, and the panel's pictures keep colour at half resolution
+While a picture moves, the panel and the window are drawn 20 times a second (30
+with the 1280 × 480 panel) instead of once, and the panel's pictures keep colour at half resolution
 (JPEG 4:2:0), which the panel decodes twice as fast: coloured text softens a
 little until the picture stands still again. With `smooth_video = false` in
-`[display]`, colour stays at full resolution and pictures move 10 times a
-second.
+`[display]`, colour stays at full resolution and pictures move 10 (20)
+times a second.
 
 ### Weather
 

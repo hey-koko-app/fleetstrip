@@ -254,9 +254,14 @@ impl Canvas {
     /// A canvas for a layout of `units`, of exactly `pixels`: for a panel, which
     /// takes no other size, and whose shape the layout's units only come near to.
     pub fn sized(units: (u32, u32), pixels: (u32, u32)) -> Result<Self, String> {
+        Self::made(units, pixels, Self::scale_for(units, pixels))
+    }
+
+    /// The pixels per unit of a canvas for `units` of exactly `pixels`.
+    pub fn scale_for(units: (u32, u32), pixels: (u32, u32)) -> f32 {
         let across = pixels.0 as f32 / units.0.max(1) as f32;
         let down = pixels.1 as f32 / units.1.max(1) as f32;
-        Self::made(units, pixels, across.min(down))
+        across.min(down)
     }
 
     fn made((width, height): (u32, u32), (w, h): (u32, u32), scale: f32) -> Result<Self, String> {
@@ -770,7 +775,9 @@ impl Canvas {
         let (x, y) = (r.x + (r.w - w) / 2.0, r.y + (r.h - h) / 2.0);
         let shape = if fit.inside() { Rect::new(x, y, w, h) } else { r };
         // One pixel of the picture to one of the canvas, as a video's frames are made: no filtering.
-        let exact = (sx * self.scale - 1.0).abs() < 1e-3 && (sy * self.scale - 1.0).abs() < 1e-3;
+        // As good as one to one where it is out by less than a pixel from side to side.
+        let same = |drawn: f32, pixels: f32| (drawn * self.scale - pixels).abs() < 0.75;
+        let exact = same(w, iw) && same(h, ih);
         let quality = if exact { FilterQuality::Nearest } else { FilterQuality::Bicubic };
         self.pattern(shape, radius, image, Transform::from_row(sx, 0.0, 0.0, sy, x, y), quality, opacity);
     }

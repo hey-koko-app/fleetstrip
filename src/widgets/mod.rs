@@ -69,6 +69,8 @@ pub struct Data<'a> {
     pub codex_tokens: Option<&'a crate::claude_tokens::Stats>,
     /// What each media widget on show shows now.
     pub media: &'a crate::media::Book,
+    /// The pixels per unit those pictures are made for, whatever the canvas has.
+    pub media_scale: f32,
     /// The time in the places clocks show, by the place each names.
     pub zones: &'a crate::zones::Book,
     /// The day weeks start on, as the system's region has it: 0 for Sunday, 1 for Monday.

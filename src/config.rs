@@ -620,8 +620,8 @@ const HEADER: &str = "\
 # rotate_180     true for a panel mounted upside down
 # output_height  height of the picture sent to the 11.3\" panel, 400 (to 480); others take their own
 # brightness     the panel's brightness in percent, 10 to 100 (the picture is darkened)
-# smooth_video   true (default): moving pictures at 20 frames a second, colour at half resolution;
-#                false: 10 a second, colour always sharp
+# smooth_video   true (default): moving pictures at 20 frames a second (30 on the 1280 x 480 panel),
+#                colour at half resolution; false: 10 (20) a second, colour always sharp
 #
 # [[panels]]  the panels connected so far; written by FleetStrip
 # id         its USB ID, with #2 after it for the second of the same

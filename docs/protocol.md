@@ -137,8 +137,18 @@ of 512 bytes and sent as reports of 512:
 | 12 | 4 | `02 00 00 00` |
 | 16 | 4 | number of bytes in the picture, little-endian |
 
-The panel does not acknowledge pictures. A picture of 110 KB takes about 32 ms
-to send.
+The panel does not acknowledge pictures, but it holds the sender back until it
+has taken one. Sent one after the other without a pause:
+
+| JPEG chroma | Size of the pictures | Pictures per second | Time per picture |
+|---|---|---|---|
+| 4:4:4 (full colour resolution) | 58 KB | about 30 | about 31 ms |
+| 4:2:0 | 31 KB | about 54 | about 17 ms |
+
+These times are about two and one sixtieths of a second. The cable limits larger
+pictures: a report of 512 bytes goes every 125 µs, 4 MB/s. FleetStrip sends this
+panel 30 pictures a second while a video plays and 40 while a desktop comes in,
+at a lower quality where one would not be over in time.
 
 ## Other panels
 

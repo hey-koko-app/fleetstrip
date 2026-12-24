@@ -2,6 +2,8 @@
 //! panel names itself with, its model and kind, say about it. As observed, and
 //! as listed by others who drive these panels: see docs/protocol.md.
 
+use super::MAX_JPEG;
+
 /// How a panel is talked to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wire {
@@ -34,6 +36,23 @@ pub enum Encoding {
     Jpeg,
     /// Two bytes a pixel: five bits of red, six of green, five of blue.
     Rgb565 { big_endian: bool },
+}
+
+/// How many pictures a second a panel is sent while one moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pace {
+    /// While a video plays or a picture fades into the next.
+    pub video: u32,
+    /// The same with every picture in full colour resolution.
+    pub sharp: u32,
+    /// While another desktop comes in.
+    pub slide: u32,
+}
+
+impl Pace {
+    /// What the 11.3" panel manages: it decodes about 26 pictures a second with
+    /// colour at half resolution, and 13 in full. Also for panels not measured.
+    pub const USUAL: Pace = Pace { video: 20, sharp: 10, slide: 25 };
 }
 
 /// What a panel says about itself, and what follows from that.
@@ -98,6 +117,24 @@ impl Identity {
     /// the 11.3", whose glass shows 400 of the 440 rows it takes.
     pub fn picture(&self) -> (u32, u32) {
         if self.shows_400_rows() { (1920, 400) } else { self.size }
+    }
+
+    /// How often it is sent pictures while one moves. The 1280 x 480 one takes
+    /// about 54 a second with colour at half resolution, and 30 in full.
+    pub fn pace(&self) -> Pace {
+        match (self.wire, self.size) {
+            (Wire::Hid, (1280, 480)) => Pace { video: 30, sharp: 20, slide: 40 },
+            _ => Pace::USUAL,
+        }
+    }
+
+    /// The most bytes of a picture that are over in `ms` milliseconds: HID panels are sent 512 bytes every 125 microseconds.
+    /// Others are faster than what they show.
+    pub fn most_in(&self, ms: u64) -> usize {
+        match self.wire {
+            Wire::Hid => (ms as usize * 4096 * 93 / 100).min(MAX_JPEG),
+            _ => MAX_JPEG,
+        }
     }
 
     /// Whether the panel answers each picture, so that one it no longer shows is noticed.
@@ -171,6 +208,14 @@ mod tests {
         let short = panel(Wire::Hid, 128, 1);
         assert_eq!((short.size, short.picture(), short.encoding, short.turn), ((1280, 480), (1280, 480), Encoding::Jpeg, 0));
         assert_eq!(short.name(), "Trofeo Vision 1280 × 480");
+    }
+
+    #[test]
+    fn pictures_that_move_keep_to_what_the_panel_takes() {
+        let (long, short) = (panel(Wire::Ly, 69, 2), panel(Wire::Hid, 128, 1));
+        assert_eq!((long.pace(), panel(Wire::Hid, 36, 0).pace()), (Pace::USUAL, Pace::USUAL));
+        assert_eq!(short.pace().slide, 40);
+        assert_eq!((long.most_in(25), short.most_in(25), short.most_in(1000)), (MAX_JPEG, 95_232, MAX_JPEG));
     }
 
     #[test]

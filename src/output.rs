@@ -113,15 +113,19 @@ impl Chroma {
 }
 
 /// Encodes the picture, keeping colour as `chroma` says. Quality steps down
-/// only if the picture would exceed what the panel accepts.
-pub fn jpeg(rgba: &[u8], width: u32, height: u32, chroma: Chroma) -> Option<Vec<u8>> {
+/// only if the picture would have more than `most` bytes, the last step being
+/// good enough unless it exceeds what the panel accepts.
+pub fn jpeg(rgba: &[u8], width: u32, height: u32, chroma: Chroma, most: usize) -> Option<Vec<u8>> {
+    let mut last = None;
     for q in [95, 90, 85, 75, 60] {
         let out = encode_moz(rgba, width, height, q, chroma)?;
-        if out.len() < MAX_JPEG {
-            return Some(out);
+        let enough = out.len() <= most;
+        last = Some(out).filter(|o| o.len() < MAX_JPEG);
+        if enough && last.is_some() {
+            break;
         }
     }
-    None
+    last
 }
 
 /// libjpeg-turbo (through mozjpeg, set to its fastest baseline profile): SIMD on
@@ -228,12 +232,18 @@ mod tests {
     #[test]
     fn encodes_a_baseline_jpeg_with_the_colour_asked_for() {
         let rgba = vec![40u8; 1920 * 400 * 4];
-        let full = jpeg(&rgba, 1920, 400, Chroma::Full).unwrap();
+        let full = jpeg(&rgba, 1920, 400, Chroma::Full, MAX_JPEG).unwrap();
         assert_eq!(&full[0..2], &[0xFF, 0xD8]);
         assert!(full.len() < MAX_JPEG);
         assert_eq!(sampling(&full), [0x11, 0x11, 0x11]);
         // Half: the brightness sampled twice as finely as the colour, each way.
-        let half = jpeg(&rgba, 1920, 400, Chroma::Half).unwrap();
+        let half = jpeg(&rgba, 1920, 400, Chroma::Half, MAX_JPEG).unwrap();
         assert_eq!(sampling(&half), [0x22, 0x11, 0x11]);
+        // A picture full of detail is made smaller where time is short, but is there however little there is.
+        let noise: Vec<u8> = (0..320 * 240 * 4u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+        let of = |most| jpeg(&noise, 320, 240, Chroma::Half, most).unwrap().len();
+        let (whole, less) = (of(MAX_JPEG), of(60_000));
+        assert!(less <= 60_000 && less < whole, "{less} of {whole}");
+        assert!(of(10) < less && of(10) > 10);
     }
 }

@@ -16,8 +16,8 @@ use crate::i18n::{Lang, Strings};
 use crate::layout::{self, Board, DEFAULT_SYMBOLS, Placed, Widget};
 use crate::metrics::{History, Sampler};
 use crate::output;
-use crate::panel::models::{Encoding, Identity};
-use crate::panel::{self, Found, Panel, PanelError};
+use crate::panel::models::{Encoding, Identity, Pace};
+use crate::panel::{self, Found, MAX_JPEG, Panel, PanelError};
 use crate::platform;
 use crate::render::Canvas;
 use crate::screens::{self, EditView};
@@ -456,14 +456,12 @@ impl Engine {
 /// The time between pictures while only the wave through a working Claude Code
 /// session's words moves: five a second, which it is smooth enough at.
 const WAVE_FRAME: Duration = Duration::from_millis(200);
+/// About how long it takes to encode a picture that moves.
+const ENCODING: Duration = Duration::from_millis(4);
 /// How often it is looked which panels are plugged in.
 const LOOK: Duration = Duration::from_secs(2);
 /// How long the picture of a desktop left takes to go as the new one comes in.
 const SLIDE: Duration = Duration::from_millis(700);
-/// The time between pictures meanwhile: as often as the panel shows them, at
-/// most 25 a second, which it manages with colour at half resolution, as
-/// these pictures always have it.
-const SLIDE_FRAME: Duration = Duration::from_millis(40);
 /// The time between pictures while widgets of the layout being edited slide:
 /// they show in the floating window only, which keeps up with 60 a second.
 const EDIT_FRAME: Duration = Duration::from_millis(16);
@@ -906,9 +904,19 @@ impl Worker {
         // Pictures and videos, only on show, are read at the size their widget is drawn.
         let mut media = Vec::new();
         for (board, items) in &layouts {
-            media.extend(layout::arrange(*board, items).into_iter().filter_map(|(p, r)| media::Want::of(&p.widget, r)));
+            let scale = self.media_scale(*board);
+            media.extend(layout::arrange(*board, items).into_iter().filter_map(|(p, r)| media::Want::of(&p.widget, r, scale)));
         }
         self.media.set(media);
+    }
+
+    /// The pixels per unit pictures and videos on `board` are read for: the
+    /// panel's own, so that they are sharp there and quickly drawn. The floating
+    /// window shows the same ones, at its size.
+    fn media_scale(&self, board: Board) -> f32 {
+        let (w, h) = self.panel_size();
+        let pixels = if board.lying() { (w, h) } else { (h, w) };
+        if board == Board::of(pixels.0, pixels.1) { Canvas::scale_for(board.size(), pixels) } else { 1.0 }
     }
 
     /// How the panel in use shows its picture.
@@ -1129,18 +1137,30 @@ impl Worker {
         let unix = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
         self.zones_now = self.zones.book(&self.zone_places, self.lang, unix);
         let sampled = Instant::now();
+        // Another panel may have come.
+        self.media.set_fps(self.video_fps());
         self.media_now = self.media.book();
         self.present((sampled - started).as_secs_f64() * 1e3);
     }
 
+    /// How often the panel is sent pictures while one moves.
+    fn pace(&self) -> Pace {
+        self.panel.as_ref().map_or(Pace::USUAL, |p| p.identity.pace())
+    }
+
     /// Frames a second while a picture moves: fewer when pictures keep full colour resolution.
     fn video_fps(&self) -> u32 {
-        if self.store.current.display.smooth_video { media::FPS } else { media::SHARP_FPS }
+        if self.store.current.display.smooth_video { self.pace().video } else { self.pace().sharp }
     }
 
     /// The time between pictures while one moves.
     fn frame_time(&self) -> Duration {
         Duration::from_millis(1000 / self.video_fps() as u64)
+    }
+
+    /// The same while a desktop comes in, whose pictures always have colour at half resolution.
+    fn slide_frame(&self) -> Duration {
+        Duration::from_millis(1000 / self.pace().slide as u64)
     }
 
     /// Whether a picture moves at full pace: a video plays, a picture fades
@@ -1158,7 +1178,7 @@ impl Worker {
 
     /// Whether the desktop on show is coming in, the one before going.
     fn sliding(&self) -> bool {
-        self.switched.is_some_and(|t| t.elapsed() < SLIDE + SLIDE_FRAME)
+        self.switched.is_some_and(|t| t.elapsed() < SLIDE + self.slide_frame())
     }
 
     /// The time between pictures while one moves, or None: every `frame_time`
@@ -1169,7 +1189,7 @@ impl Worker {
             return Some(EDIT_FRAME);
         }
         if self.sliding() {
-            return Some(SLIDE_FRAME);
+            return Some(self.slide_frame());
         }
         if self.moving() {
             return Some(self.frame_time());
@@ -1239,7 +1259,12 @@ impl Worker {
         let smooth = self.calibrate_until.is_none() && (self.sliding() || (display.smooth_video && self.moving()));
         let chroma = if smooth { output::Chroma::Half } else { output::Chroma::Full };
         let encoded = match identity.encoding {
-            Encoding::Jpeg => output::jpeg(&rgba, w, h, chroma),
+            Encoding::Jpeg => {
+                // One that moves is over before the next is due, whatever drawing it took.
+                let gap = self.frame_gap().filter(|_| self.sliding() || self.moving());
+                let left = |gap: Duration| gap.saturating_sub(sampled.elapsed() + ENCODING).max(gap / 2);
+                output::jpeg(&rgba, w, h, chroma, gap.map_or(MAX_JPEG, |gap| identity.most_in(left(gap).as_millis() as u64)))
+            }
             Encoding::Rgb565 { big_endian } => Some(output::rgb565(&rgba, big_endian)),
         };
         let Some(picture) = encoded else { return };
@@ -1299,6 +1324,7 @@ impl Worker {
             codex_usage: self.codex_usage.reading(),
             codex_tokens: self.codex_tokens_now.as_deref(),
             media: &self.media_now,
+            media_scale: self.media_scale(board),
             zones: &self.zones_now,
         };
         match edit {

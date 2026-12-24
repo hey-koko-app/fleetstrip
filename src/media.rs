@@ -7,6 +7,7 @@
 //! and the like) are passed over. Each widget on show has a thread of its own;
 //! nothing is read for one not on show. Shown again, it goes on where it was.
 
+use crate::panel::models::Pace;
 use crate::layout::{Fit, Speed, Widget};
 use crate::render::Rect;
 use std::collections::{HashMap, HashSet};
@@ -16,11 +17,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 use tiny_skia::{IntSize, Pixmap};
 
-/// Frames a second a video is played at. The panel decodes about 26 pictures a
-/// second that keep colour at half resolution, as pictures that move do.
-pub const FPS: u32 = 20;
-/// Frames a second with `smooth_video` off: at full colour resolution the panel decodes about 13.
-pub const SHARP_FPS: u32 = 10;
 /// How long one picture takes to fade into the next.
 pub const FADE: Duration = Duration::from_millis(600);
 /// A folder with nothing to show is looked at again this often.
@@ -29,7 +25,7 @@ const LOOK_AGAIN: Duration = Duration::from_secs(30);
 const PICTURES: &[&str] = &["jpg", "jpeg", "png", "heic", "heif", "tif", "tiff", "bmp", "webp", "avif", "gif"];
 const VIDEOS: &[&str] = &["mp4", "m4v", "mov", "mkv", "webm", "avi", "mpg", "mpeg", "wmv", "3gp", "ts"];
 
-/// A media widget on show: what it shows, at what size in the layout's units.
+/// A media widget on show: what it shows, at what size in pixels.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Want {
     pub path: String,
@@ -41,8 +37,9 @@ pub struct Want {
 }
 
 impl Want {
-    /// The media widget `w`, drawn in `r`.
-    pub fn of(w: &Widget, r: Rect) -> Option<Want> {
+    /// The media widget `w`, drawn in `r` at `scale` pixels per unit.
+    pub fn of(w: &Widget, r: Rect, scale: f32) -> Option<Want> {
+        let pixels = |units: f32| (units * scale).round().max(2.0) as u32;
         match w {
             Widget::Media { path, seconds, fit, shuffle, speed } => Some(Want {
                 path: path.trim().to_string(),
@@ -50,7 +47,7 @@ impl Want {
                 fit: *fit,
                 shuffle: *shuffle,
                 speed: *speed,
-                size: (r.w.round().max(2.0) as u32, r.h.round().max(2.0) as u32),
+                size: (pixels(r.w), pixels(r.h)),
             }),
             _ => None,
         }
@@ -160,7 +157,7 @@ pub struct Client {
 
 impl Client {
     pub fn new() -> Self {
-        Self { players: HashMap::new(), marks: Arc::default(), fps: Arc::new(AtomicU32::new(FPS)) }
+        Self { players: HashMap::new(), marks: Arc::default(), fps: Arc::new(AtomicU32::new(Pace::USUAL.video)) }
     }
 
     /// Sets the frames a second videos play at, also those playing.

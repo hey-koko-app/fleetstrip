@@ -479,6 +479,7 @@ mod tests {
             codex_usage: &crate::claude_usage::Reading::default(),
             codex_tokens: None,
             media: &crate::media::Book::new(),
+            media_scale: 1.0,
             zones: &crate::zones::Book::new(),
             week_start: 1,
         };

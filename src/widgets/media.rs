@@ -14,7 +14,7 @@ const RADIUS: f32 = 22.0;
 pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, w: &Widget, r: Rect) {
     let th = c.theme();
     c.plain_card(r);
-    let Some(want) = Want::of(w, r) else { return };
+    let Some(want) = Want::of(w, r, d.media_scale) else { return };
     let showing = d.media.get(&want);
     if let Some(frame) = showing.and_then(|s| s.frame.clone()) {
         let fading = showing.and_then(|s| Some((s.previous.clone()?, s.fading(Instant::now())?)));
