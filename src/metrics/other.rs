@@ -1,4 +1,4 @@
-//! Placeholder sampler so the crate builds on Linux and Windows. The ports fill this in.
+//! Placeholder sampler so the crate builds on Windows. The port fills this in.
 
 use super::LocalSnapshot;
 

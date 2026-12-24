@@ -48,7 +48,7 @@ const MEM_WARN_MB: f64 = 3072.0;
 const MEM_CRITICAL_MB: f64 = 1536.0;
 /// Whole-machine power on a Spark, estimated: the GPU plus
 /// 20 W for the network card and the rest.
-const SPARK_EXTRA_WATTS: f64 = 20.0;
+pub(crate) const SPARK_EXTRA_WATTS: f64 = 20.0;
 /// Limits on what is kept of one reading.
 const MAX_LINE: u64 = 64 * 1024;
 const MAX_LINES: usize = 2000;
