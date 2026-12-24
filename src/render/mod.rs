@@ -461,6 +461,20 @@ impl Canvas {
         self.draw_text(s, w, x, y, st)
     }
 
+    /// Like `text`, on a soft edge of `halo` about `width` wide around every
+    /// letter, so that it reads over a busy picture: lines and dots behind it
+    /// stop short of it.
+    pub fn text_halo(&mut self, s: &str, x: f32, y: f32, st: Style, halo: Rgba, width: f32) -> f32 {
+        let w = self.fonts.width(s, st.size, st.weight);
+        let edge = st.color(halo);
+        const AROUND: usize = 12;
+        for i in 0..AROUND {
+            let a = i as f32 * std::f32::consts::TAU / AROUND as f32;
+            self.draw_text(s, w, x + width * a.cos(), y + width * a.sin(), edge);
+        }
+        self.draw_text(s, w, x, y, st)
+    }
+
     /// Like `text`, but cut off with "…" so it is no wider than `max`.
     pub fn text_max(&mut self, s: &str, x: f32, y: f32, st: Style, max: f32) -> f32 {
         let color = st.color.unwrap_or(self.theme.ink);

@@ -9,7 +9,7 @@ use super::{Data, NARROW, TWO_ROWS, fit, s};
 use crate::feeds::weather::{Forecast, Report};
 use crate::i18n::Strings;
 use crate::layout::{Fit, Kind};
-use crate::render::{Align, Canvas, Rect, Weight};
+use crate::render::{Align, Canvas, Rect, Style, Weight};
 use crate::sky::{self, CONSTELLATIONS, LINES, Local, NAMED, Planet, STARS, Sky};
 use crate::theme::Rgba;
 use crate::timefmt::civil_from_days;
@@ -201,45 +201,67 @@ fn planet_colour(p: Planet) -> Rgba {
     })
 }
 
-/// Names written on the chart, kept apart: where each went.
-struct Labels(Vec<Rect>);
+/// Names written on the chart, kept apart, each on a halo of the sky behind
+/// it so that the figures' lines and the stars do not run through its letters.
+struct Labels<'a> {
+    /// Where each name went, and the places kept free of names.
+    taken: Vec<Rect>,
+    dome: Dome,
+    /// The sky's own light, for the colour behind a name.
+    sky: Option<&'a Pixmap>,
+}
 
-impl Labels {
-    /// Writes `text` at (x, y) unless it would cover a name already written; whether it did.
-    #[allow(clippy::too_many_arguments)]
-    fn put(&mut self, c: &mut Canvas, text: &str, x: f32, y: f32, size: f32, colour: Rgba, align: Align, dome: &Dome) -> bool {
-        let w = c.text_width(text, size, Weight::Medium);
-        let left = match align {
+impl Labels<'_> {
+    /// The halo's width around each letter.
+    const HALO: f32 = 1.6;
+
+    /// The sky's colour at (x, y), a little darker, for a halo there.
+    fn behind(&self, x: f32, y: f32) -> Rgba {
+        let night = Rgba::hex(0x070B1A);
+        let Some(pm) = self.sky else { return night };
+        let n = pm.width() as f32;
+        let at = |v: f32, from: f32| ((v - from) / (2.0 * self.dome.r) * n).clamp(0.0, n - 1.0) as u32;
+        let Some(p) = pm.pixel(at(x, self.dome.cx - self.dome.r), at(y, self.dome.cy - self.dome.r)) else { return night };
+        let colour = Rgba { r: p.red() as f32 / 255.0, g: p.green() as f32 / 255.0, b: p.blue() as f32 / 255.0, a: 1.0 };
+        mix(colour, Rgba::hex(0x000000), 0.25).alpha(0.6)
+    }
+
+    /// Writes `text` at (x, y) unless it would cover a name or a kept place; whether it did.
+    fn put(&mut self, c: &mut Canvas, text: &str, x: f32, y: f32, st: Style) -> bool {
+        let dome = self.dome;
+        let w = c.text_width(text, st.size, st.weight);
+        let left = match st.align {
             Align::Left => x,
             Align::Center => x - w / 2.0,
             Align::Right => x - w,
         };
-        let r = Rect::new(left - 2.0, y - size * 0.8, w + 4.0, size);
+        let r = Rect::new(left - 2.0, y - st.size * 0.82, w + 4.0, st.size * 1.04);
         let corners = [(r.x, r.y), (r.max_x(), r.y), (r.x, r.max_y()), (r.max_x(), r.max_y())];
         let inside = corners.iter().all(|&(px, py)| (px - dome.cx).powi(2) + (py - dome.cy).powi(2) < (dome.r - 3.0).powi(2));
-        let free = self.0.iter().all(|o| r.max_x() < o.x || o.max_x() < r.x || r.max_y() < o.y || o.max_y() < r.y);
+        let free = self.taken.iter().all(|o| r.max_x() < o.x || o.max_x() < r.x || r.max_y() < o.y || o.max_y() < r.y);
         if inside && free {
-            c.text(text, x, y, s(size).color(colour).align(align));
-            self.0.push(r);
+            let halo = self.behind(r.mid_x(), r.mid_y());
+            c.text_halo(text, x, y, st, halo, Self::HALO);
+            self.taken.push(r);
         }
         inside && free
     }
 
     /// Writes a mark's name beside it, `gap` from its middle: on its right, else its left, above or below.
-    #[allow(clippy::too_many_arguments)]
-    fn beside(&mut self, c: &mut Canvas, text: &str, x: f32, y: f32, gap: f32, size: f32, colour: Rgba, dome: &Dome) -> bool {
+    fn beside(&mut self, c: &mut Canvas, text: &str, x: f32, y: f32, gap: f32, st: Style) -> bool {
+        let size = st.size;
         let places = [
             (x + gap, y + size * 0.36, Align::Left),
             (x - gap, y + size * 0.36, Align::Right),
             (x, y - gap - 1.0, Align::Center),
             (x, y + gap + size * 0.75, Align::Center),
         ];
-        places.into_iter().any(|(px, py, align)| self.put(c, text, px, py, size, colour, align, dome))
+        places.into_iter().any(|(px, py, align)| self.put(c, text, px, py, st.align(align)))
     }
 
     /// Keeps a mark's place free of names.
     fn keep(&mut self, x: f32, y: f32, radius: f32) {
-        self.0.push(Rect::new(x - radius, y - radius, 2.0 * radius, 2.0 * radius));
+        self.taken.push(Rect::new(x - radius, y - radius, 2.0 * radius, 2.0 * radius));
     }
 }
 
@@ -287,13 +309,17 @@ fn toward_sun(dome: &Dome, moon: Local, sun: Local) -> (f32, f32) {
     if d < 1e-6 { (1.0, 0.0) } else { (dx / d, dy / d) }
 }
 
+/// The size of names on the chart.
+const NAME: f32 = 12.5;
+
 /// Draws the chart of the sky into `dome`; `names` writes the planets',
 /// bright stars' and constellations' names on it.
 fn chart(c: &mut Canvas, t: &Strings, sky: &Sky, dome: Dome, names: bool) {
     let sun = sky.sun().at;
     let light = light(sun.altitude());
-    if let Some(picture) = sky_picture(sky, sun, &light) {
-        c.picture(dome.rect(), dome.r, &picture, Fit::Stretch, 1.0);
+    let picture = sky_picture(sky, sun, &light);
+    if let Some(picture) = &picture {
+        c.picture(dome.rect(), dome.r, picture, Fit::Stretch, 1.0);
     }
     // The horizon's ring, setting the sky apart from a card of the same dark.
     c.circle(dome.cx, dome.cy, dome.r, 1.0, c.theme().border);
@@ -301,7 +327,7 @@ fn chart(c: &mut Canvas, t: &Strings, sky: &Sky, dome: Dome, names: bool) {
     let scale = (dome.r / 150.0).clamp(0.6, 1.2);
     let night = light.night;
     let ink = Rgba::hex(0xE4ECFF);
-    let mut labels = Labels(Vec::new());
+    let mut labels = Labels { taken: Vec::new(), dome, sky: picture.as_ref() };
 
     // The constellations' figures, faint, under the stars.
     let mut lines = Vec::new();
@@ -344,6 +370,9 @@ fn chart(c: &mut Canvas, t: &Strings, sky: &Sky, dome: Dome, names: bool) {
         if mag < 1.6 && night > 0.3 {
             bright.push((x, y, radius, star_colour(bv as f32 / 100.0)));
         }
+        if mag < 2.5 && names {
+            labels.keep(x, y, radius + 0.5);
+        }
     }
     for (x, y, radius, colour) in bright {
         c.shaded_dot(x, y, radius * 3.5, &[(0.0, colour.alpha(0.30 * night)), (1.0, colour.alpha(0.0))]);
@@ -358,7 +387,6 @@ fn chart(c: &mut Canvas, t: &Strings, sky: &Sky, dome: Dome, names: bool) {
     // The sun by day, the planets and the moon, whose place is kept free of
     // names before the planets are named; a disc that would cross the rim is
     // drawn just inside it.
-    let ink_alpha = 0.55 + 0.2 * night;
     let within = |p: (f32, f32), radius: f32| {
         let (dx, dy) = (p.0 - dome.cx, p.1 - dome.cy);
         let (d, most) = ((dx * dx + dy * dy).sqrt(), dome.r - radius - 1.0);
@@ -388,7 +416,7 @@ fn chart(c: &mut Canvas, t: &Strings, sky: &Sky, dome: Dome, names: bool) {
         c.shaded_dot(x, y, radius * 3.0, &[(0.0, colour.alpha(0.35)), (1.0, colour.alpha(0.0))]);
         c.dot(x, y, radius, colour, false);
         if names {
-            labels.beside(c, (t.planet)(p), x, y, radius + 4.0, 11.0, colour.alpha(0.95), &dome);
+            labels.beside(c, (t.planet)(p), x, y, radius + 4.0, s(NAME).semibold().color(colour));
         }
         labels.keep(x, y, radius + 1.0);
     }
@@ -403,8 +431,8 @@ fn chart(c: &mut Canvas, t: &Strings, sky: &Sky, dome: Dome, names: bool) {
     }
 
     // The points of the compass on the rim, then names where there is room.
-    let size = if dome.r < 90.0 { 9.5 } else { 11.0 };
-    let edge = ink.alpha(0.6);
+    let size = if dome.r < 90.0 { 9.5 } else { 12.0 };
+    let edge = ink.alpha(0.75);
     for (i, (dx, dy, align)) in [(0.0, -1.0, Align::Center), (-1.0, 0.0, Align::Left), (0.0, 1.0, Align::Center), (1.0, 0.0, Align::Right)].into_iter().enumerate() {
         let (x, y) = (dome.cx + dx * (dome.r - 5.0), dome.cy + dy * (dome.r - size * 0.5 - 4.0) + size * 0.36);
         c.text(t.compass[i * 2], x, y, s(size).color(edge).align(align));
@@ -413,6 +441,9 @@ fn chart(c: &mut Canvas, t: &Strings, sky: &Sky, dome: Dome, names: bool) {
     if !names {
         return;
     }
+    // Bright stars' names in white, beside them; the constellations' in
+    // blue, where their figures are, or a line above or below.
+    let star_ink = Rgba::hex(0xF2F5FF).alpha(0.7 + 0.25 * night);
     for &(star, english, chinese) in NAMED.iter() {
         let (ra, dec, mag, _) = STARS[star as usize];
         let at = sky.star(ra as f64 / 100.0, dec as f64 / 100.0);
@@ -420,8 +451,10 @@ fn chart(c: &mut Canvas, t: &Strings, sky: &Sky, dome: Dome, names: bool) {
             continue;
         }
         let (x, y) = dome.point(at);
-        labels.beside(c, (t.named)(english, chinese), x, y, 5.0, 10.5, ink.alpha(ink_alpha * 0.85), &dome);
+        let radius = (1.9 - 0.30 * mag as f32 / 100.0).max(0.5) * scale;
+        labels.beside(c, (t.named)(english, chinese), x, y, radius + 4.0, s(NAME - 0.5).color(star_ink));
     }
+    let figure_ink = Rgba::hex(0x9FBAF2).alpha(0.55 + 0.35 * night);
     for &(latin, chinese, ra, dec, rank) in CONSTELLATIONS.iter() {
         if rank > 1 || night < 0.3 {
             continue;
@@ -431,7 +464,9 @@ fn chart(c: &mut Canvas, t: &Strings, sky: &Sky, dome: Dome, names: bool) {
             continue;
         }
         let (x, y) = dome.point(at);
-        labels.put(c, (t.named)(latin, chinese), x, y, 10.5, Rgba::hex(0xA9C1F0).alpha(0.75 * night), Align::Center, &dome);
+        let st = s(NAME).color(figure_ink).center();
+        let name = (t.named)(latin, chinese);
+        let _ = [0.0, -NAME, NAME].into_iter().any(|dy| labels.put(c, name, x, y + dy, st));
     }
 }
 

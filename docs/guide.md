@@ -621,9 +621,12 @@ tables of lunar months and solar terms, for the lunar years 1901 to 2099;
 The sky over a city right now, as a round chart of all of it above the
 horizon: the zenith in the middle, north at the top and east on the left, as
 when you lie on your back and look up. It shows the stars down to magnitude
-5.5, the constellations' figures and the names of the larger ones, the Milky
-Way, the moon in its phase, the bright planets and, by day, the sun, in a sky
-as light or dark as it is there: the stars come out as the twilight deepens.
+5.5, the constellations' figures, the Milky Way, the moon in its phase, the
+bright planets and, by day, the sun, in a sky as light or dark as it is there:
+the stars come out as the twilight deepens. On the larger cards the planets,
+the brightest stars (in white) and the larger constellations (in blue) are
+named where there is room, each name on a halo of the sky so that the lines
+behind it stop short of its letters.
 The wider cards add the moon's phase and how much of it is lit, the next full
 and new moons, when the sky is fully dark (the sun 18° down), and which planets
 are up and where.
