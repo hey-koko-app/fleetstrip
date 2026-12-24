@@ -2,6 +2,7 @@
 //! where it is installed. Asking it takes far less than starting `nvidia-smi`.
 
 use super::gpu::Reading;
+use crate::platform::function;
 use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
 
 type Device = *mut c_void;
@@ -53,19 +54,6 @@ pub struct Nvml {
     pub cores: u32,
 }
 
-/// The library's function `name`, as the type `F`, which has to be its own.
-unsafe fn call<F: Copy>(library: *mut c_void, name: &CStr) -> Option<F> {
-    const { assert!(size_of::<F>() == size_of::<*mut c_void>()) };
-    // SAFETY: a library loaded; what is found is a function, taken as a pointer of the same size.
-    unsafe {
-        #[cfg(unix)]
-        let f = libc::dlsym(library, name.as_ptr());
-        #[cfg(windows)]
-        let f = crate::platform::windows::address(library, name);
-        (!f.is_null()).then(|| std::mem::transmute_copy::<*mut c_void, F>(&f))
-    }
-}
-
 impl Nvml {
     /// None without the library, or without a GPU. It stays loaded once it is.
     pub fn open() -> Option<Self> {
@@ -78,17 +66,17 @@ impl Nvml {
             if lib.is_null() {
                 return None;
             }
-            let init: unsafe extern "C" fn() -> c_int = call(lib, c"nvmlInit_v2")?;
-            let count: unsafe extern "C" fn(*mut c_uint) -> c_int = call(lib, c"nvmlDeviceGetCount_v2")?;
-            let device: unsafe extern "C" fn(c_uint, *mut Device) -> c_int = call(lib, c"nvmlDeviceGetHandleByIndex_v2")?;
-            let name: unsafe extern "C" fn(Device, *mut c_char, c_uint) -> c_int = call(lib, c"nvmlDeviceGetName")?;
-            let cores: Option<unsafe extern "C" fn(Device, *mut c_uint) -> c_int> = call(lib, c"nvmlDeviceGetNumGpuCores");
+            let init: unsafe extern "C" fn() -> c_int = function(lib, c"nvmlInit_v2")?;
+            let count: unsafe extern "C" fn(*mut c_uint) -> c_int = function(lib, c"nvmlDeviceGetCount_v2")?;
+            let device: unsafe extern "C" fn(c_uint, *mut Device) -> c_int = function(lib, c"nvmlDeviceGetHandleByIndex_v2")?;
+            let name: unsafe extern "C" fn(Device, *mut c_char, c_uint) -> c_int = function(lib, c"nvmlDeviceGetName")?;
+            let cores: Option<unsafe extern "C" fn(Device, *mut c_uint) -> c_int> = function(lib, c"nvmlDeviceGetNumGpuCores");
             let calls = Calls {
-                utilization: call(lib, c"nvmlDeviceGetUtilizationRates")?,
-                temperature: call(lib, c"nvmlDeviceGetTemperature")?,
-                power: call(lib, c"nvmlDeviceGetPowerUsage")?,
-                memory: call(lib, c"nvmlDeviceGetMemoryInfo")?,
-                processes: call(lib, c"nvmlDeviceGetComputeRunningProcesses_v3"),
+                utilization: function(lib, c"nvmlDeviceGetUtilizationRates")?,
+                temperature: function(lib, c"nvmlDeviceGetTemperature")?,
+                power: function(lib, c"nvmlDeviceGetPowerUsage")?,
+                memory: function(lib, c"nvmlDeviceGetMemoryInfo")?,
+                processes: function(lib, c"nvmlDeviceGetComputeRunningProcesses_v3"),
             };
             let mut n = 0;
             if init() != SUCCESS || count(&mut n) != SUCCESS {

@@ -2,10 +2,13 @@
 //! and region by the environment.
 
 mod fonts;
+mod heif;
 mod hid;
+mod media;
 
 pub use fonts::{fallback_faces, font_family, font_set};
 pub use hid::HidDevice;
+pub use media::{decode_image, open_gif};
 
 use crate::config::WindowSettings;
 use crate::floating::Event;
@@ -186,39 +189,6 @@ impl SettingsWindow {
     }
 
     pub fn show_login(&self) {}
-}
-
-/// A PNG file as premultiplied RGBA, scaled down so its longer side is at most
-/// `max_side` pixels. Other formats are read on macOS and Windows only, for now.
-pub fn decode_image(path: &Path, max_side: u32) -> Option<(Vec<u8>, u32, u32)> {
-    let png = tiny_skia::Pixmap::load_png(path).ok()?;
-    let k = (max_side as f32 / png.width().max(png.height()) as f32).min(1.0);
-    let (w, h) = (((png.width() as f32 * k).round() as u32).max(1), ((png.height() as f32 * k).round() as u32).max(1));
-    let mut out = tiny_skia::Pixmap::new(w, h)?;
-    let paint = tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bicubic, ..Default::default() };
-    out.draw_pixmap(0, 0, png.as_ref(), &paint, tiny_skia::Transform::from_scale(k, k), None);
-    Some((out.take(), w, h))
-}
-
-/// Animated pictures are read on macOS and Windows only, for now.
-pub struct Animation;
-
-impl Animation {
-    pub fn open(_path: &Path, _side: u32) -> Option<Animation> {
-        None
-    }
-
-    pub fn len(&self) -> usize {
-        0
-    }
-
-    pub fn is_empty(&self) -> bool {
-        true
-    }
-
-    pub fn frame(&self, _i: usize) -> Option<((Vec<u8>, u32, u32), f64)> {
-        None
-    }
 }
 
 /// Nothing is clicked here: there is no floating window.

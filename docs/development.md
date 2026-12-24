@@ -97,7 +97,7 @@ to the gallery in both READMEs, in the group its menu puts it in.
 | `src/codex.rs` | The Codex threads on this Mac, and which have replied |
 | `src/codex_usage.rs` | How much of the ChatGPT plan's Codex limits is used, asked of `codex app-server` |
 | `src/codex_tokens.rs` | The tokens Codex used on this Mac, counted from its thread files |
-| `src/media.rs` | Pictures and videos for the media widget, read with ImageIO and AVFoundation |
+| `src/media.rs` | Pictures and videos for the media widget, taking turns and playing. macOS reads them with ImageIO and AVFoundation, Windows with WIC and Media Foundation, Linux with the [image](https://crates.io/crates/image) crate and libheif (`src/platform/`) |
 | `src/i18n.rs` | Every word the user sees, per language |
 | `src/theme.rs` | Light and dark colours |
 | `src/render/` | Drawing and text on a CPU canvas ([tiny-skia](https://crates.io/crates/tiny-skia), [rustybuzz](https://crates.io/crates/rustybuzz)) |

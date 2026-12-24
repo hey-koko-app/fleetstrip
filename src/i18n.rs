@@ -898,7 +898,7 @@ pub static EN: Strings = Strings {
     llm_total: "Total",
 
     media_not_chosen: "No pictures or videos chosen",
-    media_choose_hint: "Right-click in Edit Layout",
+    media_choose_hint: if cfg!(target_os = "linux") { "Its path goes in settings.toml" } else { "Right-click in Edit Layout" },
     media_loading: "Loading…",
     media_not_found: "The folder or file is gone",
     media_nothing: "No pictures or videos here",
@@ -1412,7 +1412,7 @@ pub static ZH_HANS: Strings = Strings {
     llm_total: "累计",
 
     media_not_chosen: "还没有选图片或视频",
-    media_choose_hint: "编辑布局时右键选择",
+    media_choose_hint: if cfg!(target_os = "linux") { "在 settings.toml 里填写 path" } else { "编辑布局时右键选择" },
     media_loading: "正在载入…",
     media_not_found: "找不到所选的文件夹或文件",
     media_nothing: "这里没有图片或视频",
@@ -1920,7 +1920,7 @@ pub static ZH_HANT: Strings = Strings {
     llm_total: "累計",
 
     media_not_chosen: "還沒有選圖片或影片",
-    media_choose_hint: "編輯佈局時按右鍵選擇",
+    media_choose_hint: if cfg!(target_os = "linux") { "在 settings.toml 裡填寫 path" } else { "編輯佈局時按右鍵選擇" },
     media_loading: "正在載入…",
     media_not_found: "找不到所選的資料夾或檔案",
     media_nothing: "這裡沒有圖片或影片",

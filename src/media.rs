@@ -1,5 +1,6 @@
 //! Pictures and videos for the media widget: a folder of them taking turns,
-//! or one file, read by the system itself; how Windows does is in `platform`.
+//! or one file, read by the system itself; how Linux and Windows do is in
+//! `platform`.
 //! On macOS, pictures with ImageIO (JPEG, PNG, HEIC,
 //! GIF, TIFF, WebP and more, animated ones frame by frame), scaled down to the
 //! widget as they are read; videos with AVFoundation, which decodes them in

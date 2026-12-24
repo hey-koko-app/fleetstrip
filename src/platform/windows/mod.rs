@@ -22,7 +22,7 @@ pub use floating::FloatingWindow;
 pub use fonts::{fallback_faces, font_family, font_set};
 pub use gallery::GalleryWindow;
 pub use hid::HidDevice;
-pub use media::{Animation, Video, decode_image};
+pub use media::{Video, decode_image, open_gif};
 pub use settings_window::SettingsWindow;
 pub use shortcuts::DesktopShortcuts;
 

@@ -84,6 +84,10 @@ pub use macos::{
 };
 
 #[cfg(not(target_os = "macos"))]
+mod animated;
+#[cfg(not(target_os = "macos"))]
+pub use animated::Animation;
+#[cfg(not(target_os = "macos"))]
 mod other;
 #[cfg(not(target_os = "macos"))]
 pub use other::{
@@ -94,7 +98,7 @@ pub use other::{
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::{
-    Animation, DesktopShortcuts, FloatingWindow, GalleryWindow, HidDevice, SettingsWindow, Video, ask_text, ask_to_notify, bring_forward, chinese_as, choose_media, confirm, decode_image, fahrenheit, fallback_faces, first_weekday, font_family, font_set, login_item,
+    DesktopShortcuts, FloatingWindow, GalleryWindow, HidDevice, SettingsWindow, Video, ask_text, ask_to_notify, bring_forward, chinese_as, choose_media, confirm, decode_image, fahrenheit, fallback_faces, first_weekday, font_family, font_set, login_item,
     notify, open_address, open_for_editing, play_sound, preferred_languages, program_path, screen_locked, set_login_item, system_dark, utc_offset,
 };
 
@@ -102,9 +106,27 @@ pub use linux::{
 pub mod windows;
 #[cfg(windows)]
 pub use windows::{
-    Animation, DesktopShortcuts, FloatingWindow, GalleryWindow, HidDevice, SettingsWindow, Video, ask_text, ask_to_notify, bring_forward, chinese_as, choose_media, confirm, decode_image, fahrenheit, fallback_faces, first_weekday, font_family, font_set, local_offset, login_item,
+    DesktopShortcuts, FloatingWindow, GalleryWindow, HidDevice, SettingsWindow, Video, ask_text, ask_to_notify, bring_forward, chinese_as, choose_media, confirm, decode_image, fahrenheit, fallback_faces, first_weekday, font_family, font_set, local_offset, login_item,
     notify, open_address, open_for_editing, play_sound, preferred_languages, process_runs, program_path, screen_locked, set_login_item, system_dark, utc_offset,
 };
+
+/// The library's function `name`, as the type `F`, which has to be its own.
+///
+/// # Safety
+///
+/// `library` is one loaded, and its function `name` is declared as `F` says.
+#[cfg(not(target_os = "macos"))]
+pub unsafe fn function<F: Copy>(library: *mut std::ffi::c_void, name: &std::ffi::CStr) -> Option<F> {
+    const { assert!(size_of::<F>() == size_of::<*mut std::ffi::c_void>()) };
+    // SAFETY: a library loaded; what is found is a function, taken as a pointer of the same size.
+    unsafe {
+        #[cfg(unix)]
+        let f = libc::dlsym(library, name.as_ptr());
+        #[cfg(windows)]
+        let f = windows::address(library, name);
+        (!f.is_null()).then(|| std::mem::transmute_copy::<*mut std::ffi::c_void, F>(&f))
+    }
+}
 
 /// A program to run in the background. Windows would open a console window for it.
 pub fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {

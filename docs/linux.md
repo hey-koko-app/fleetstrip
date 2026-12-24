@@ -18,6 +18,7 @@ need more, which FleetStrip uses once it is there:
 | Chinese | `fonts-noto-cjk` |
 | Weather, air quality, stocks | `curl` |
 | Codex threads | `sqlite3` |
+| HEIC pictures, as iPhones take them | `libheif1`, `libheif-plugin-libde265` |
 
 Then, in the source folder:
 
@@ -109,5 +110,6 @@ rm -r ~/.config/fleetstrip              # the settings
   Intel's (i915, xe) from `/sys`: AMD's in full, of Intel's how busy they are and
   what sensors they have. Power is the GPUs', plus 20 W for the rest on a DGX
   Spark, as the other machines' is estimated.
-- Pictures in the media widget have to be PNG; videos and animations are not
-  read. There are no notifications or sounds.
+- Pictures in the media widget can be JPEG, PNG, WebP, GIF, BMP and TIFF; HEIC and
+  AVIF with libheif. Animated ones move: GIF, PNG and WebP. Videos are not read.
+- There are no notifications or sounds.
