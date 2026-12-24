@@ -19,6 +19,8 @@ pub enum Change {
     OpenFile,
     /// The panel's brightness in percent, sent all along while the slider is dragged.
     Brightness(u32),
+    /// The panel to use, by its ID.
+    Panel(String),
     Orientation(Orientation),
     Rotate(bool),
     Calibrate,

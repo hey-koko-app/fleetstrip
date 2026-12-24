@@ -204,7 +204,7 @@ impl FloatingWindow {
         Self
     }
 
-    pub fn apply(&mut self, _settings: &WindowSettings) {}
+    pub fn apply(&mut self, _settings: &WindowSettings, _strip: (u32, u32)) {}
 
     pub fn stay_under(&mut self, _other: Option<isize>) {}
 

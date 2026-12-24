@@ -8,7 +8,7 @@ use crate::claude_usage;
 use crate::codex;
 use crate::media;
 use crate::desktop::{self, Desktop};
-use crate::config::{Appearance, FontSettings, ReplySettings, Language, Orientation, Store, WindowKind, WindowSettings};
+use crate::config::{Appearance, DisplayChange, DisplaySettings, FontSettings, Language, Orientation, PANEL_SIZE, ReplySettings, Store, WindowKind, WindowSettings};
 use crate::feeds::{air, stocks, weather};
 use crate::fleet::{Fleet, ssh};
 use crate::floating;
@@ -16,8 +16,8 @@ use crate::i18n::{Lang, Strings};
 use crate::layout::{self, Board, DEFAULT_SYMBOLS, Placed, Widget};
 use crate::metrics::{History, Sampler};
 use crate::output;
-use crate::panel::models::Identity;
-use crate::panel::{self, Panel, PanelError};
+use crate::panel::models::{Encoding, Identity};
+use crate::panel::{self, Found, Panel, PanelError};
 use crate::platform;
 use crate::render::Canvas;
 use crate::screens::{self, EditView};
@@ -56,6 +56,15 @@ pub struct Status {
     pub panel: PanelState,
     /// The panel connected, as it named itself.
     pub panel_identity: Option<Identity>,
+    /// The panels plugged in, each by its ID and name, and the ID of the one in use or wanted.
+    pub panels: Vec<(String, String)>,
+    pub panel_id: Option<String>,
+    /// The panel's picture as it is mounted, and lying down, as the floating window shows it.
+    pub board: Board,
+    pub strip: Board,
+    /// The pictures whose layouts can be edited, each with its size in pixels:
+    /// those of the panels known, the one in use first, and the square.
+    pub boards: Vec<(Board, (u32, u32))>,
     /// (online, total) once the machines have been tried; (0, 0) when none are listed.
     pub fleet: Option<(usize, usize)>,
     pub orientation: Orientation,
@@ -112,6 +121,8 @@ pub enum Move {
 
 enum Command {
     Calibrate(Duration),
+    /// The panel to use, by its ID.
+    Panel(String),
     Orientation(Orientation),
     Rotate(bool),
     /// The panel's brightness in percent, shown at once.
@@ -199,11 +210,18 @@ impl Engine {
                                 w.calibrate_until = Some(Instant::now() + d);
                                 true
                             }
-                            Ok(Command::Orientation(o)) => w.change(|s| s.display.orientation = o),
-                            Ok(Command::Rotate(on)) => w.change(|s| s.display.rotate_180 = on),
+                            Ok(Command::Panel(id)) => {
+                                w.change(|s| s.display.panel = id);
+                                w.next_look = Instant::now();
+                                // Connected to at once rather than on the next second.
+                                w.repaint = true;
+                                false
+                            }
+                            Ok(Command::Orientation(o)) => w.change_display(DisplayChange::Orientation(o)),
+                            Ok(Command::Rotate(on)) => w.change_display(DisplayChange::Rotate(on)),
                             Ok(Command::Brightness(b)) => {
                                 // Sent once the commands waiting are read: a slider dragged sends many.
-                                w.repaint |= w.change(|s| s.display.brightness = b);
+                                w.repaint |= w.change_display(DisplayChange::Brightness(b));
                                 false
                             }
                             Ok(Command::Language(l)) => w.change(|s| s.language = l),
@@ -310,6 +328,10 @@ impl Engine {
 
     pub fn calibrate(&self, seconds: u64) {
         let _ = self.tx.send(Command::Calibrate(Duration::from_secs(seconds)));
+    }
+
+    pub fn use_panel(&self, id: String) {
+        let _ = self.tx.send(Command::Panel(id));
     }
 
     pub fn set_orientation(&self, orientation: Orientation) {
@@ -434,6 +456,8 @@ impl Engine {
 /// The time between pictures while only the wave through a working Claude Code
 /// session's words moves: five a second, which it is smooth enough at.
 const WAVE_FRAME: Duration = Duration::from_millis(200);
+/// How often it is looked which panels are plugged in.
+const LOOK: Duration = Duration::from_secs(2);
 /// How long the picture of a desktop left takes to go as the new one comes in.
 const SLIDE: Duration = Duration::from_millis(700);
 /// The time between pictures meanwhile: as often as the panel shows them, at
@@ -459,12 +483,12 @@ fn until_next_second() -> Duration {
 }
 
 /// The pictures on show: the panel's, while a panel is connected (`panel`),
-/// and the floating window's, while it is open.
-fn on_show(panel: Option<Board>, window: WindowKind) -> Vec<Board> {
+/// and the floating window's, while it is open: `strip` or the square.
+fn on_show(panel: Option<Board>, window: WindowKind, strip: Board) -> Vec<Board> {
     let mut shown: Vec<Board> = panel.into_iter().collect();
     let board = match window {
         WindowKind::Off => return shown,
-        WindowKind::Strip => Board::Strip,
+        WindowKind::Strip => strip,
         WindowKind::Square => Board::Square,
     };
     if !shown.contains(&board) {
@@ -480,7 +504,13 @@ struct Worker {
     canvas: Result<Canvas, String>,
     panel: Option<Panel>,
     state: PanelState,
-    next_attempt: Instant,
+    /// The panels plugged in, as last looked at, and when to look again.
+    found: Vec<Found>,
+    next_look: Instant,
+    /// The ID of the panel connected, or last connected, whose settings and shape hold.
+    in_use: Option<String>,
+    /// When the last second was drawn, by the clock that stops while the computer sleeps and the one that does not.
+    last_tick: (Instant, SystemTime),
     calibrate_until: Option<Instant>,
     history: HashMap<String, History>,
     /// Tokens the fleet's LLM servers generate per second, over five minutes.
@@ -583,7 +613,10 @@ impl Worker {
             canvas,
             panel: None,
             state: PanelState::Searching,
-            next_attempt: Instant::now(),
+            found: Vec::new(),
+            next_look: Instant::now(),
+            in_use: None,
+            last_tick: (Instant::now(), SystemTime::now()),
             calibrate_until: None,
             history: HashMap::new(),
             llm_history: History::new(300),
@@ -650,6 +683,9 @@ impl Worker {
                 eprintln!("FleetStrip: settings not saved: {e}");
             }
         }
+        // Until a panel is connected, the picture is that of the one chosen, or the first known.
+        let s = &w.store.current;
+        w.in_use = s.panel(&s.display.panel).or(s.panels.first()).map(|p| p.id.clone());
         w.desktops = w.store.current.desktops();
         w.media.set_fps(w.video_fps());
         w.fit_canvas();
@@ -676,7 +712,7 @@ impl Worker {
     fn shown_layouts(&self) -> (usize, Vec<Board>) {
         let panel = self.panel.is_some().then(|| self.panel_board());
         let window = if floating::SUPPORTED { self.store.current.window.show } else { WindowKind::Off };
-        (self.showing(), on_show(panel, window))
+        (self.showing(), on_show(panel, window, self.strip_board()))
     }
 
     /// Chooses another desktop. Returns true if the choice changed.
@@ -875,12 +911,35 @@ impl Worker {
         self.media.set(media);
     }
 
+    /// How the panel in use shows its picture.
+    fn display(&self) -> DisplaySettings {
+        self.store.current.display_of(self.in_use.as_deref())
+    }
+
+    /// The size in pixels, lying, of what the panel in use shows.
+    fn panel_size(&self) -> (u32, u32) {
+        match &self.panel {
+            Some(p) => p.identity.picture(),
+            None => self.in_use.as_ref().and_then(|id| self.store.current.panel(id)).map_or(PANEL_SIZE, |p| p.size()),
+        }
+    }
+
     /// The picture the panel shows, as it is mounted.
     fn panel_board(&self) -> Board {
-        match self.store.current.display.orientation {
-            Orientation::Horizontal => Board::Strip,
-            Orientation::Vertical => Board::Standing,
-        }
+        let (w, h) = mounted(self.panel_size(), self.display().orientation);
+        Board::of(w, h)
+    }
+
+    /// The panel's picture lying down, which the floating window's strip shows.
+    fn strip_board(&self) -> Board {
+        let (w, h) = self.panel_size();
+        Board::of(w, h)
+    }
+
+    /// Changes how the panel in use shows its picture. Returns true if that is a change.
+    fn change_display(&mut self, change: DisplayChange) -> bool {
+        let id = self.in_use.clone();
+        self.change(|s| s.change_display(id.as_deref(), change))
     }
 
     /// The layout a picture shows now: the one being edited, if it is that one.
@@ -894,11 +953,11 @@ impl Worker {
 
     /// Makes the panel's canvas the shape the panel is mounted in, if it is not yet.
     fn fit_canvas(&mut self) {
-        let (w, h) = panel_size(self.store.current.display.orientation);
-        if matches!(&self.canvas, Ok(c) if (c.width(), c.height()) == (w as f32, h as f32)) {
+        let pixels = mounted(self.panel_size(), self.display().orientation);
+        if matches!(&self.canvas, Ok(c) if (c.pixmap.width(), c.pixmap.height()) == pixels) {
             return;
         }
-        self.canvas = Canvas::new(w, h);
+        self.canvas = Canvas::sized(Board::of(pixels.0, pixels.1).size(), pixels);
         if let Err(e) = &self.canvas {
             eprintln!("FleetStrip: cannot draw: {e}");
         }
@@ -934,15 +993,39 @@ impl Worker {
         self.store.current.appearance.resolve(|| self.system_dark)
     }
 
+    /// The pictures whose layouts can be edited, as `Status` has them.
+    fn boards(&self) -> Vec<(Board, (u32, u32))> {
+        let mut boards: Vec<(Board, (u32, u32))> = Vec::new();
+        let sizes = std::iter::once(self.panel_size()).chain(self.store.current.panels.iter().map(|p| p.size()));
+        for (w, h) in sizes {
+            for size in [(w, h), (h, w)] {
+                let board = Board::of(size.0, size.1);
+                if board != Board::Square && !boards.iter().any(|(b, _)| *b == board) {
+                    boards.push((board, size));
+                }
+            }
+        }
+        boards.push((Board::Square, Board::Square.size()));
+        boards
+    }
+
     fn status(&self) -> Status {
         let s = &self.store.current;
+        let display = self.display();
+        let name = |id: &str| s.panel(id).map(|p| p.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| Found::name(id));
+        let wanted = self.found.iter().find(|f| f.id == s.display.panel).map(|f| f.id.clone());
         Status {
             panel: self.state.clone(),
             panel_identity: self.panel.as_ref().map(|p| p.identity.clone()),
+            panels: self.found.iter().map(|f| (f.id.clone(), name(&f.id))).collect(),
+            panel_id: wanted.or_else(|| self.in_use.clone()),
+            board: self.panel_board(),
+            strip: self.strip_board(),
+            boards: self.boards(),
             fleet: self.fleet,
-            orientation: s.display.orientation,
-            rotate_180: s.display.rotate_180,
-            brightness: s.brightness(),
+            orientation: display.orientation,
+            rotate_180: display.rotate_180,
+            brightness: display.brightness(),
             language: s.language,
             appearance: s.appearance,
             font: s.font.clone(),
@@ -964,6 +1047,16 @@ impl Worker {
     fn tick(&mut self) {
         let started = Instant::now();
         self.ticks += 1;
+        let clocks = (started, SystemTime::now());
+        let before = std::mem::replace(&mut self.last_tick, clocks);
+        // A panel that does not answer may have gone black in the computer's
+        // sleep without a word of it; connected to again, it shows pictures.
+        if slept(before, clocks) && self.panel.as_ref().is_some_and(|p| !p.identity.acknowledges()) {
+            eprintln!("FleetStrip: awake again, connecting to the panel anew");
+            self.panel = None;
+            self.state = PanelState::Searching;
+            self.next_look = started;
+        }
         if self.store.reload() {
             self.settings_changed();
         }
@@ -1113,7 +1206,8 @@ impl Worker {
         let sampled = Instant::now();
         let shared = self.draw_window();
         let window_drawn = Instant::now();
-        self.connect_if_needed();
+        // What the window drew is no picture for a panel that only comes now.
+        let shared = !self.connect_if_needed() && shared;
         if self.panel.is_none() {
             return;
         }
@@ -1128,23 +1222,32 @@ impl Worker {
         }
         let Ok(canvas) = &self.canvas else { return };
         let drawn = Instant::now();
-        let s = &self.store.current;
-        let standing = s.display.orientation == Orientation::Vertical;
-        let (mut rgba, w, h) = output::orient(&canvas.pixmap, standing, s.display.rotate_180, s.output_height());
+        let Some(identity) = self.panel.as_ref().map(|p| p.identity.clone()) else { return };
+        let display = self.display();
+        let standing = display.orientation == Orientation::Vertical;
+        // A panel that sits upside down in its case, mounted upside down, is upright.
+        let over = display.rotate_180 != (identity.turn == 180);
+        let height = if identity.shows_400_rows() { display.output_height() } else { identity.size.1 };
+        let (mut rgba, w, h) = output::orient(&canvas.pixmap, standing, over, height);
         // The calibration picture stays at full brightness, to show every edge clearly.
-        if s.brightness() < 100 && self.calibrate_until.is_none() {
-            output::dim(rgba.to_mut(), s.brightness());
+        if display.brightness() < 100 && self.calibrate_until.is_none() {
+            output::dim(rgba.to_mut(), display.brightness());
         }
+        let (rgba, w, h) = output::turn(rgba, w, h, identity.turn);
         // While a picture moves, colour at half resolution: the panel decodes such
         // pictures twice as fast. Always while a desktop comes in, smooth video or not.
-        let smooth = self.calibrate_until.is_none() && (self.sliding() || (s.display.smooth_video && self.moving()));
+        let smooth = self.calibrate_until.is_none() && (self.sliding() || (display.smooth_video && self.moving()));
         let chroma = if smooth { output::Chroma::Half } else { output::Chroma::Full };
-        let Some(jpeg) = output::jpeg(&rgba, w, h, chroma) else { return };
+        let encoded = match identity.encoding {
+            Encoding::Jpeg => output::jpeg(&rgba, w, h, chroma),
+            Encoding::Rgb565 { big_endian } => Some(output::rgb565(&rgba, big_endian)),
+        };
+        let Some(picture) = encoded else { return };
         let encoded = Instant::now();
         if let Some(path) = &self.dump {
-            let _ = std::fs::write(path, &jpeg);
+            let _ = std::fs::write(path, &picture);
         }
-        let result = self.panel.as_mut().map(|p| p.send(&jpeg));
+        let result = self.panel.as_mut().map(|p| p.send(&picture));
         if self.timing {
             eprintln!(
                 "FleetStrip: sample {:.1} ms, window {:.1} ms, draw {:.1} ms, encode {:.1} ms ({} KB, {}), send {:.1} ms",
@@ -1152,8 +1255,8 @@ impl Worker {
                 (window_drawn - sampled).as_secs_f64() * 1e3,
                 (drawn - draw_start).as_secs_f64() * 1e3,
                 (encoded - drawn).as_secs_f64() * 1e3,
-                jpeg.len() / 1024,
-                chroma.name(),
+                picture.len() / 1024,
+                if identity.encoding == Encoding::Jpeg { chroma.name() } else { "RGB565" },
                 encoded.elapsed().as_secs_f64() * 1e3
             );
         }
@@ -1161,7 +1264,7 @@ impl Worker {
             eprintln!("FleetStrip: send failed: {e}");
             self.panel = None;
             self.state = PanelState::Searching;
-            self.next_attempt = Instant::now() + Duration::from_secs(1);
+            self.next_look = Instant::now() + Duration::from_secs(1);
         }
     }
 
@@ -1253,10 +1356,11 @@ impl Worker {
         if self.ticks == 0 {
             return false;
         }
-        let shown = if ws.show == WindowKind::Square { Board::Square } else { Board::Strip };
+        let strip = self.strip_board();
+        let shown = if ws.show == WindowKind::Square { Board::Square } else { strip };
         let (board, fraction) = editing.unwrap_or((shown, ws.fraction()));
         let scale = (fraction * self.backing.clamp(1.0, 4.0)) as f32;
-        let shared = editing.is_none() && board == Board::Strip && scale == 1.0 && self.panel_board() == Board::Strip;
+        let shared = editing.is_none() && board == strip && scale == 1.0 && board == Board::Strip && self.panel_board() == board;
         let key = (board, scale.to_bits());
         if shared {
             self.window = None;
@@ -1270,7 +1374,7 @@ impl Worker {
                 }
             };
         }
-        let calibrating = self.calibrate_until.is_some() && board == Board::Strip && editing.is_none();
+        let calibrating = self.calibrate_until.is_some() && board == strip && editing.is_none();
         let edit = self.edit.as_ref().map(|(v, _)| v.clone());
         let frame = |c: &Canvas| {
             let p = &c.pixmap;
@@ -1307,7 +1411,7 @@ impl Worker {
         if self.edit.is_some() || ws.show == WindowKind::Off {
             return false;
         }
-        let board = if ws.show == WindowKind::Square { Board::Square } else { Board::Strip };
+        let board = if ws.show == WindowKind::Square { Board::Square } else { self.strip_board() };
         let (w, h) = board.size();
         let (x, y) = (fx as f32 * w as f32, fy as f32 * h as f32);
         let items = self.items(board);
@@ -1327,44 +1431,87 @@ impl Worker {
         true
     }
 
-    fn connect_if_needed(&mut self) {
-        if self.panel.is_some() || Instant::now() < self.next_attempt {
-            return;
+    /// Looks every other second at which panels are plugged in, and connects to
+    /// the one to use: the one chosen, or while that is not there any that can be.
+    /// Returns true if it connected to one just now.
+    fn connect_if_needed(&mut self) -> bool {
+        let now = Instant::now();
+        if now < self.next_look {
+            return false;
         }
-        match connect() {
-            Ok(p) => {
-                let id = &p.identity;
-                eprintln!(
-                    "FleetStrip: panel connected, model {} kind {} ({}), serial {}, {}x{}",
-                    id.model,
-                    id.kind,
-                    id.name(),
-                    id.serial.as_deref().unwrap_or("none"),
-                    id.size.0,
-                    id.size.1
-                );
-                self.panel = Some(p);
-                self.state = PanelState::Connected;
+        self.next_look = now + LOOK;
+        let listed = panel::list();
+        let failed = listed.as_ref().err().cloned();
+        self.found = listed.unwrap_or_default();
+        let wanted = to_use(self.found.iter().map(|f| f.id.as_str()), &self.store.current.display.panel);
+        if let Some(p) = &self.panel {
+            let there = self.found.iter().any(|f| p.is(f));
+            if failed.is_some() || (there && wanted.contains(&p.id)) {
+                return false;
             }
-            Err(e) => {
-                let new = if e == PanelError::NotFound { PanelState::Searching } else { PanelState::Problem(e.clone()) };
-                if new != self.state {
-                    eprintln!("FleetStrip: {e}");
+            // It was unplugged, or another was chosen or came back. This one goes back to its logo by itself.
+            eprintln!("FleetStrip: panel {} let go", p.id);
+            self.panel = None;
+            self.state = PanelState::Searching;
+        }
+        let mut problem = failed;
+        for id in wanted {
+            let Some(found) = self.found.iter().find(|f| f.id == id) else { continue };
+            match Panel::connect(found) {
+                Ok(p) => {
+                    self.connected(p);
+                    return true;
                 }
-                self.state = new;
-                self.next_attempt = Instant::now() + Duration::from_secs(2);
+                Err(e) => {
+                    problem.get_or_insert(e);
+                }
             }
+        }
+        let new = problem.clone().map_or(PanelState::Searching, PanelState::Problem);
+        if new != self.state {
+            eprintln!("FleetStrip: {}", problem.unwrap_or(PanelError::NotFound));
+        }
+        self.state = new;
+        false
+    }
+
+    fn connected(&mut self, panel: Panel) {
+        let i = &panel.identity;
+        let name = i.name();
+        eprintln!(
+            "FleetStrip: panel {} connected, model {} kind {} ({name}), serial {}, {}x{}",
+            panel.id,
+            i.model,
+            i.kind,
+            i.serial.as_deref().unwrap_or("none"),
+            i.size.0,
+            i.size.1
+        );
+        let (id, size) = (panel.id.clone(), i.picture());
+        self.in_use = Some(id.clone());
+        self.panel = Some(panel);
+        self.state = PanelState::Connected;
+        if !self.change(|s| s.know_panel(&id, &name, size)) {
+            // Known already: only its shape and settings may be others than the last one's.
+            self.fit_canvas();
         }
     }
 }
 
-/// Connects to the 11.3" Trofeo Vision, the panel the pictures are drawn for.
-fn connect() -> Result<Panel, PanelError> {
-    let found = panel::list()?;
-    Panel::connect(found.iter().find(|f| f.id == "0416:5408").ok_or(PanelError::NotFound)?)
+/// Whether the computer slept between two moments: the wall clock went on, the other one did not.
+fn slept(before: (Instant, SystemTime), now: (Instant, SystemTime)) -> bool {
+    let ran = now.0.saturating_duration_since(before.0);
+    now.1.duration_since(before.1).is_ok_and(|passed| passed > ran + Duration::from_secs(5))
 }
 
-/// The size of the panel's picture, in pixels, as the panel is mounted.
+/// The panels to try, of those plugged in: the one chosen alone, or all while it is not there.
+fn to_use<'a>(found: impl Iterator<Item = &'a str> + Clone, chosen: &str) -> Vec<String> {
+    match found.clone().find(|id| *id == chosen) {
+        Some(id) => vec![id.to_string()],
+        None => found.map(str::to_string).collect(),
+    }
+}
+
 /// Whether the next desktop's turn has come by `now`, and if so when the one
 /// after comes. None comes while nobody can see the desktops, as when the
 /// screen is locked: the desktop left on show gets a full turn once they can.
@@ -1376,10 +1523,11 @@ fn turn_comes(next: &mut Instant, now: Instant, turn: Duration, unseen: bool) ->
     !unseen
 }
 
-fn panel_size(orientation: Orientation) -> (u32, u32) {
+/// The size of the picture of a panel of `size`, as the panel is mounted.
+fn mounted((w, h): (u32, u32), orientation: Orientation) -> (u32, u32) {
     match orientation {
-        Orientation::Horizontal => (screens::WIDTH, screens::HEIGHT),
-        Orientation::Vertical => (screens::HEIGHT, screens::WIDTH),
+        Orientation::Horizontal => (w, h),
+        Orientation::Vertical => (h, w),
     }
 }
 
@@ -1391,13 +1539,34 @@ mod tests {
     fn only_layouts_on_show_count() {
         use Board::*;
         // Nothing connected, no window: nothing to read for.
-        assert!(on_show(None, WindowKind::Off).is_empty());
+        assert!(on_show(None, WindowKind::Off, Strip).is_empty());
         // The panel standing and the square window: both.
-        assert_eq!(on_show(Some(Standing), WindowKind::Square), [Standing, Square]);
+        assert_eq!(on_show(Some(Standing), WindowKind::Square, Strip), [Standing, Square]);
         // The window showing the panel's picture: once.
-        assert_eq!(on_show(Some(Strip), WindowKind::Strip), [Strip]);
+        assert_eq!(on_show(Some(Strip), WindowKind::Strip, Strip), [Strip]);
         // No panel, but the window open.
-        assert_eq!(on_show(None, WindowKind::Strip), [Strip]);
+        assert_eq!(on_show(None, WindowKind::Strip, Strip), [Strip]);
+    }
+
+    #[test]
+    fn the_panel_chosen_is_used_and_another_only_while_it_is_not_there() {
+        let both = ["0416:5408", "0416:5302"];
+        assert_eq!(to_use(both.into_iter(), "0416:5302"), ["0416:5302"]);
+        assert_eq!(to_use(both.into_iter(), ""), both);
+        assert_eq!(to_use(both[..1].iter().copied(), "0416:5302"), ["0416:5408"]);
+        assert!(to_use([].into_iter(), "0416:5302").is_empty());
+    }
+
+    #[test]
+    fn sleep_shows_in_the_difference_of_the_clocks() {
+        let (i, s) = (Instant::now(), SystemTime::now());
+        let after = |ran, passed| (i + Duration::from_secs(ran), s + Duration::from_secs(passed));
+        assert!(!slept((i, s), after(1, 1)));
+        // Busy for long, but awake.
+        assert!(!slept((i, s), after(60, 60)));
+        assert!(slept((i, s), after(1, 3600)));
+        // The clock set back is no sleep.
+        assert!(!slept(after(0, 3600), after(1, 0)));
     }
 
     #[test]

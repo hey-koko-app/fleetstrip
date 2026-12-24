@@ -130,6 +130,8 @@ fn id(vendor: u16, product: u16, n: usize) -> String {
 pub struct Panel {
     /// As `Found` has it.
     pub id: String,
+    /// The device as it was plugged in then: another once it was unplugged and plugged in again.
+    device: nusb::DeviceId,
     pub identity: Identity,
     driver: Box<dyn Driver>,
 }
@@ -152,7 +154,12 @@ impl Panel {
                 device => boxed(f5::F5Panel::connect(device?)?),
             },
         };
-        Ok(Panel { id: found.id.clone(), identity, driver })
+        Ok(Panel { id: found.id.clone(), device: info.id(), identity, driver })
+    }
+
+    /// Whether this is still the panel found, and not the same one plugged in anew.
+    pub fn is(&self, found: &Found) -> bool {
+        self.id == found.id && self.device == found.info.id()
     }
 
     /// Sends one picture, encoded and turned as `identity` asks.

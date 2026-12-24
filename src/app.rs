@@ -2,7 +2,7 @@
 //! window, and the engine behind them; editing layouts and desktops in the
 //! floating window.
 
-use crate::config::{self, Orientation, TemperatureUnit, WindowKind};
+use crate::config::{self, TemperatureUnit, WindowKind};
 use crate::desktop::{self, Desktop};
 use crate::editor::{Editor, Target};
 use crate::engine::{self, Engine, Frame, Move, PanelState, Replies, Status};
@@ -46,6 +46,10 @@ fn tray_icon(ok: bool) -> Option<Icon> {
 struct Items {
     panel_line: MenuItem,
     fleet_line: MenuItem,
+    /// The panels plugged in, in the menu only while there are several, and their IDs.
+    panels: Submenu,
+    panel_items: Vec<(CheckMenuItem, String)>,
+    panels_made: Vec<(String, String)>,
     /// What the menu shows now, so that only what changes is touched.
     shown: Option<Status>,
     desktop: Submenu,
@@ -70,6 +74,9 @@ impl Items {
         Self {
             panel_line: MenuItem::new((t.panel_line)(t.panel_searching), false, None),
             fleet_line: MenuItem::new(t.machines_connecting, false, None),
+            panels: Submenu::new(t.panel_used, true),
+            panel_items: Vec::new(),
+            panels_made: Vec::new(),
             shown: None,
             desktop: Submenu::new(t.desktop, true),
             desktop_items: Vec::new(),
@@ -116,6 +123,7 @@ impl Items {
         } else {
             self.edit_layout.set_text(t.edit_layout);
         }
+        self.panels.set_text(t.panel_used);
         self.desktop.set_text(t.desktop);
         self.previous_desktop.set_text(t.previous_desktop);
         self.next_desktop.set_text(t.next_desktop);
@@ -127,7 +135,7 @@ impl Items {
 
     /// Brings the menu up to date with `s`, touching only the items that change:
     /// an open menu lays itself out again for each item changed.
-    fn show(&mut self, s: &Status) {
+    fn show(&mut self, s: &Status, menu: &Menu) {
         let t = s.lang.strings();
         let before = self.shown.replace(s.clone());
         let changed = |same: fn(&Status, &Status) -> bool| before.as_ref().is_none_or(|b| !same(b, s));
@@ -139,6 +147,9 @@ impl Items {
             let info = engine::panel_info(t, &s.panel, s.panel_identity.as_ref()).join(" · ");
             self.panel_line.set_text(shorten(&(t.panel_line)(&info), MENU_LINE));
         }
+        if changed(|a, b| a.panels == b.panels && a.panel_id == b.panel_id) {
+            self.show_panels(s, menu);
+        }
         if changed(|a, b| a.window.show == b.window.show) {
             self.window.set_checked(s.window.show != WindowKind::Off);
         }
@@ -147,6 +158,31 @@ impl Items {
                 Some((online, total)) => (t.machines_online)(online, total),
                 None => t.machines_connecting.to_string(),
             });
+        }
+    }
+
+    /// The panels to choose from, the one in use checked; none where there is no choice.
+    fn show_panels(&mut self, s: &Status, menu: &Menu) {
+        if self.panels_made != s.panels {
+            while self.panels.remove_at(0).is_some() {}
+            self.panel_items = s.panels.iter().map(|(id, name)| (CheckMenuItem::new(name, true, false, None), id.clone())).collect();
+            for (item, _) in &self.panel_items {
+                let _ = self.panels.append(item);
+            }
+            let (was, is) = (self.panels_made.len() > 1, s.panels.len() > 1);
+            if is && !was {
+                let _ = menu.insert(&self.panels, PANELS_AT);
+            } else if was && !is {
+                let _ = menu.remove(&self.panels);
+            }
+            self.panels_made.clone_from(&s.panels);
+        }
+        self.check_panel(s.panel_id.as_deref());
+    }
+
+    fn check_panel(&self, id: Option<&str>) {
+        for (item, own) in &self.panel_items {
+            item.set_checked(Some(own.as_str()) == id);
         }
     }
 
@@ -220,6 +256,9 @@ enum Action {
     Reset(Option<Preset>),
     Done,
 }
+
+/// Where in the menu the panels come: first under the lines on what is connected and the line after them.
+const PANELS_AT: usize = 4;
 
 /// How long the menu's line on the panel gets, in columns: it would make the whole menu as wide as itself.
 const MENU_LINE: usize = 40;
@@ -343,7 +382,7 @@ fn size_menu(sizes: &[(u32, bool, bool)]) -> (Menu, Vec<(MenuId, u32)>) {
 /// The menu for a right-click on the layout being edited: on a widget, its
 /// size, options and removal; on a free cell, the gallery of widgets; then the
 /// desktops, which picture to edit, and putting it back.
-fn edit_menu(t: &Strings, e: &Editor, target: Target, units: &[String], desktops: &[Desktop]) -> (Menu, Vec<(MenuId, Action)>) {
+fn edit_menu(t: &Strings, e: &Editor, target: Target, units: &[String], desktops: &[Desktop], pictures: &[(Board, (u32, u32))]) -> (Menu, Vec<(MenuId, Action)>) {
     let menu = Menu::new();
     let mut actions = Vec::new();
     let mut item = |text: &str, enabled: bool, action: Action| {
@@ -448,8 +487,8 @@ fn edit_menu(t: &Strings, e: &Editor, target: Target, units: &[String], desktops
     }
     let _ = d.append(&fallback);
     let boards = Submenu::new(t.editing_board, true);
-    for b in Board::ALL {
-        let _ = boards.append(&check(&(t.board_name)(b, b.size()), true, b == e.board, Action::Board(b)));
+    for &(b, size) in pictures {
+        let _ = boards.append(&check(&(t.board_name)(b, size), true, b == e.board, Action::Board(b)));
     }
     let reset = Submenu::new(t.reset_layout, true);
     for to in [Some(Preset::Fleet), Some(Preset::Alone), None] {
@@ -583,11 +622,11 @@ pub fn run() -> ! {
                     items.relabel(lang.strings(), editing.is_some());
                     window.set_language(lang.strings());
                 }
-                items.show(&s);
+                items.show(&s, &menu);
                 settings_window.show(&s);
                 // From before the window's last change of size, it would undo that; one that has it follows.
                 if s.window_resize == resizes {
-                    window.apply(&s.window);
+                    window.apply(&s.window, s.strip.size());
                 }
                 let ok = s.panel == PanelState::Connected;
                 if shown_ok != Some(ok) {
@@ -647,7 +686,8 @@ pub fn run() -> ! {
                         });
                         eng.edit(Some((ed.editor.view(), ed.fraction)));
                         let units = status.as_ref().map(|s| s.units.clone()).unwrap_or_default();
-                        ed.menu = Some(edit_menu(lang.strings(), &ed.editor, target, &units, &ed.desktops));
+                        let pictures = status.as_ref().map(|s| s.boards.clone()).unwrap_or_default();
+                        ed.menu = Some(edit_menu(lang.strings(), &ed.editor, target, &units, &ed.desktops, &pictures));
                         if let Some((m, _)) = &ed.menu {
                             show_menu_at(m, &window);
                         }
@@ -953,6 +993,12 @@ pub fn run() -> ! {
                     }
                     return;
                 }
+                if let Some((_, id)) = items.panel_items.iter().find(|(i, _)| *i.id() == e.id) {
+                    // A check item checks itself when chosen, even when it was already.
+                    items.check_panel(Some(id));
+                    eng.use_panel(id.clone());
+                    return;
+                }
                 if let Some(i) = items.desktop_for(&e.id) {
                     // A check item checks itself when chosen, even when it was already.
                     items.check_desktop(i);
@@ -1066,6 +1112,7 @@ fn change_setting(change: Change, eng: &Engine, s: &Status, editing: Option<&mut
         }
         Change::OpenFile => open_settings_file(),
         Change::Brightness(percent) => eng.set_brightness(percent),
+        Change::Panel(id) => eng.use_panel(id),
         Change::Orientation(o) => eng.set_orientation(o),
         Change::Rotate(on) => eng.set_rotate(on),
         Change::Calibrate => eng.calibrate(15),
@@ -1183,8 +1230,8 @@ fn step_desktop(by: i32, eng: &Engine, editing: Option<&mut Editing>) {
 fn start_editing(status: Option<&Status>, window: &mut platform::FloatingWindow, eng: &Engine) -> Editing {
     let board = match status {
         Some(s) if s.window.show == WindowKind::Square => Board::Square,
-        Some(s) if s.orientation == Orientation::Vertical => Board::Standing,
-        _ => Board::Strip,
+        Some(s) => s.board,
+        None => Board::Strip,
     };
     let settings = config::Store::open().current;
     let desktops = settings.desktops();

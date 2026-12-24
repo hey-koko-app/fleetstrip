@@ -590,6 +590,14 @@ fn font_as_offered(chosen: &str) -> String {
     offered.find(|family| family.eq_ignore_ascii_case(chosen)).unwrap_or(chosen).to_string()
 }
 
+/// The items for the panels plugged in, or one that says there is none.
+fn panel_items(t: &Strings, panels: &[(String, String)]) -> Vec<Item<String>> {
+    if panels.is_empty() {
+        return vec![Some((String::new(), t.panel_none.to_string(), false))];
+    }
+    panels.iter().map(|(id, name)| Some((id.clone(), name.clone(), true))).collect()
+}
+
 /// The items for how often desktops take turns: the choices, and `now` if the settings file has another.
 fn rotation_items(t: &Strings, now: u32) -> Vec<Item<u32>> {
     let mut minutes = RotationSettings::CHOICES.to_vec();
@@ -652,6 +660,9 @@ struct Contents {
     chinese: Choice<Option<String>>,
     latin: Choice<Option<String>>,
     login: Retained<NSButton>,
+    panels: Choice<String>,
+    /// The panels `panels` offers, by ID and name.
+    panels_made: RefCell<Vec<(String, String)>>,
     brightness: Brightness,
     orientation: Choice<Orientation>,
     rotate: Retained<NSButton>,
@@ -700,6 +711,8 @@ impl Contents {
         general.note(t.edit_settings_note);
 
         let panel = Form::new(mtm);
+        let panels = make.choice(panel_items(t, &s.panels), Change::Panel);
+        panel.row(&(t.field)(t.panel_used), &panels.button);
         let brightness = make.brightness();
         panel.row(&(t.field)(t.brightness_title), &brightness.row);
         let orientations = [(Orientation::Horizontal, t.horizontal), (Orientation::Vertical, t.vertical)];
@@ -780,6 +793,8 @@ impl Contents {
             chinese,
             latin,
             login,
+            panels,
+            panels_made: RefCell::new(s.panels.clone()),
             brightness,
             orientation,
             rotate,
@@ -812,6 +827,11 @@ impl Contents {
                 choice.select(&Some(font));
             }
         }
+        if *self.panels_made.borrow() != s.panels {
+            self.panels.fill(panel_items(t, &s.panels));
+            self.panels_made.borrow_mut().clone_from(&s.panels);
+        }
+        self.panels.select(&s.panel_id.clone().filter(|_| !s.panels.is_empty()).unwrap_or_default());
         self.brightness.show(s.brightness);
         self.orientation.select(&s.orientation);
         check(&self.rotate, s.rotate_180);

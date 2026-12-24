@@ -767,6 +767,8 @@ pub struct FloatingWindow {
     editing: Option<Edited>,
     /// The settings last applied, for when editing ends.
     settings: Option<WindowSettings>,
+    /// The size in layout units of the panel's picture lying down, which the strip has.
+    strip: (u32, u32),
     /// The number of the window it stays under for now, instead of being above all.
     under: Option<isize>,
     /// What the resize button's tool tip says, for the sizes there are.
@@ -781,7 +783,7 @@ impl FloatingWindow {
         let mtm = MainThreadMarker::new().expect("the floating window lives on the main thread");
         // SAFETY: reading an immutable CoreGraphics constant.
         let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }));
-        Self { mtm, on_event: Rc::new(on_event), space, panel: None, editing: None, settings: None, under: None, tip: None, add_tip: "" }
+        Self { mtm, on_event: Rc::new(on_event), space, panel: None, editing: None, settings: None, strip: (crate::screens::WIDTH, crate::screens::HEIGHT), under: None, tip: None, add_tip: "" }
     }
 
     /// Speaks the user's language in the buttons' tool tips.
@@ -877,8 +879,10 @@ impl FloatingWindow {
     /// Shows, hides, resizes or places the window as the settings say. Where it
     /// was left is read only when it first appears; after that the window itself
     /// knows, also while hidden, so it comes back to the edges it was snapped to.
-    pub fn apply(&mut self, s: &WindowSettings) {
+    /// `strip` is the size in layout units of the panel's picture lying down.
+    pub fn apply(&mut self, s: &WindowSettings, strip: (u32, u32)) {
         self.settings = Some(s.clone());
+        let same_strip = std::mem::replace(&mut self.strip, strip) == strip;
         if self.editing.is_some() {
             return;
         }
@@ -896,9 +900,9 @@ impl FloatingWindow {
             }
             return;
         }
-        let (w, h) = floating::size(s);
+        let (w, h) = floating::size(s, strip);
         let shown = (s.show, (s.fraction() * 100.0).round() as u32);
-        if self.panel.as_ref().is_some_and(|p| p.shown == shown) {
+        if self.panel.as_ref().is_some_and(|p| p.shown == shown) && (same_strip || s.show == WindowKind::Square) {
             return;
         }
         let f = match &self.panel {
@@ -918,7 +922,7 @@ impl FloatingWindow {
         let Some(panel) = self.panel.as_mut() else { return };
         panel.shown = shown;
         panel.shadow_stale = true;
-        panel.resize.view.ivars().picture.set((floating::layout(s.show), shown.1));
+        panel.resize.view.ivars().picture.set((floating::layout(s.show, strip), shown.1));
         let rect = NSRect::new(NSPoint::new(f.x, f.y), NSSize::new(f.w, f.h));
         at_once(|| panel.window.setFrame_display(rect, true));
         panel.fit(rect.size, s.fraction());
@@ -952,7 +956,7 @@ impl FloatingWindow {
                 p.shown = (WindowKind::Off, 0);
             }
             if let Some(s) = self.settings.clone() {
-                self.apply(&s);
+                self.apply(&s, self.strip);
             }
             return 1.0;
         };
@@ -1115,7 +1119,7 @@ impl FloatingWindow {
             return false;
         }
         s.size = percent;
-        let (w, h) = floating::size(&s);
+        let (w, h) = floating::size(&s, self.strip);
         let now = frame(panel.window.frame());
         let f = Frame::new(now.x, now.y + now.h - h, w, h);
         let top_left = NSPoint::new(now.x + 1.0, now.y + now.h - 1.0);
@@ -1123,7 +1127,7 @@ impl FloatingWindow {
         let f = floating::snap(f, area);
         panel.shown = (s.show, (s.fraction() * 100.0).round() as u32);
         panel.shadow_stale = true;
-        panel.resize.view.ivars().picture.set((floating::layout(s.show), panel.shown.1));
+        panel.resize.view.ivars().picture.set((floating::layout(s.show, self.strip), panel.shown.1));
         let rect = NSRect::new(NSPoint::new(f.x, f.y), NSSize::new(f.w, f.h));
         at_once(|| panel.window.setFrame_display(rect, true));
         panel.fit(rect.size, s.fraction());

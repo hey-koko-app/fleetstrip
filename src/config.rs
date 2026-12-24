@@ -56,6 +56,9 @@ pub struct Settings {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub current_desktop: String,
     pub display: DisplaySettings,
+    /// The USB panels connected so far, with what each has of its own.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub panels: Vec<PanelSettings>,
     pub window: WindowSettings,
     pub weather: WeatherSettings,
     pub stocks: StocksSettings,
@@ -261,7 +264,7 @@ impl MachineSettings {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Orientation {
-    /// Lying on its long side: the picture is 1920 x 400.
+    /// Lying on its long side: the picture is 1920 x 400 on the 11.3" panel.
     #[default]
     Horizontal,
     /// Standing on its end, turned a quarter clockwise from lying: the picture
@@ -270,14 +273,19 @@ pub enum Orientation {
     Vertical,
 }
 
+/// How a panel shows its picture: every panel, but for what one has of its own in `PanelSettings`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DisplaySettings {
+    /// The panel to use of those plugged in, by its ID; the first when it is
+    /// left out or this one is not plugged in.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub panel: String,
     pub orientation: Orientation,
     /// For a panel mounted upside down.
     pub rotate_180: bool,
-    /// Height of the picture sent over USB. The 11.3" glass shows 400 rows;
-    /// other panels of the same family may need more. Allowed: 400 to 480.
+    /// Height of the picture sent to the 11.3" panel, whose glass shows 400
+    /// rows. Allowed: 400 to 480. Other panels take their own height.
     pub output_height: u32,
     /// How bright the panel's picture is, in percent: 10 to 100. The panel has
     /// no control of its own backlight, so the picture itself is darkened.
@@ -286,6 +294,36 @@ pub struct DisplaySettings {
     /// which the panel decodes twice as fast, so videos play at 20 frames a
     /// second instead of 10. Off, pictures always keep full colour resolution.
     pub smooth_video: bool,
+}
+
+/// A USB panel that was connected: its name and size, to tell the panels apart
+/// and lay out its picture while it is not in use, and what it has of its own
+/// instead of what `[display]` says.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PanelSettings {
+    /// Its USB ID, as `panel::Found` has it.
+    pub id: String,
+    pub name: String,
+    /// Width and height in pixels of what it shows, lying.
+    pub size: (u32, u32),
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub orientation: Option<Orientation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rotate_180: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub brightness: Option<u32>,
+}
+
+/// The size a panel's picture has until a panel says otherwise.
+pub const PANEL_SIZE: (u32, u32) = (1920, 400);
+
+impl PanelSettings {
+    /// The size, or `PANEL_SIZE` for one no panel has, as when left out of the file.
+    pub fn size(&self) -> (u32, u32) {
+        let real = |side| (100..=4096).contains(&side);
+        if real(self.size.0) && real(self.size.1) { self.size } else { PANEL_SIZE }
+    }
 }
 
 /// What the floating window shows.
@@ -314,7 +352,7 @@ pub struct WindowSettings {
     /// What it showed before it was turned off, for turning it on again. `Off` until then.
     #[serde(skip_serializing_if = "WindowKind::is_off")]
     pub last: WindowKind,
-    /// Percent of the picture's size in points (1920 x 400 or 400 x 400): 75, 50 or 25.
+    /// Percent of the picture's size in points (1920 x 400 or 400 x 400, others by their shape): 75, 50 or 25.
     pub size: u32,
     /// Percent of the picture's size while its layout is edited: 100, 75 or 50.
     /// None until one is chosen: then 75, or 100 for the square.
@@ -370,8 +408,17 @@ impl Default for WindowSettings {
 
 impl Default for DisplaySettings {
     fn default() -> Self {
-        Self { orientation: Orientation::Horizontal, rotate_180: false, output_height: 400, brightness: 90, smooth_video: true }
+        Self { panel: String::new(), orientation: Orientation::Horizontal, rotate_180: false, output_height: 400, brightness: 90, smooth_video: true }
     }
+}
+
+/// A change to how one panel shows its picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DisplayChange {
+    Orientation(Orientation),
+    Rotate(bool),
+    /// In percent.
+    Brightness(u32),
 }
 
 impl Language {
@@ -405,15 +452,59 @@ impl Appearance {
     }
 }
 
-impl Settings {
+impl DisplaySettings {
     pub fn output_height(&self) -> u32 {
-        if (400..=480).contains(&self.display.output_height) { self.display.output_height } else { 400 }
+        if (400..=480).contains(&self.output_height) { self.output_height } else { 400 }
     }
 
     /// The panel's brightness in percent, kept between `BRIGHTNESS_MIN` and 100
     /// so that a picture is always seen.
     pub fn brightness(&self) -> u32 {
-        self.display.brightness.clamp(BRIGHTNESS_MIN, 100)
+        self.brightness.clamp(BRIGHTNESS_MIN, 100)
+    }
+}
+
+impl Settings {
+    /// The panel called `id`, if it was ever connected.
+    pub fn panel(&self, id: &str) -> Option<&PanelSettings> {
+        self.panels.iter().find(|p| p.id == id)
+    }
+
+    /// How the panel called `id` shows its picture: as `[display]` says, but for what it has of its own.
+    pub fn display_of(&self, id: Option<&str>) -> DisplaySettings {
+        let mut d = self.display.clone();
+        if let Some(own) = id.and_then(|id| self.panel(id)) {
+            d.orientation = own.orientation.unwrap_or(d.orientation);
+            d.rotate_180 = own.rotate_180.unwrap_or(d.rotate_180);
+            d.brightness = own.brightness.unwrap_or(d.brightness);
+        }
+        d
+    }
+
+    /// Changes how the panel called `id` shows its picture: for it alone once
+    /// there are others, and for whichever comes while it is the only one.
+    pub fn change_display(&mut self, id: Option<&str>, change: DisplayChange) {
+        let alone = self.panels.len() < 2;
+        let own = id.and_then(|id| self.panels.iter_mut().find(|p| p.id == id));
+        let d = &mut self.display;
+        match (change, own) {
+            (DisplayChange::Orientation(o), Some(own)) if !alone || own.orientation.is_some() => own.orientation = Some(o),
+            (DisplayChange::Orientation(o), _) => d.orientation = o,
+            (DisplayChange::Rotate(on), Some(own)) if !alone || own.rotate_180.is_some() => own.rotate_180 = Some(on),
+            (DisplayChange::Rotate(on), _) => d.rotate_180 = on,
+            (DisplayChange::Brightness(b), Some(own)) if !alone || own.brightness.is_some() => own.brightness = Some(b),
+            (DisplayChange::Brightness(b), _) => d.brightness = b,
+        }
+    }
+
+    /// Keeps the name and size of a panel that was connected.
+    pub fn know_panel(&mut self, id: &str, name: &str, size: (u32, u32)) {
+        let i = self.panels.iter().position(|p| p.id == id).unwrap_or_else(|| {
+            self.panels.push(PanelSettings { id: id.into(), ..Default::default() });
+            self.panels.len() - 1
+        });
+        self.panels[i].name = name.into();
+        self.panels[i].size = size;
     }
 
     /// The desktops: the user's, or FleetStrip's own two, named in English,
@@ -522,18 +613,27 @@ const HEADER: &str = "\
 # via        the name of another machine here to read this one through, such as a cluster's head
 #            node (Linux); ssh is then written as that machine reaches this one
 #
-# [display]
+# [display]  the USB panel: every panel, but for what one has of its own under [[panels]]
+# panel          the panel to use of those plugged in, by its id under [[panels]]; left out, or
+#                while that one is not plugged in, the first
 # orientation    horizontal (default), or vertical for a panel standing on its end
 # rotate_180     true for a panel mounted upside down
-# output_height  height of the picture sent to the panel: 400 for the 11.3\" panel (400 to 480)
+# output_height  height of the picture sent to the 11.3\" panel, 400 (to 480); others take their own
 # brightness     the panel's brightness in percent, 10 to 100 (the picture is darkened)
 # smooth_video   true (default): moving pictures at 20 frames a second, colour at half resolution;
 #                false: 10 a second, colour always sharp
 #
+# [[panels]]  the panels connected so far; written by FleetStrip
+# id         its USB ID, with #2 after it for the second of the same
+# name       what the menu calls it
+# size       [width, height] in pixels of what it shows, lying
+# orientation, rotate_180, brightness  for this panel instead of what [display] says
+#
 # [window]  a small window on this Mac's own screen, above other windows
 # show      off, strip (the panel's picture) or square (a square picture)
 # last      what it showed before it was turned off, for the menu to turn it on again
-# size      75, 50 or 25 (percent of 1920 x 400 or 400 x 400 points)
+# size      75, 50 or 25 (percent of 1920 x 400 or 400 x 400 points; for a panel of another shape,
+#           of 400 points in height and as wide as its shape asks for)
 # edit_size 100, 75 or 50: the same while a layout is edited (by default 75, or 100 for the square)
 # opacity   100 (the default), 75 or 50 percent: less, and what is under the window shows through
 # position  where it was left: [x, y] in points from the top left of the main screen
@@ -563,7 +663,10 @@ const HEADER: &str = "\
 #
 # [[desktops.strip]]  one table per widget of a picture of the desktop above.
 #   Pictures: strip (the panel lying, 20 x 4 cells), standing (on its end, 4 x 20),
-#   square (the square window, 4 x 4). Delete a picture's tables to get its preset's layout back.
+#   square (the square window and square panels, 4 x 4), and for panels of other shapes
+#   panels.11x4 and the like, by columns and rows: [[desktops.panels.11x4]].
+#   Delete a picture's tables to get its preset's layout back, or on a panel of another
+#   shape the one fitted from the strip's.
 # widget    clock, analog-clock, world-clock, cpu, gpu, memory, sensors, network, disk, this-mac,
 #           fleet, machine, machines, llm, weather, sun, air-quality, stocks, countdown, calendar,
 #           lunar, sky, claude, claude-usage, claude-tokens, codex, codex-usage, codex-tokens or media
@@ -676,6 +779,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_panel_has_its_own_display_settings_once_there_are_two() {
+        let mut s = Settings::default();
+        s.know_panel("a", "A", (1920, 400));
+        s.change_display(Some("a"), DisplayChange::Brightness(70));
+        // The only one: said for every panel, as before there were others.
+        assert_eq!((s.display.brightness, s.panels[0].brightness), (70, None));
+        s.know_panel("b", "B", (1280, 480));
+        s.change_display(Some("b"), DisplayChange::Brightness(40));
+        s.change_display(Some("b"), DisplayChange::Orientation(Orientation::Vertical));
+        s.change_display(Some("a"), DisplayChange::Rotate(true));
+        let of = |id| {
+            let d = s.display_of(id);
+            (d.brightness(), d.orientation, d.rotate_180)
+        };
+        assert_eq!(of(Some("a")), (70, Orientation::Horizontal, true));
+        assert_eq!(of(Some("b")), (40, Orientation::Vertical, false));
+        assert_eq!(of(None), (70, Orientation::Horizontal, false));
+        // Seen again, it keeps what it has.
+        s.know_panel("b", "B2", (1280, 480));
+        assert_eq!((s.panels.len(), s.panels[1].name.as_str(), s.panels[1].brightness), (2, "B2", Some(40)));
+        let text = render(&s).unwrap();
+        assert_eq!(toml::from_str::<Settings>(&text).unwrap(), s);
+    }
+
+    #[test]
+    fn a_panel_written_by_hand_without_a_size_has_a_usable_one() {
+        let s: Settings = toml::from_str("[[panels]]\nid = \"0416:5302\"\n").unwrap();
+        assert_eq!(s.panels[0].size(), PANEL_SIZE);
+        assert_eq!(PanelSettings { size: (1280, 480), ..Default::default() }.size(), (1280, 480));
+    }
+
+    #[test]
     fn a_widgets_unit_wins_over_the_settings() {
         assert!(TemperatureUnit::Auto.or(true));
         assert!(!TemperatureUnit::Auto.or(false));
@@ -700,6 +835,7 @@ mod tests {
             font: FontSettings { chinese: "Songti SC".into(), latin: "New York".into() },
             rotation: RotationSettings { minutes: 10 },
             display: DisplaySettings { orientation: Orientation::Vertical, rotate_180: true, ..Default::default() },
+panels: vec![PanelSettings { id: "0416:5302".into(), name: "LCD".into(), size: (1280, 480), brightness: Some(50), ..Default::default() }],
             window: WindowSettings { show: WindowKind::Square, size: 25, edit_size: Some(50), position: Some((1200, -40)), ..Default::default() },
             machines: vec![
                 MachineSettings {
@@ -832,13 +968,13 @@ mod tests {
         assert_eq!(s.display.orientation, Orientation::Horizontal);
         assert_eq!(s.language, Language::Auto);
         assert_eq!(s.appearance, Appearance::Auto);
-        assert_eq!(s.output_height(), 400);
-        assert_eq!(s.brightness(), 90);
+        assert_eq!(s.display.output_height(), 400);
+        assert_eq!(s.display.brightness(), 90);
     }
 
     #[test]
     fn brightness_stays_where_a_picture_is_seen() {
-        let at = |b: u32| Settings { display: DisplaySettings { brightness: b, ..Default::default() }, ..Default::default() }.brightness();
+        let at = |b: u32| DisplaySettings { brightness: b, ..Default::default() }.brightness();
         assert_eq!(at(60), 60);
         assert_eq!(at(0), BRIGHTNESS_MIN);
         assert_eq!(at(250), 100);

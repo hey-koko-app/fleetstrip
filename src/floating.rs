@@ -93,17 +93,18 @@ impl Frame {
     }
 }
 
-/// The picture's size in layout units; at 100% a unit is a point.
-pub fn layout(kind: WindowKind) -> (u32, u32) {
+/// The picture's size in layout units, `strip` being that of the panel's
+/// picture lying down; at 100% a unit is a point.
+pub fn layout(kind: WindowKind, strip: (u32, u32)) -> (u32, u32) {
     match kind {
         WindowKind::Square => (screens::SQUARE, screens::SQUARE),
-        WindowKind::Off | WindowKind::Strip => (screens::WIDTH, screens::HEIGHT),
+        WindowKind::Off | WindowKind::Strip => strip,
     }
 }
 
 /// The window's size in points.
-pub fn size(s: &WindowSettings) -> (f64, f64) {
-    let (w, h) = layout(s.show);
+pub fn size(s: &WindowSettings, strip: (u32, u32)) -> (f64, f64) {
+    let (w, h) = layout(s.show, strip);
     let f = s.fraction();
     (w as f64 * f, h as f64 * f)
 }
@@ -220,9 +221,12 @@ mod tests {
     #[test]
     fn sizes_follow_the_picture() {
         let s = |show, size| WindowSettings { show, size, ..Default::default() };
-        assert_eq!(size(&s(WindowKind::Strip, 50)), (960.0, 200.0));
-        assert_eq!(size(&s(WindowKind::Strip, 75)), (1440.0, 300.0));
-        assert_eq!(size(&s(WindowKind::Square, 25)), (100.0, 100.0));
+        let strip = (screens::WIDTH, screens::HEIGHT);
+        assert_eq!(size(&s(WindowKind::Strip, 50), strip), (960.0, 200.0));
+        assert_eq!(size(&s(WindowKind::Strip, 75), strip), (1440.0, 300.0));
+        assert_eq!(size(&s(WindowKind::Square, 25), strip), (100.0, 100.0));
+        // With a panel of another shape, the strip has that shape.
+        assert_eq!(size(&s(WindowKind::Strip, 50), (1067, 400)), (533.5, 200.0));
         assert_eq!(corner_radius(&s(WindowKind::Square, 50)), 19.0);
     }
 
@@ -279,8 +283,8 @@ mod tests {
     #[test]
     fn resizing_from_the_corner_takes_the_nearest_size() {
         const SIZES: [u32; 3] = WindowSettings::SIZES;
-        let strip = layout(WindowKind::Strip);
-        let square = layout(WindowKind::Square);
+        let strip = layout(WindowKind::Strip, (screens::WIDTH, screens::HEIGHT));
+        let square = layout(WindowKind::Square, strip);
         assert_eq!(size_for(strip, 960.0, 200.0, &SIZES), 50);
         // A strip goes by its width: a little taller changes nothing.
         assert_eq!(size_for(strip, 960.0, 260.0, &SIZES), 50);
