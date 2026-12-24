@@ -10,8 +10,16 @@ Tried on a DGX Spark (DGX OS 7, Ubuntu 24.04) with the 1280 × 480 Trofeo Vision
 
 ## Install
 
-You need [Rust](https://rustup.rs), a C compiler and `fontconfig`; for Chinese
-also the package `fonts-noto-cjk`. Then, in the source folder:
+You need [Rust](https://rustup.rs), a C compiler and `fontconfig`. Some widgets
+need more, which FleetStrip uses once it is there:
+
+| For | Ubuntu's packages |
+|---|---|
+| Chinese | `fonts-noto-cjk` |
+| Weather, air quality, stocks | `curl` |
+| Codex threads | `sqlite3` |
+
+Then, in the source folder:
 
 ```sh
 scripts/setup-linux.sh install
