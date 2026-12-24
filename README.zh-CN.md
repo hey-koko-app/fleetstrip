@@ -248,10 +248,11 @@ open target/release/FleetStrip.app
 ```sh
 git clone https://github.com/hey-koko-app/koko-fleetstrip.git
 cd koko-fleetstrip
-cargo build --release
+scripts/setup-linux.sh install
 ```
 
-接下来怎样让普通用户能打开屏幕、作为服务运行，以及怎样卸载，见 [docs/linux.md](docs/linux.md)（英文）。
+脚本会编译 FleetStrip、让普通用户能打开屏幕（需要一次 `sudo`），并作为后台服务启动。卸载用
+`scripts/setup-linux.sh uninstall`。各个选项和手动安装的步骤见 [docs/linux.md](docs/linux.md)（英文）。
 
 ## 上手
 

@@ -260,11 +260,12 @@ need [Rust](https://rustup.rs), a C compiler and `fontconfig`:
 ```sh
 git clone https://github.com/hey-koko-app/koko-fleetstrip.git
 cd koko-fleetstrip
-cargo build --release
+scripts/setup-linux.sh install
 ```
 
-[docs/linux.md](docs/linux.md) goes on from there: letting your user open the
-panel, running FleetStrip as a service, and uninstalling it.
+This builds FleetStrip, lets your user open the panel (with `sudo`, once) and
+starts it as a service. `scripts/setup-linux.sh uninstall` takes it away again;
+[docs/linux.md](docs/linux.md) has the options and the steps by hand.
 
 ## Getting started
 
