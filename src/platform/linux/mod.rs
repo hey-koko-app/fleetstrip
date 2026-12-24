@@ -8,7 +8,7 @@ mod media;
 
 pub use fonts::{fallback_faces, font_family, font_set};
 pub use hid::HidDevice;
-pub use media::{decode_image, open_gif};
+pub use media::{Video, decode_image, open_gif};
 
 use crate::config::WindowSettings;
 use crate::floating::Event;
@@ -209,18 +209,5 @@ pub struct DesktopShortcuts;
 impl DesktopShortcuts {
     pub fn new(_on_press: impl Fn(i32) + 'static) -> Self {
         Self
-    }
-}
-
-/// Videos are read on macOS and Windows only, for now.
-pub struct Video;
-
-impl Video {
-    pub fn open(_path: &Path, _size: (u32, u32), _fit: bool, _from: f64) -> Option<Video> {
-        None
-    }
-
-    pub fn next(&mut self, _from: f64) -> Option<(f64, (Vec<u8>, u32, u32))> {
-        None
     }
 }

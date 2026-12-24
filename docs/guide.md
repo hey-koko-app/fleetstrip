@@ -498,6 +498,9 @@ size = [8, 4]
   the widget's speed and without sound; a video alone plays over and over.
 - Formats macOS does not play (MKV, WebM, AVI and the like) are passed over:
   convert them to MP4 to show them.
+- What [Windows](windows.md#what-is-read-and-what-is-not-yet) and
+  [Linux](linux.md#what-is-read-and-what-is-not-yet) read differs a little; both
+  play MKV and AVI, too.
 
 While a picture moves, the panel and the window are drawn 20 times a second (30
 with the 1280 × 480 panel) instead of once, and the panel's pictures keep colour at half resolution

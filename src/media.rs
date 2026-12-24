@@ -64,7 +64,7 @@ pub enum Problem {
     NotFound,
     /// The folder has no pictures or videos in it.
     Nothing,
-    /// Only videos in a format macOS cannot read.
+    /// Only videos in a format the system cannot read.
     Unsupported,
     /// None of the files could be read.
     Unreadable,
@@ -630,7 +630,6 @@ mod tests {
     /// Reads every file of the folder FLEETSTRIP_TEST_MEDIA, if that is set:
     /// each is to be wider than high, and red, green, blue and yellow in its
     /// quarters once upright. For kinds of files that cannot be made here.
-    #[cfg(any(target_os = "macos", windows))]
     #[test]
     fn files_made_for_it_are_read_upright() {
         let Some(dir) = std::env::var_os("FLEETSTRIP_TEST_MEDIA") else { return };

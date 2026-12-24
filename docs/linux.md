@@ -18,6 +18,7 @@ need more, which FleetStrip uses once it is there:
 | Chinese | `fonts-noto-cjk` |
 | Weather, air quality, stocks | `curl` |
 | Codex threads | `sqlite3` |
+| Videos | `ffmpeg` |
 | HEIC pictures, as iPhones take them | `libheif1`, `libheif-plugin-libde265` |
 
 Then, in the source folder:
@@ -111,5 +112,10 @@ rm -r ~/.config/fleetstrip              # the settings
   what sensors they have. Power is the GPUs', plus 20 W for the rest on a DGX
   Spark, as the other machines' is estimated.
 - Pictures in the media widget can be JPEG, PNG, WebP, GIF, BMP and TIFF; HEIC and
-  AVIF with libheif. Animated ones move: GIF, PNG and WebP. Videos are not read.
+  AVIF with libheif, AVIF also with ffmpeg. Animated ones move: GIF, PNG and WebP.
+- Videos are whatever ffmpeg reads, such as MP4, MOV, MKV, WebM and AVI. The CPU
+  decodes them, up to 30 frames a second: on a DGX Spark at about 40% of one core
+  for 1920 × 1080, and a whole one for 3840 × 2160 or for HDR, whose colours are
+  brought to what a panel shows. ffmpeg takes some 140 MB of memory while a video
+  plays, and 400 MB for 3840 × 2160.
 - There are no notifications or sounds.
