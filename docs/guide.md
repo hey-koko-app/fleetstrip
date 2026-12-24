@@ -56,7 +56,15 @@ shape of panel. Until you change it, FleetStrip fits it from the desktop's
 to be, without the smallest ones where not all fit. Change it with **Edit
 Layout…** while that panel is in use, or choose the panel's picture in the
 editor's right-click menu; from then on it stays as you made it, and the other
-panels' layouts as they are.
+panels' layouts as they are. **Reset Layout ▸ Follow the 1920 × 400 Layout** in
+the same menu gives up your changes and has it follow again.
+
+A desktop you made on another panel has no 1920 × 400 layout yet. That is then
+fitted from the one you made, until you change it.
+
+Swapping panels works too: unplug one, plug in another, and FleetStrip goes on
+with that one within a few seconds, with its own layouts, brightness and
+orientation.
 
 A panel is listed by its USB ID until it was first used, then by its name.
 

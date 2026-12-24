@@ -428,6 +428,8 @@ pub struct Strings {
     /// The submenu that puts a picture's layout back, and its choices: a built-in layout, or empty (None).
     pub reset_layout: &'static str,
     pub reset_to: fn(Option<Preset>) -> &'static str,
+    /// Has a panel's layout fitted from the one of a panel of this size, and follow it.
+    pub follow_layout: fn((u32, u32)) -> String,
     pub city_title: &'static str,
     pub city_message: &'static str,
     /// The title asking for the city of a widget, by its name.
@@ -1039,6 +1041,7 @@ pub static EN: Strings = Strings {
         _ => format!("Panel Standing ({w} × {h})"),
     },
     reset_layout: "Reset Layout",
+    follow_layout: |(w, h)| format!("Follow the {w} × {h} Layout"),
     reset_to: |p| match p {
         Some(Preset::Fleet) => "To the Fleet's Default",
         Some(Preset::Alone) => "To This Mac's Default",
@@ -1545,6 +1548,7 @@ pub static ZH_HANS: Strings = Strings {
         _ => format!("竖向屏幕（{w} × {h}）"),
     },
     reset_layout: "恢复布局",
+    follow_layout: |(w, h)| format!("按 {w} × {h} 的布局自动排列"),
     reset_to: |p| match p {
         Some(Preset::Fleet) => "机群的默认布局",
         Some(Preset::Alone) => "本机的默认布局",
@@ -2048,6 +2052,7 @@ pub static ZH_HANT: Strings = Strings {
         _ => format!("直向螢幕（{w} × {h}）"),
     },
     reset_layout: "還原佈局",
+    follow_layout: |(w, h)| format!("依 {w} × {h} 的佈局自動排列"),
     reset_to: |p| match p {
         Some(Preset::Fleet) => "機群的預設佈局",
         Some(Preset::Alone) => "本機的預設佈局",

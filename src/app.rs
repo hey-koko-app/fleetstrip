@@ -252,6 +252,8 @@ enum Action {
     MoveDesktop(i32),
     /// The desktop shown while no machine answers, by place; None for none.
     Fallback(Option<usize>),
+    /// Fits the picture's layout from another panel's, and has it follow that.
+    Follow,
     /// Puts the picture back to a built-in layout, or empties it.
     Reset(Option<Preset>),
     Done,
@@ -491,6 +493,12 @@ fn edit_menu(t: &Strings, e: &Editor, target: Target, units: &[String], desktops
         let _ = boards.append(&check(&(t.board_name)(b, size), true, b == e.board, Action::Board(b)));
     }
     let reset = Submenu::new(t.reset_layout, true);
+    if let Some((desk, from)) = desktops.get(here).and_then(|d| Some((d, d.source(e.board)?))) {
+        // One known by its grid only goes by the panel that has it.
+        let size = pictures.iter().find(|(b, _)| b.grid() == from.grid()).map_or(from.size(), |(_, size)| *size);
+        let _ = reset.append(&check(&(t.follow_layout)(size), true, !desk.has_own(e.board), Action::Follow));
+        let _ = reset.append(&PredefinedMenuItem::separator());
+    }
     for to in [Some(Preset::Fleet), Some(Preset::Alone), None] {
         let _ = reset.append(&item((t.reset_to)(to), true, Action::Reset(to)));
     }
@@ -947,6 +955,12 @@ pub fn run() -> ! {
                             eng.set_desktops(ed.desktops.clone(), ed.editor.desktop);
                             false
                         }
+                        Action::Follow => {
+                            let (here, board) = (ed.editor.desktop, ed.editor.board);
+                            ed.desktops[here].set(board, None);
+                            edit_desktop(ed, eng, here);
+                            false
+                        }
                         Action::Reset(to) => {
                             ed.editor.reset(to);
                             ed.desktops[ed.editor.desktop].reset(ed.editor.board, to);
@@ -1199,9 +1213,12 @@ fn at(editor: &Editor, (x, y): (f64, f64)) -> (f32, f32) {
 }
 
 /// Keeps the layout being edited, in the settings and for switching back to it.
+/// One not changed stays none of the user's own, and goes on following another.
 fn keep(eng: &Engine, ed: &mut Editing) {
     let here = ed.editor.desktop;
-    ed.desktops[here].set(ed.editor.board, Some(ed.editor.items.clone()));
+    if ed.desktops[here].get(ed.editor.board) != ed.editor.items {
+        ed.desktops[here].set(ed.editor.board, Some(ed.editor.items.clone()));
+    }
     eng.set_desktops(ed.desktops.clone(), here);
 }
 

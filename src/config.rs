@@ -665,8 +665,8 @@ const HEADER: &str = "\
 #   Pictures: strip (the panel lying, 20 x 4 cells), standing (on its end, 4 x 20),
 #   square (the square window and square panels, 4 x 4), and for panels of other shapes
 #   panels.11x4 and the like, by columns and rows: [[desktops.panels.11x4]].
-#   Delete a picture's tables to get its preset's layout back, or on a panel of another
-#   shape the one fitted from the strip's.
+#   Delete a picture's tables to get its preset's layout back, or on a panel the one
+#   fitted from another panel's.
 # widget    clock, analog-clock, world-clock, cpu, gpu, memory, sensors, network, disk, this-mac,
 #           fleet, machine, machines, llm, weather, sun, air-quality, stocks, countdown, calendar,
 #           lunar, sky, claude, claude-usage, claude-tokens, codex, codex-usage, codex-tokens or media

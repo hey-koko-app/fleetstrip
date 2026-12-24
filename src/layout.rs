@@ -91,6 +91,16 @@ impl Board {
         }
     }
 
+    /// A picture with a grid of this name, None if it is none.
+    pub fn of_grid(name: &str) -> Option<Board> {
+        let (cols, rows) = name.split_once('x')?;
+        let units = |cells: &str| {
+            let cells = cells.parse::<u8>().ok().filter(|n| (1..=80).contains(n))?;
+            Some((cells as f32 * PITCH + 2.0 * MARGIN - GAP).round() as u16)
+        };
+        Some(Board::Panel(Shape { width: units(cols)?, height: units(rows)? }))
+    }
+
     /// What the settings call the layout of a panel's shape, by its grid:
     /// "11x4". Panels of nearly the same shape share it.
     pub fn grid_name(self) -> String {
@@ -749,10 +759,10 @@ fn set_aside(board: Board, plan: &mut [Placed], rest: &[usize], left: ([u8; 2], 
 }
 
 /// The sizes a widget may take when it is fitted into another picture: those
-/// it is drawn for that `to` can hold and that cover no more cells than `size`,
+/// it is drawn for that `to` can hold and that cover no more than `most` cells,
 /// largest first and of as many cells those nearest its shape; or else the
 /// smallest it is drawn for. Empty if `to` holds none.
-fn sizes_within(kind: Kind, size: [u8; 2], to: Board) -> Vec<[u8; 2]> {
+fn sizes_within(kind: Kind, size: [u8; 2], most: u16, to: Board) -> Vec<[u8; 2]> {
     let (cols, rows) = to.grid();
     let mut sizes: Vec<[u8; 2]> = match kind.sizes() {
         Sizes::List(list) => list.iter().copied().filter(|&s| to.holds([0, 0], s)).collect(),
@@ -761,7 +771,7 @@ fn sizes_within(kind: Kind, size: [u8; 2], to: Board) -> Vec<[u8; 2]> {
     let unlike = |s: [u8; 2]| s[0].abs_diff(size[0]) as u16 + s[1].abs_diff(size[1]) as u16;
     sizes.sort_by_key(|&s| (std::cmp::Reverse(cells(s)), unlike(s)));
     let least = sizes.last().copied();
-    sizes.retain(|&s| cells(s) <= cells(size));
+    sizes.retain(|&s| cells(s) <= most);
     if sizes.is_empty() {
         sizes.extend(least);
     }
@@ -801,7 +811,8 @@ fn pack(board: Board, sizes: &[[u8; 2]]) -> Option<Vec<[u8; 2]>> {
 }
 
 /// The layout `items` of `from`, fitted into `to`: its widgets in their order,
-/// each as large as there is room for, all of them giving way about alike;
+/// each as large as there is room for, all of them giving way about alike, or
+/// growing by as much as `to` is the larger;
 /// small ones are left out where even the smallest sizes are too many.
 pub fn refit(from: Board, items: &[Placed], to: Board) -> Vec<Placed> {
     use std::cell::RefCell;
@@ -827,9 +838,12 @@ pub fn refit(from: Board, items: &[Placed], to: Board) -> Vec<Placed> {
 fn fit_into(from: Board, items: &[Placed], to: Board) -> Vec<Placed> {
     let mut items: Vec<&Placed> = arrange(from, items).into_iter().map(|(p, _)| p).collect();
     items.sort_by_key(|p| if from.lying() { p.at } else { [p.at[1], p.at[0]] });
-    items.retain(|p| !sizes_within(p.widget.kind(), p.size, to).is_empty());
+    let area = |board: Board| board.grid().0 as u32 * board.grid().1 as u32;
+    let most = |p: &Placed| (cells(p.size) as u32 * area(to).max(area(from)) / area(from).max(1)) as u16;
+    items.retain(|p| !sizes_within(p.widget.kind(), p.size, most(p), to).is_empty());
+    let fit_all = |items: &[&Placed]| fit_all(&items.iter().map(|&p| (p, most(p))).collect::<Vec<_>>(), to);
     loop {
-        if let Some(fitted) = fit_all(&items, to) {
+        if let Some(fitted) = fit_all(&items) {
             return fitted;
         }
         // Too many: the smallest without which the others fit is left out, or
@@ -837,18 +851,18 @@ fn fit_into(from: Board, items: &[Placed], to: Board) -> Vec<Placed> {
         let mut out: Vec<usize> = (0..items.len()).rev().collect();
         out.sort_by_key(|&i| cells(items[i].size));
         let without = |i: usize| -> Vec<&Placed> { items.iter().enumerate().filter(|&(j, _)| j != i).map(|(_, p)| *p).collect() };
-        if let Some(fitted) = out.iter().find_map(|&i| fit_all(&without(i), to)) {
+        if let Some(fitted) = out.iter().find_map(|&i| fit_all(&without(i))) {
             return fitted;
         }
         items = without(out[0]);
     }
 }
 
-/// All of `items`, in this order, fitted into `to`. None if there is no room even at their smallest.
-fn fit_all(items: &[&Placed], to: Board) -> Option<Vec<Placed>> {
-    let sizes: Vec<Vec<[u8; 2]>> = items.iter().map(|p| sizes_within(p.widget.kind(), p.size, to)).collect();
+/// All of `items`, in this order and each of so many cells at most, fitted into `to`. None if there is no room even at their smallest.
+fn fit_all(items: &[(&Placed, u16)], to: Board) -> Option<Vec<Placed>> {
+    let sizes: Vec<Vec<[u8; 2]>> = items.iter().map(|(p, most)| sizes_within(p.widget.kind(), p.size, *most, to)).collect();
     // How much of its own size each still has, in thousandths.
-    let share = |i: usize, s: [u8; 2]| cells(s) as u32 * 1000 / cells(items[i].size).max(1) as u32;
+    let share = |i: usize, s: [u8; 2]| cells(s) as u32 * 1000 / cells(items[i].0.size).max(1) as u32;
     let taken = |level: &[usize]| -> Vec<[u8; 2]> { level.iter().zip(&sizes).map(|(&l, s)| s[l]).collect() };
     let mut level = vec![0; items.len()];
     let mut places = loop {
@@ -874,7 +888,7 @@ fn fit_all(items: &[&Placed], to: Board) -> Option<Vec<Placed>> {
         (level, places) = (grown, at);
     }
     let sizes = taken(&level);
-    Some(items.iter().zip(places).zip(sizes).map(|((p, at), size)| Placed::new(p.widget.clone(), at, size)).collect())
+    Some(items.iter().zip(places).zip(sizes).map(|(((p, _), at), size)| Placed::new(p.widget.clone(), at, size)).collect())
 }
 
 /// A built-in layout of a picture.
@@ -1045,6 +1059,13 @@ mod tests {
         let media = Placed::new(Widget::media(String::new()), [0, 0], [20, 4]);
         assert_eq!(refit(Board::Strip, &[media.clone()], board), [Placed::new(media.widget, [0, 0], [11, 4])]);
         assert!(refit(Board::Strip, &[], board).is_empty());
+        // The other way round it grows, and so do widgets with a larger size.
+        let media = Placed::new(Widget::media(String::new()), [0, 0], [11, 4]);
+        assert_eq!(refit(board, &[media], Board::Strip)[0].size, [20, 4]);
+        let weather = refit(board, &[Placed::new(Widget::Weather { city: String::new(), unit: TemperatureUnit::Auto }, [0, 0], [4, 2])], Board::Strip);
+        assert_eq!(weather[0].size, [4, 2]);
+        assert_eq!(Board::of_grid("11x4").unwrap().grid(), (11, 4));
+        assert_eq!((Board::of_grid("11"), Board::of_grid("0x4"), Board::of_grid("x")), (None, None, None));
     }
 
     #[test]

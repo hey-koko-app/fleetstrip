@@ -30,7 +30,7 @@ pub struct Desktop {
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "layout::lenient")]
     pub square: Option<Vec<Placed>>,
     /// The layouts for panels of other shapes, by their grids (`Board::grid_name`).
-    /// One not here is fitted from the strip's, or for a panel standing from the standing one's.
+    /// One not here is fitted from another panel's (`source`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty", deserialize_with = "layout::lenient_panels")]
     pub panels: BTreeMap<String, Vec<Placed>>,
     /// Whether it takes its turn when the desktops take turns on show.
@@ -65,19 +65,37 @@ impl Desktop {
         }
     }
 
-    /// The layout of a picture: the user's, or the preset's; for a panel of
-    /// another shape, until it has its own, the strip's fitted into it.
+    /// The layout of a picture: the user's, or the preset's, or for a panel the
+    /// one of another panel fitted into it.
     pub fn get(&self, board: Board) -> Vec<Placed> {
-        match (self.slot(board), board) {
+        match (self.slot(board), self.source(board)) {
             (Some(items), _) => items.clone(),
-            (None, Board::Panel(_)) => {
-                // From the one that is there, when nothing was made for a panel mounted this way.
-                let made = |b: &Board| self.preset.is_some() || self.slot(*b).is_some();
-                let from = [board.model(), Board::Strip, Board::Standing].into_iter().find(made).unwrap_or(board.model());
-                layout::refit(from, &self.get(from), board)
-            }
-            (None, _) => self.preset.map(|p| layout::default_layout(board, p)).unwrap_or_default(),
+            (None, Some(from)) => layout::refit(from, &self.get(from), board),
+            (None, None) => self.preset.map(|p| layout::default_layout(board, p)).unwrap_or_default(),
         }
+    }
+
+    /// Whether the user made a layout for this picture.
+    pub fn has_own(&self, board: Board) -> bool {
+        self.slot(board).is_some()
+    }
+
+    /// The panel's picture whose layout the one for `board` is fitted from while
+    /// it has none of its own: the 1920 x 400 one's, which is the preset's if
+    /// the user made none, or else whichever the user made one for. None for
+    /// the square, and where there is no other.
+    pub fn source(&self, board: Board) -> Option<Board> {
+        let other = matches!(board, Board::Panel(_));
+        if board == Board::Square || (!other && self.preset.is_some()) {
+            return None;
+        }
+        let made = |b: &Board| *b != board && (self.preset.is_some() || self.has_own(*b));
+        let first = [board.model(), Board::Strip, Board::Standing].into_iter().find(made);
+        first.or_else(|| {
+            let panels = self.panels.keys().filter(|&name| !other || *name != board.grid_name()).filter_map(|name| Board::of_grid(name));
+            // Mounted the same way, and the largest.
+            panels.max_by_key(|b| (b.lying() == board.lying(), b.size().0 * b.size().1))
+        })
     }
 
     /// Keeps a layout; None goes back to the preset's, or the one fitted from the strip's.
@@ -283,6 +301,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_desktop_made_on_a_small_panel_shows_on_the_long_one() {
+        let small = Board::of(1280, 480);
+        let mut d = Desktop::empty("New");
+        assert_eq!((d.source(Board::Strip), d.source(small)), (None, None));
+        let own = vec![Placed::new(Widget::Claude, [0, 0], [4, 4]), Placed::new(Widget::Clock, [4, 0], [4, 2])];
+        d.set(small, Some(own.clone()));
+        let kinds = |items: Vec<Placed>| items.iter().map(|p| p.widget.kind()).collect::<Vec<_>>();
+        for board in [Board::Strip, Board::Standing, Board::of(1600, 720)] {
+            assert_eq!(kinds(d.get(board)), kinds(own.clone()), "{board:?}");
+            assert_eq!(d.source(board).map(Board::grid), Some((11, 4)));
+        }
+        // The square is the window's, not a panel's: it stays empty.
+        assert!(d.get(Board::Square).is_empty());
+        // Once the long one has its own, a third panel goes by that; the small one can too.
+        d.set(Board::Strip, Some(vec![Placed::new(Widget::Weather { city: "".into(), unit: Default::default() }, [0, 0], [4, 4])]));
+        assert_eq!((d.source(Board::of(1600, 720)), d.source(small)), (Some(Board::Strip), Some(Board::Strip)));
+        assert_eq!(d.get(small), own);
+        d.set(small, None);
+        assert_eq!(kinds(d.get(small)), kinds(d.get(Board::Strip)));
+        // One that comes with FleetStrip has the preset's on the long one, whatever the small one has.
+        let mut own = Desktop { preset: Some(Preset::Alone), ..Desktop::empty("Local") };
+        own.set(small, Some(Vec::new()));
+        assert_eq!((own.source(Board::Strip), own.get(Board::Strip)), (None, layout::default_layout(Board::Strip, Preset::Alone)));
+    }
+
+    #[test]
     fn a_panel_of_another_shape_follows_the_strip_until_it_has_its_own_layout() {
         let small = Board::of(1280, 480);
         let mut d = Desktop { preset: Some(Preset::Alone), ..Desktop::empty("Test") };
@@ -292,6 +336,7 @@ mod tests {
         // Standing, a desktop with no layout for that goes by the strip's too.
         let lying = Desktop { strip: d.strip.clone(), ..Desktop::empty("Lying") };
         assert_eq!(lying.get(Board::of(480, 1280)), [Placed::new(Widget::Clock, [0, 0], [4, 4])]);
+        assert_eq!(lying.source(Board::of(480, 1280)), Some(Board::Strip));
         // Its own stays as it is, whatever the strip does, and is only for its shape.
         let own = vec![Placed::new(Widget::Claude, [3, 0], [8, 4])];
         d.set(small, Some(own.clone()));
