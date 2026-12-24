@@ -1,6 +1,6 @@
 # <img src="docs/images/icon.webp" alt="" width="56" align="absmiddle"> FleetStrip
 
-把 USB 长条副屏变成 Mac 和身边每台机器的实时状态窗。FleetStrip 在 macOS 或 Linux 上驱动
+把 USB 长条副屏变成 Mac 和身边每台机器的实时状态窗。FleetStrip 在 macOS、Windows 或 Linux 上驱动
 **Thermalright Trofeo Vision 11.3"** 这类 USB 液晶长条屏，同时显示本机和你的其他机器，
 比如一组 NVIDIA DGX Spark。
 
@@ -18,8 +18,8 @@
 - **小组件自由排列**：在格子里拖动小组件，就能移动、调大小、添加和移除。
 - **多个桌面**：想要几组小组件就建几个桌面，在菜单栏里切换，或者在悬浮窗上滑动切换，也可以每隔几分钟自动轮换。
 - **也能放在 Mac 屏幕上**：悬浮窗显示同样的画面，或者一块方形的小组件，没接长条屏也能用。
-- **也支持 Linux**：以后台服务的方式驱动长条屏，没接显示器、没人登录的机器也能用，比如 DGX Spark。
-  菜单、悬浮窗和布局编辑器只有 Mac 上有。
+- **也支持 Windows 和 Linux**：在 Windows 上，任务栏角落里有一个图标和菜单；在 Linux 上以后台服务的方式运行，
+  没接显示器、没人登录的机器也能用，比如 DGX Spark。悬浮窗、布局编辑器和设置窗口只有 Mac 上有。
 - **占用低**：在 Mac mini 上约占单核 CPU 的 3%、内存约 40 MB。免驱动；除了在 Linux 上要加一条 udev 规则，
   都不需要管理员权限。
 - **只读**：对各台机器只读不写；只有加了需要联网的小组件之后才会联网：天气、日出日落、空气质量、股票、
@@ -222,6 +222,7 @@
 一次只用一块，在菜单里切换。每种形状的屏各有自己的布局，没改过之前，从 1920 × 400 的布局自动排出来。
 
 屏幕自带的官方软件只支持 Windows；Mac 上不运行 FleetStrip 时，屏幕只显示 logo。
+在 Windows 上，启动 FleetStrip 之前要先退出官方软件，一块屏同时只能由一个程序使用。
 通信协议见 [docs/protocol.md](docs/protocol.md)。
 
 ## 安装
@@ -239,6 +240,21 @@ open target/release/FleetStrip.app
 ```
 
 想长期使用，把 `FleetStrip.app` 拷到“应用程序”文件夹。
+
+### Windows
+
+已在 Windows 11、RTX 5090 上配合 1280 × 480 的 Trofeo Vision 试过，这块屏免驱动，也不需要管理员权限。
+需要先装 [Rust](https://rustup.rs) 和它提示安装的 C++ 生成工具：
+
+```powershell
+git clone https://github.com/hey-koko-app/koko-fleetstrip.git
+cd koko-fleetstrip
+cargo build --release
+target\release\fleetstrip.exe
+```
+
+试过的程序是在 Mac 上编译的，直接在 Windows 上编译还没试过。两种编译步骤、怎样退出 FleetStrip，以及在 Windows 上
+读不到哪些数据，见 [docs/windows.md](docs/windows.md)（英文）。
 
 ### Linux
 
@@ -270,8 +286,10 @@ scripts/setup-linux.sh install
 
 3. 要排列小组件，选 **编辑布局…**，然后拖动它们；点 **+** 可以拖入新的小组件。要再建一个桌面，选 **桌面 ▸ 新建桌面…**。
 
-Linux 上没有菜单：在 `~/.config/fleetstrip/settings.toml` 里列出你的机器，选择和排列小组件
-（[布局的写法](docs/guide.zh-CN.md#在设置文件里写布局)），保存后几秒内生效。
+在 Windows 和 Linux 上，在设置文件里列出你的机器，选择和排列小组件
+（[布局的写法](docs/guide.zh-CN.md#在设置文件里写布局)），保存后几秒内生效。Windows 上的设置文件是
+`%APPDATA%\FleetStrip\settings.toml`，点菜单里的 **设置…** 就能打开；Linux 上没有菜单，文件在
+`~/.config/fleetstrip/settings.toml`。
 
 所有设置和小组件的详细说明见[使用说明](docs/guide.zh-CN.md)。
 

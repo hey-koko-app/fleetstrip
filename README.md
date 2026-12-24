@@ -1,9 +1,9 @@
 # <img src="docs/images/icon.webp" alt="" width="56" align="absmiddle"> FleetStrip
 
 A live status strip for your Mac and the machines around it. FleetStrip drives
-USB LCD panels such as the **Thermalright Trofeo Vision 11.3"** from macOS, or
-from Linux, and shows the computer it runs on next to the other machines you
-run, such as a cluster of NVIDIA DGX Sparks.
+USB LCD panels such as the **Thermalright Trofeo Vision 11.3"** from macOS,
+Windows or Linux, and shows the computer it runs on next to the other machines
+you run, such as a cluster of NVIDIA DGX Sparks.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/fleet-light.webp">
@@ -23,9 +23,10 @@ run, such as a cluster of NVIDIA DGX Sparks.
   or with a swipe on the floating window, or taking turns every few minutes.
 - **On your screen too**: a floating window shows the same picture, or a square
   of widgets, and works without a panel.
-- **On Linux as well**: it drives the panel as a service, also on a machine
-  without a screen or anyone logged in, such as a DGX Spark. The menu, the
-  floating window and the layout editor are on the Mac only.
+- **On Windows and Linux as well**: on Windows it drives the panel from an icon
+  in the taskbar's corner; on Linux as a service, also on a machine without a
+  screen or anyone logged in, such as a DGX Spark. The floating window, the
+  layout editor and the settings window are on the Mac only.
 - **Light**: about 3% of one CPU core and 40 MB of memory on a Mac mini. No
   drivers, and no admin rights but for one udev rule on Linux.
 - **Read-only**: it only ever reads from your machines, and goes online only
@@ -233,7 +234,8 @@ one at a time, and the menu switches between them. Each shape of panel has its
 own layouts, fitted from the 1920 × 400 one until you change them.
 
 The panel's own software runs on Windows only; on a Mac without FleetStrip it
-just shows its logo. The wire formats are in [docs/protocol.md](docs/protocol.md).
+just shows its logo. On Windows, quit that software before starting FleetStrip:
+only one program can use a panel at a time. The wire formats are in [docs/protocol.md](docs/protocol.md).
 
 ## Install
 
@@ -251,6 +253,23 @@ open target/release/FleetStrip.app
 ```
 
 Copy `FleetStrip.app` to `/Applications` to keep it.
+
+### Windows
+
+Tried on Windows 11 with an RTX 5090 and the 1280 × 480 Trofeo Vision, which
+takes no driver and no administrator. You need [Rust](https://rustup.rs) and the
+C++ build tools it asks for:
+
+```powershell
+git clone https://github.com/hey-koko-app/koko-fleetstrip.git
+cd koko-fleetstrip
+cargo build --release
+target\release\fleetstrip.exe
+```
+
+The program tried was built on a Mac; a build on Windows itself is untested.
+[docs/windows.md](docs/windows.md) has the steps for both, how to stop
+FleetStrip, and what it does not read on Windows.
 
 ### Linux
 
@@ -286,10 +305,12 @@ On a Mac:
 3. To arrange the widgets, choose **Edit Layout…**, then drag them; click **+**
    to drag in new ones. For another desktop, choose **Desktop ▸ New Desktop…**.
 
-On Linux there is no menu: list your machines, and choose and place the widgets,
-in `~/.config/fleetstrip/settings.toml` ([how layouts are
-written](docs/guide.md#layouts-in-the-settings-file)). Changes apply a few
-seconds after saving.
+On Windows and Linux, list your machines, and choose and place the widgets, in
+the settings file ([how layouts are
+written](docs/guide.md#layouts-in-the-settings-file)): on Windows
+`%APPDATA%\FleetStrip\settings.toml`, which **Settings…** in the menu opens; on
+Linux, where there is no menu, `~/.config/fleetstrip/settings.toml`. Changes
+apply a few seconds after saving.
 
 The [guide](docs/guide.md) covers every setting and widget.
 
@@ -305,7 +326,6 @@ See [docs/development.md](docs/development.md) for snapshots and a map of the co
 ## Roadmap
 
 - Signed and notarized release builds, Homebrew cask
-- Windows
 - More fleet sources
 
 ## License
