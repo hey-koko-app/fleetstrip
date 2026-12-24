@@ -1,0 +1,21 @@
+# The USB LCD panels FleetStrip drives, for the plugdev group and whoever sits
+# at the machine: without this only root may use them.
+#
+#   sudo cp 60-fleetstrip.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload
+#   sudo udevadm trigger --action=add --subsystem-match=hidraw
+#
+# or, instead of the last, plug the panel out and in again.
+
+ACTION=="remove", GOTO="fleetstrip_end"
+
+# HID panels, through the kernel's hidraw
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0416", ATTRS{idProduct}=="5302|5406", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0418", ATTRS{idProduct}=="5303|5304", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+
+# Panels with an interface of their own
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0416", ATTR{idProduct}=="5406|5408|5409", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0418", ATTR{idProduct}=="5303|5304", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="87ad", ATTR{idProduct}=="70db", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+
+LABEL="fleetstrip_end"

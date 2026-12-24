@@ -87,9 +87,19 @@ pub use macos::{
 mod other;
 #[cfg(not(target_os = "macos"))]
 pub use other::{
-    Animation, DesktopShortcuts, FloatingWindow, GalleryWindow, HidDevice, SettingsWindow, Video, ask_text, ask_to_notify, chinese_as, confirm, choose_media, decode_image, edit_keys, fahrenheit, fallback_faces, first_weekday,
-    font_family, font_set, host_app, keep_awake, login_item, notify, open_for_editing, play_sound, preferred_languages, program_path, screen_locked, set_login_item, system_dark, utc_offset,
+    Animation, DesktopShortcuts, FloatingWindow, GalleryWindow, SettingsWindow, Video, ask_text, ask_to_notify, chinese_as, confirm, choose_media, decode_image, edit_keys, fahrenheit, first_weekday,
+    host_app, keep_awake, login_item, notify, open_for_editing, play_sound, preferred_languages, program_path, screen_locked, set_login_item, system_dark, utc_offset,
 };
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::{HidDevice, fallback_faces, font_family, font_set};
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+mod unported;
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub use unported::{HidDevice, fallback_faces, font_family, font_set};
 
 /// Whether a locale such as "en_US" or "en-US" is of a region that measures in Fahrenheit.
 pub fn fahrenheit_region(locale: &str) -> bool {

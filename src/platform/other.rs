@@ -1,37 +1,12 @@
-//! Placeholders so the crate builds on Linux and Windows. The ports fill these in.
+//! What Linux and Windows have in common: placeholders, mostly, which the ports fill in.
 
-use super::{FaceSource, Faces, FontSet, LoginItem};
+use super::LoginItem;
 use crate::config::WindowSettings;
 use crate::floating::Event;
 use std::path::{Path, PathBuf};
 
-/// The fonts named are not looked for yet: the ports fill this in.
-pub fn font_set(_fonts: &crate::config::FontSettings) -> FontSet {
-    let candidates = [
-        "/usr/share/fonts/opentype/noto/NotoSansCJK-Medium.ttc",
-        "/usr/share/fonts/noto-cjk/NotoSansCJK-Medium.ttc",
-        "C:\\Windows\\Fonts\\msyh.ttc",
-    ];
-    let face = candidates
-        .iter()
-        .map(PathBuf::from)
-        .find(|p| p.exists())
-        .map(|path| FaceSource { path, index: 0, weight: None });
-    FontSet { latin: [face.clone(), face.clone(), face.clone()], languages: vec![[face.clone(), face.clone(), face]] }
-}
-
 /// Chinese characters are not converted yet: the ports fill this in.
 pub fn chinese_as(_text: &str, _traditional: bool) -> Option<String> {
-    None
-}
-
-/// The system is not asked for fonts yet: the ports fill this in.
-pub fn fallback_faces(_c: char) -> Option<Faces> {
-    None
-}
-
-/// The family name of an installed font, as the system writes it. None: not looked for yet.
-pub fn font_family(_name: &str) -> Option<String> {
     None
 }
 
@@ -175,25 +150,6 @@ pub fn ask_text(_title: &str, _message: &str, _initial: &str, _ok: &str, _cancel
 pub fn open_for_editing(path: &Path) {
     let opener = if cfg!(windows) { "notepad" } else { "xdg-open" };
     let _ = std::process::Command::new(opener).arg(path).spawn();
-}
-
-/// No HID devices yet: panels that are one are found, but not driven.
-pub enum HidDevice {}
-
-impl HidDevice {
-    pub fn open(_info: &nusb::DeviceInfo) -> Result<Self, crate::panel::PanelError> {
-        Err(crate::panel::PanelError::NoEndpoints)
-    }
-}
-
-impl crate::panel::Channel for HidDevice {
-    fn write(&mut self, _data: &[u8]) -> Result<(), crate::panel::PanelError> {
-        match *self {}
-    }
-
-    fn read(&mut self, _most: usize, _timeout: std::time::Duration) -> Result<Vec<u8>, crate::panel::PanelError> {
-        match *self {}
-    }
 }
 
 /// No floating window yet: `floating::SUPPORTED` is false, so the menu does not offer it.
