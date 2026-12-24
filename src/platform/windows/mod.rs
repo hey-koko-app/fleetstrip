@@ -8,6 +8,7 @@ mod dialogs;
 mod fonts;
 mod gallery;
 mod hid;
+pub mod install;
 mod media;
 pub mod quit;
 pub mod settings_window;
@@ -16,7 +17,7 @@ pub mod sqlite;
 
 pub use alerts::{ask_to_notify, notify, play_sound};
 pub use apps::{bring_forward, open_address};
-pub use dialogs::{ask_text, choose_media, confirm};
+pub use dialogs::{ask_text, choose_media, confirm, tell};
 pub use floating::FloatingWindow;
 pub use fonts::{fallback_faces, font_family, font_set};
 pub use gallery::GalleryWindow;
@@ -174,7 +175,7 @@ pub fn login_item() -> LoginItem {
 
 /// Has it start then, from where it is now, or no more.
 pub fn set_login_item(on: bool) -> Result<LoginItem, String> {
-    set_start(START, START_ALLOWED, on)?;
+    set_start(START, START_ALLOWED, &std::env::current_exe().map_err(|e| e.to_string())?, on)?;
     Ok(login_item())
 }
 
@@ -189,12 +190,11 @@ fn starts(list: &str, allowed: &str) -> bool {
     registry_text(HKEY_CURRENT_USER, list, START_NAME).is_some() && (e != 0 || state[0] % 2 == 0)
 }
 
-fn set_start(list: &str, allowed: &str, on: bool) -> Result<(), String> {
+fn set_start(list: &str, allowed: &str, program: &Path, on: bool) -> Result<(), String> {
     let (list, allowed, name) = (wide(list), wide(allowed), wide(START_NAME));
     // SAFETY: valid names, and a text as long as said.
     let e = unsafe {
         if on {
-            let program = std::env::current_exe().map_err(|e| e.to_string())?;
             let command = wide(format!("\"{}\"", program.display()));
             // Turned off in Task Manager before, it is on again.
             RegDeleteKeyValueW(HKEY_CURRENT_USER, allowed.as_ptr(), name.as_ptr());
@@ -390,19 +390,19 @@ mod tests {
         let own = format!(r"Software\FleetStrip test {}", std::process::id());
         let (list, allowed) = (format!(r"{own}\Run"), format!(r"{own}\Allowed"));
         assert!(!starts(&list, &allowed));
-        set_start(&list, &allowed, false).unwrap();
-        set_start(&list, &allowed, true).unwrap();
+        set_start(&list, &allowed, Path::new(r"C:\some where\it.exe"), false).unwrap();
+        set_start(&list, &allowed, Path::new(r"C:\some where\it.exe"), true).unwrap();
         assert!(starts(&list, &allowed));
         let command = registry_text(HKEY_CURRENT_USER, &list, START_NAME).unwrap();
-        assert!(command.starts_with('"') && command.ends_with(".exe\""), "{command}");
+        assert_eq!(command, "\"C:\\some where\\it.exe\"");
         // Turned off in Task Manager.
         let off = [3u8; 12];
         // SAFETY: valid names, and bytes as many as said.
         unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, wide(&allowed).as_ptr(), wide(START_NAME).as_ptr(), REG_BINARY, off.as_ptr().cast(), 12) };
         let was_off = !starts(&list, &allowed);
-        set_start(&list, &allowed, true).unwrap();
+        set_start(&list, &allowed, Path::new(r"C:\some where\it.exe"), true).unwrap();
         let on_again = starts(&list, &allowed);
-        set_start(&list, &allowed, false).unwrap();
+        set_start(&list, &allowed, Path::new(r"C:\some where\it.exe"), false).unwrap();
         let gone = !starts(&list, &allowed);
         // SAFETY: a valid name.
         unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, wide(&own).as_ptr()) };

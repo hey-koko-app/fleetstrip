@@ -390,6 +390,10 @@ pub struct Strings {
     pub edit_settings: &'static str,
     pub edit_settings_note: &'static str,
     pub start_at_login: &'static str,
+    /// What the installer asks, on Windows, given the folder it installs to.
+    pub setup_title: &'static str,
+    pub setup_message: fn(&str) -> String,
+    pub setup_install: &'static str,
 
     // Menu: editing layouts
     pub edit_layout: &'static str,
@@ -972,6 +976,9 @@ pub static EN: Strings = Strings {
     edit_settings: "Edit Settings File…",
     edit_settings_note: "The machines and a few more settings are listed in this file. Changes apply a few seconds after saving.",
     start_at_login: "Start at login",
+    setup_title: "Install FleetStrip?",
+    setup_message: |dir| format!("It goes to {dir}, for you alone, and into the Start menu. Settings you have stay as they are."),
+    setup_install: "Install",
 
     edit_layout: "Edit Layout…",
     done_editing: "Done Editing",
@@ -1483,6 +1490,9 @@ pub static ZH_HANS: Strings = Strings {
     edit_settings: "编辑设置文件…",
     edit_settings_note: "机器列表和另外几项设置写在这个文件里，保存后几秒内生效。",
     start_at_login: "登录时自动启动",
+    setup_title: "安装 FleetStrip？",
+    setup_message: |dir| format!("安装到 {dir}，只供你自己使用，并加入“开始”菜单。已有的设置保持不变。"),
+    setup_install: "安装",
 
     edit_layout: "编辑布局…",
     done_editing: "完成编辑",
@@ -1988,6 +1998,9 @@ pub static ZH_HANT: Strings = Strings {
     edit_settings: "編輯設定檔…",
     edit_settings_note: "機器列表和另外幾項設定寫在這個檔案裡，儲存後幾秒內生效。",
     start_at_login: "登入時自動啟動",
+    setup_title: "安裝 FleetStrip？",
+    setup_message: |dir| format!("安裝到 {dir}，只供你自己使用，並加入「開始」功能表。已有的設定保持不變。"),
+    setup_install: "安裝",
 
     edit_layout: "編輯佈局…",
     done_editing: "完成編輯",

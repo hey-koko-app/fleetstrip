@@ -8,44 +8,46 @@ Tried on Windows 11 with an RTX 5090 and the 1280 × 480 Trofeo Vision. That
 panel takes no driver and no administrator. Quit the panel's own software
 first: only one program can use the panel at a time.
 
-## Build and run
+## Install
 
-So far the program has been built on a Mac, as described below; on Windows
-itself, this is untested. You need [Rust](https://rustup.rs) and the C++ build
-tools it asks for. In the source folder:
+`FleetStrip-Setup.exe` is the program itself, which by that name asks and
+installs: for you alone, into `%LOCALAPPDATA%\Programs\FleetStrip`, the Start
+menu and the list of installed apps, without an administrator. Run it again, or a
+later one, to update. It is not signed, so Windows may warn before it starts.
+There are no downloads yet: it takes building, as below.
 
-```powershell
-cargo build --release
-```
-
-`target\release\fleetstrip.exe` is all there is to it: put it in any folder and
-start it. The icon may be behind the arrow in the taskbar's corner at first.
+From a terminal, also over SSH:
 
 ```powershell
-fleetstrip quit                         # stops it, also from SSH; or use its menu
+fleetstrip install                      # or: install --dir D:\Tools\FleetStrip
+fleetstrip quit                         # stops it; so does its menu
+fleetstrip uninstall                    # or: uninstall --purge, settings and all
 fleetstrip snapshot out.png live        # draws one picture, no panel needed
 ```
 
-Stop it that way, not with `taskkill` or the Task Manager: ended in the middle
-of a picture, a panel can stop answering until it is unplugged. Logging out lets
-the picture on its way finish, too.
+The icon may be behind the arrow in the taskbar's corner at first.
 
-To remove FleetStrip, turn off **Start at login** in its settings if it is on,
-quit it, and delete the program and `%APPDATA%\FleetStrip`. Once a notification
-was turned on, Windows also knows its name and icon by the registry key
-`HKEY_CURRENT_USER\Software\Classes\AppUserModelId\io.github.hey-koko-app.fleetstrip`,
-which can go too. It writes nothing else.
+Stop it with `quit` or its menu, not with `taskkill` or the Task Manager: ended
+in the middle of a picture, a panel can stop answering until it is unplugged.
+Logging out lets the picture on its way finish, too.
 
-To build it on a Mac instead, with
-[llvm-mingw](https://github.com/mstorsjo/llvm-mingw) on the `PATH`:
+**Uninstall** in Settings > Apps, or `fleetstrip uninstall`, takes all of it away
+but the settings in `%APPDATA%\FleetStrip`. The program also runs from any folder
+without being installed.
+
+## Build
+
+On a Mac or on Linux, with [Rust](https://rustup.rs) and
+[llvm-mingw](https://github.com/mstorsjo/llvm-mingw), whose folder `LLVM_MINGW`
+is to name:
 
 ```sh
-rustup target add x86_64-pc-windows-gnullvm
-export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=x86_64-w64-mingw32-clang
-export CC_x86_64_pc_windows_gnullvm=x86_64-w64-mingw32-clang
-export AR_x86_64_pc_windows_gnullvm=llvm-ar
-RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --target x86_64-pc-windows-gnullvm
+LLVM_MINGW=~/llvm-mingw scripts/bundle-windows.sh    # target/release/FleetStrip-Setup.exe
 ```
+
+On Windows itself it takes Rust with the C++ build tools it asks for, and
+`cargo build --release`, which makes `target\release\fleetstrip.exe`; then
+`target\release\fleetstrip.exe install`. This is untested so far.
 
 ## The floating window
 
@@ -77,7 +79,7 @@ of](guide.md#the-settings-window), but for these differences:
 - The fonts offered are those of Windows; **Other…** takes any installed, by its
   name in English.
 - **Start at login** starts the program from where it is now: turn it off and on
-  again after moving it.
+  again after moving it by hand.
 - In the list of desktops, choose one, and the buttons under the list move,
   rename or delete it.
 

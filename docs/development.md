@@ -5,6 +5,7 @@ You need [Rust](https://rustup.rs) and the Xcode command line tools.
 ```sh
 cargo test
 scripts/bundle-macos.sh                           # build target/release/FleetStrip.app
+scripts/bundle-windows.sh                         # build target/release/FleetStrip-Setup.exe, for Windows
 cargo run --release -- snapshot out.png live      # draw one picture, no panel needed
 cargo run --release -- snapshot out.png busy --lang en --appearance light
 cargo run --release -- snapshot out.png demo --vertical   # as drawn for a panel on its end

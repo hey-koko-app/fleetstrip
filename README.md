@@ -264,12 +264,13 @@ C++ build tools it asks for:
 git clone https://github.com/hey-koko-app/koko-fleetstrip.git
 cd koko-fleetstrip
 cargo build --release
-target\release\fleetstrip.exe
+target\release\fleetstrip.exe install
 ```
 
-The program tried was built on a Mac; a build on Windows itself is untested.
-[docs/windows.md](docs/windows.md) has the steps for both, how to stop
-FleetStrip, and what it does not read on Windows.
+This puts FleetStrip into the Start menu and the list of installed apps, for you
+alone, and starts it. The program tried was built on a Mac; a build on Windows
+itself is untested. [docs/windows.md](docs/windows.md) has the steps for both,
+and what FleetStrip does not read on Windows.
 
 ### Linux
 

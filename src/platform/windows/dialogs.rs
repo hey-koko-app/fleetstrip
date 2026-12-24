@@ -19,7 +19,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows_sys::Win32::UI::Shell::{BFFM_INITIALIZED, BFFM_SETOKTEXT, BFFM_SETSELECTIONW, BIF_BROWSEINCLUDEFILES, BIF_NEWDIALOGSTYLE, BROWSEINFOW, GPFIDL_DEFAULT, SHBrowseForFolderW, SHGetPathFromIDListEx};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BS_DEFPUSHBUTTON, CreateWindowExW, DLGTEMPLATE, DS_MODALFRAME, DialogBoxIndirectParamW, ES_AUTOHSCROLL, EndDialog, GWLP_USERDATA, GetCursorPos, GetDlgItem, GetWindowLongPtrW, GetWindowTextLengthW,
-    GetWindowTextW, HWND_TOPMOST, IDCANCEL, IDOK, NONCLIENTMETRICSW, SPI_GETNONCLIENTMETRICS, SWP_NOMOVE, SWP_NOSIZE, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
+    GetWindowTextW, HWND_TOPMOST, IDCANCEL, IDOK, MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MessageBoxW, NONCLIENTMETRICSW, SPI_GETNONCLIENTMETRICS, SWP_NOMOVE, SWP_NOSIZE, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
     WM_CLOSE, WM_COMMAND, WM_INITDIALOG, WM_SETFONT, WS_CAPTION, WS_CHILD, WS_EX_CLIENTEDGE, WS_EX_TOPMOST, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
 };
 
@@ -55,6 +55,12 @@ pub fn ask_text(title: &str, message: &str, initial: &str, ok: &str, cancel: &st
 /// Asks whether to go ahead, in a small dialog with `ok` as the button that does.
 pub fn confirm(title: &str, message: &str, ok: &str, cancel: &str) -> bool {
     ask(title, message, None, ok, cancel).is_some()
+}
+
+/// Says what went wrong.
+pub fn tell(problem: &str) {
+    // SAFETY: valid texts that outlive the dialog.
+    unsafe { MessageBoxW(null_mut(), wide(problem).as_ptr(), wide("FleetStrip").as_ptr(), MB_OK | MB_ICONERROR | MB_SETFOREGROUND) };
 }
 
 fn ask(title: &str, message: &str, initial: Option<&str>, ok: &str, cancel: &str) -> Option<String> {

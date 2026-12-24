@@ -250,11 +250,11 @@ open target/release/FleetStrip.app
 git clone https://github.com/hey-koko-app/koko-fleetstrip.git
 cd koko-fleetstrip
 cargo build --release
-target\release\fleetstrip.exe
+target\release\fleetstrip.exe install
 ```
 
-试过的程序是在 Mac 上编译的，直接在 Windows 上编译还没试过。两种编译步骤、怎样退出 FleetStrip，以及在 Windows 上
-读不到哪些数据，见 [docs/windows.md](docs/windows.md)（英文）。
+这会把 FleetStrip 加入“开始”菜单和已安装的应用列表，只供当前用户使用，然后启动它。试过的程序是在 Mac 上编译的，直接在
+Windows 上编译还没试过。两种编译步骤，以及在 Windows 上读不到哪些数据，见 [docs/windows.md](docs/windows.md)（英文）。
 
 ### Linux
 

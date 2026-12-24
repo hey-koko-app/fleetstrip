@@ -32,10 +32,10 @@ use windows::core::{GUID, Interface, PCWSTR};
 pub type Rgba = (Vec<u8>, u32, u32);
 
 /// COM on this thread, for as long as this lives. Kept after what uses it, to go last.
-struct Com(bool);
+pub(super) struct Com(bool);
 
 impl Com {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         // SAFETY: undone as often as it is done. On a thread that has it in another form, that serves as well.
         Self(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok())
     }

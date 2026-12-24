@@ -841,7 +841,7 @@ impl State {
 }
 
 /// Text of Windows' own, up to its 0.
-unsafe fn windows_text(s: *const u16) -> String {
+pub(super) unsafe fn windows_text(s: *const u16) -> String {
     let mut n = 0;
     // SAFETY: the caller's text ends with a 0.
     unsafe {

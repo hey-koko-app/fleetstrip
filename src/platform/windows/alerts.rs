@@ -11,6 +11,11 @@ use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegSetKeyV
 /// What Windows knows FleetStrip by, for its notifications.
 const APP: &str = "io.github.hey-koko-app.fleetstrip";
 
+/// Where in the registry Windows keeps that.
+pub fn key() -> String {
+    format!(r"Software\Classes\AppUserModelId\{APP}")
+}
+
 /// Tells Windows the name and the icon to show with notifications, which it
 /// takes from a program's shortcut in the Start menu otherwise. It lists
 /// FleetStrip among the apps whose notifications can be turned off then.
@@ -24,7 +29,7 @@ pub fn ask_to_notify() {
                 about.push(("IconUri", path.display().to_string()));
             }
         }
-        let key = wide(format!(r"Software\Classes\AppUserModelId\{APP}"));
+        let key = wide(key());
         for (name, value) in about {
             let value = wide(value);
             // SAFETY: valid names, and a text as long as said.

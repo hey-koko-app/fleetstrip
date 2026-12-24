@@ -8,6 +8,9 @@ Usage:
   fleetstrip                       run the menu bar app, on Windows in the taskbar's corner;
                                    on Linux, drive the panel until stopped
   fleetstrip quit                  Windows: stop the one running, as its menu does
+  fleetstrip install [--dir DIR]   Windows: install it, or this version over an earlier one, for you
+                                   alone: into the Start menu and the list of installed apps
+  fleetstrip uninstall [--purge]   Windows: take it away again; --purge, with its settings
   fleetstrip snapshot OUT.png [MODE] [--lang en|zh-Hans|zh-Hant] [--appearance light|dark] [--scale N]
                               [--vertical|--horizontal] [--edit] [--panel WIDTHxHEIGHT]
                                    draw one picture to a PNG without the panel;
@@ -31,6 +34,10 @@ fn main() {
             }
         }
         #[cfg(windows)]
+        Some("install" | "uninstall") => installed(&args[1..]),
+        #[cfg(windows)]
+        None if fleetstrip::platform::windows::install::is_setup() => fleetstrip::platform::windows::install::set_up(),
+        #[cfg(windows)]
         Some("quit") => match fleetstrip::platform::windows::quit::ask() {
             Ok(true) => println!("FleetStrip has stopped"),
             Ok(false) => println!("FleetStrip is not running"),
@@ -45,5 +52,44 @@ fn main() {
         _ => fleetstrip::app::run(),
         #[cfg(target_os = "linux")]
         _ => fleetstrip::headless::run(),
+    }
+}
+
+/// Installs FleetStrip or takes it away, and says what was done.
+#[cfg(windows)]
+fn installed(args: &[String]) {
+    use fleetstrip::platform::windows::{install, open_address};
+    let (mut dir, mut purge) = (None, false);
+    let mut rest = args[1..].iter();
+    let said = loop {
+        match rest.next().map(String::as_str) {
+            Some("--dir") if args[0] == "install" => match rest.next() {
+                Some(d) => dir = Some(std::path::PathBuf::from(d)),
+                None => break Err("--dir needs a folder".to_string()),
+            },
+            Some("--purge") if args[0] == "uninstall" => purge = true,
+            Some(other) => break Err(format!("what is '{other}'? See --help")),
+            None if args[0] == "uninstall" => {
+                break install::uninstall(purge).map(|folder| format!("Removed FleetStrip from {}{}", folder.display(), if purge { ", and its settings" } else { "; its settings stay" }));
+            }
+            None => {
+                break install::install(dir).map(|program| {
+                    // Over SSH it would end with the connection.
+                    if install::has_desktop() {
+                        open_address(&program.display().to_string());
+                        format!("Installed {} and started it", program.display())
+                    } else {
+                        format!("Installed {}: start it from the Start menu", program.display())
+                    }
+                });
+            }
+        }
+    };
+    match said {
+        Ok(done) => println!("{done}"),
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
     }
 }
