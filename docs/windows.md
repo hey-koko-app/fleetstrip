@@ -1,10 +1,11 @@
 # FleetStrip on Windows
 
 On Windows FleetStrip drives the panel and has an icon in the taskbar's corner,
-with a menu to switch desktops and panels, open the settings file and quit.
-There is no floating window, layout editor or settings window yet: everything
-else is set in `%APPDATA%\FleetStrip\settings.toml`. Changes apply a few seconds
-after saving, and the comments on top of the file say what there is to set.
+with a menu to switch desktops and panels, show the floating window, open the
+settings file and quit. There is no layout editor or settings window yet:
+everything else is set in `%APPDATA%\FleetStrip\settings.toml`. Changes apply a
+few seconds after saving, and the comments on top of the file say what there is
+to set.
 
 Tried on Windows 11 with an RTX 5090 and the 1280 × 480 Trofeo Vision. That
 panel takes no driver and no administrator. Quit the panel's own software
@@ -45,6 +46,21 @@ export CC_x86_64_pc_windows_gnullvm=x86_64-w64-mingw32-clang
 export AR_x86_64_pc_windows_gnullvm=llvm-ar
 RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --target x86_64-pc-windows-gnullvm
 ```
+
+## The floating window
+
+**Floating Window** in the menu shows the panel's picture on your screen, above
+other windows; it works without a panel, too.
+
+- Drag it anywhere; near an edge of the screen it snaps to it.
+- With the mouse over it, two buttons show on its corners: the upper one turns
+  the window off; drag the lower one to resize the window, or click it to choose
+  a size.
+- Turn the wheel on it to go to the next desktop or the one before.
+- Right-click it for the menu.
+
+The settings file has the rest, under `[window]`: `show = "square"` for a square
+of widgets in place of the strip, and `opacity`.
 
 ## What is read, and what is not yet
 

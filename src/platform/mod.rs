@@ -87,7 +87,7 @@ pub use macos::{
 mod other;
 #[cfg(not(target_os = "macos"))]
 pub use other::{
-    Animation, DesktopShortcuts, FloatingWindow, GalleryWindow, SettingsWindow, Video, ask_text, ask_to_notify, confirm, choose_media, decode_image, edit_keys, host_app, keep_awake, login_item, notify,
+    Animation, DesktopShortcuts, GalleryWindow, SettingsWindow, Video, ask_text, ask_to_notify, confirm, choose_media, decode_image, edit_keys, host_app, keep_awake, login_item, notify,
     play_sound, set_login_item,
 };
 
@@ -95,14 +95,14 @@ pub use other::{
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::{
-    HidDevice, chinese_as, fahrenheit, fallback_faces, first_weekday, font_family, font_set, open_for_editing, preferred_languages, program_path, screen_locked, system_dark, utc_offset,
+    FloatingWindow, HidDevice, chinese_as, fahrenheit, fallback_faces, first_weekday, font_family, font_set, open_for_editing, preferred_languages, program_path, screen_locked, system_dark, utc_offset,
 };
 
 #[cfg(windows)]
 pub mod windows;
 #[cfg(windows)]
 pub use windows::{
-    HidDevice, chinese_as, fahrenheit, fallback_faces, first_weekday, font_family, font_set, local_offset, open_for_editing, preferred_languages, process_runs, program_path, screen_locked, system_dark,
+    FloatingWindow, HidDevice, chinese_as, fahrenheit, fallback_faces, first_weekday, font_family, font_set, local_offset, open_for_editing, preferred_languages, process_runs, program_path, screen_locked, system_dark,
     utc_offset,
 };
 

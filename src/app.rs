@@ -4,7 +4,7 @@
 
 use crate::config::{self, TemperatureUnit, WindowKind};
 use crate::desktop::{self, Desktop};
-use crate::editor::{Editor, Target};
+use crate::editor::{self, Editor, Target};
 use crate::engine::{self, Engine, Frame, Move, PanelState, Replies, Status};
 use crate::feeds::stocks;
 use crate::floating::Pointer;
@@ -90,8 +90,8 @@ impl Items {
             desktop_made: (Vec::new(), String::new()),
             previous_desktop: MenuItem::new(t.previous_desktop, true, arrow(Code::ArrowLeft)),
             next_desktop: MenuItem::new(t.next_desktop, true, arrow(Code::ArrowRight)),
-            // A new desktop opens in the editor, which only the floating window has.
-            new_desktop: MenuItem::new(t.new_desktop, floating::SUPPORTED, None),
+            // A new desktop opens in the editor.
+            new_desktop: MenuItem::new(t.new_desktop, editor::SUPPORTED, None),
             window: CheckMenuItem::new(t.floating_window, true, false, None),
             edit_layout: MenuItem::new(t.edit_layout, true, None),
             settings: MenuItem::new(t.settings, true, key(Modifiers::META, Code::Comma)),
@@ -112,7 +112,10 @@ impl Items {
             &self.next_desktop,
         ]);
         if floating::SUPPORTED {
-            let _ = menu.append_items(&[&self.window, &self.edit_layout]);
+            let _ = menu.append(&self.window);
+        }
+        if editor::SUPPORTED {
+            let _ = menu.append(&self.edit_layout);
         }
         let _ = menu.append_items(&[
             &PredefinedMenuItem::separator(),
@@ -1343,14 +1346,18 @@ fn set_bold(item: &MenuItem, text: &str) {
 
 /// The menu bar menu, opened under the mouse on the floating window.
 fn show_menu_at(menu: &Menu, window: &platform::FloatingWindow) {
+    use tray_icon::menu::ContextMenu;
+    let Some(view) = window.view() else { return };
+    // SAFETY: the view belongs to the window, which stays open while the menu is up.
     #[cfg(target_os = "macos")]
-    if let Some(view) = window.view() {
-        use tray_icon::menu::ContextMenu;
-        // SAFETY: the view belongs to the window, which stays open while the menu is up.
-        unsafe { menu.show_context_menu_for_nsview(view, None) };
-    }
-    #[cfg(not(target_os = "macos"))]
-    let _ = (menu, window);
+    unsafe {
+        menu.show_context_menu_for_nsview(view, None)
+    };
+    #[cfg(windows)]
+    platform::windows::floating::with_menu(view, |window| {
+        // SAFETY: as above.
+        unsafe { menu.show_context_menu_for_hwnd(window, None) };
+    });
 }
 
 #[cfg(test)]

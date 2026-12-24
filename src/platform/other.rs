@@ -1,8 +1,6 @@
 //! What Linux and Windows have in common: placeholders, mostly, for what is on macOS only so far.
 
 use super::LoginItem;
-use crate::config::WindowSettings;
-use crate::floating::Event;
 use std::path::{Path, PathBuf};
 
 pub fn edit_keys() {}
@@ -89,57 +87,6 @@ pub fn confirm(_title: &str, _message: &str, _ok: &str, _cancel: &str) -> bool {
 /// No dialogs yet: settings that need text are made in the settings file.
 pub fn ask_text(_title: &str, _message: &str, _initial: &str, _ok: &str, _cancel: &str) -> Option<String> {
     None
-}
-
-/// No floating window yet: `floating::SUPPORTED` is false, so the menu does not offer it.
-pub struct FloatingWindow;
-
-impl FloatingWindow {
-    pub fn new(_on_event: impl Fn(Event) + 'static) -> Self {
-        Self
-    }
-
-    pub fn apply(&mut self, _settings: &WindowSettings, _strip: (u32, u32)) {}
-
-    pub fn stay_under(&mut self, _other: Option<isize>) {}
-
-    pub fn edit(&mut self, _size: Option<(u32, u32)>) -> f64 {
-        1.0
-    }
-
-    pub fn move_with_mouse(&mut self) {}
-
-    pub fn resize_edited(&mut self, _percent: u32) -> Option<f64> {
-        None
-    }
-
-    pub fn sizes(&self) -> Vec<(u32, bool, bool)> {
-        Vec::new()
-    }
-
-    pub fn show_picture(&mut self, _rgba: Vec<u8>, _width: u32, _height: u32, _theme: &'static crate::theme::Theme) {}
-
-    pub fn hover(&mut self, _over: bool) {}
-
-    pub fn find_mouse(&mut self) {}
-
-    pub fn set_language(&mut self, _t: &crate::i18n::Strings) {}
-
-    pub fn resize(&mut self, _percent: u32) -> bool {
-        false
-    }
-
-    pub fn view(&self) -> Option<*const std::ffi::c_void> {
-        None
-    }
-
-    pub fn frame(&self) -> Option<crate::floating::Frame> {
-        None
-    }
-
-    pub fn picture_point(&self, _mouse: (f64, f64), _middle: (f64, f64)) -> Option<(f64, f64)> {
-        None
-    }
 }
 
 /// No gallery yet: layouts are edited in the floating window, which there is none of.

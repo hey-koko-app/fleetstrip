@@ -7,6 +7,8 @@ mod hid;
 pub use fonts::{fallback_faces, font_family, font_set};
 pub use hid::HidDevice;
 
+use crate::config::WindowSettings;
+use crate::floating::Event;
 use std::path::{Path, PathBuf};
 
 /// Chinese characters are not converted yet.
@@ -67,4 +69,55 @@ pub fn program_path(pid: i32) -> Option<PathBuf> {
 
 pub fn open_for_editing(path: &Path) {
     let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+}
+
+/// No floating window here: `floating::SUPPORTED` is false.
+pub struct FloatingWindow;
+
+impl FloatingWindow {
+    pub fn new(_on_event: impl Fn(Event) + 'static) -> Self {
+        Self
+    }
+
+    pub fn apply(&mut self, _settings: &WindowSettings, _strip: (u32, u32)) {}
+
+    pub fn stay_under(&mut self, _other: Option<isize>) {}
+
+    pub fn edit(&mut self, _size: Option<(u32, u32)>) -> f64 {
+        1.0
+    }
+
+    pub fn move_with_mouse(&mut self) {}
+
+    pub fn resize_edited(&mut self, _percent: u32) -> Option<f64> {
+        None
+    }
+
+    pub fn sizes(&self) -> Vec<(u32, bool, bool)> {
+        Vec::new()
+    }
+
+    pub fn show_picture(&mut self, _rgba: Vec<u8>, _width: u32, _height: u32, _theme: &'static crate::theme::Theme) {}
+
+    pub fn hover(&mut self, _over: bool) {}
+
+    pub fn find_mouse(&mut self) {}
+
+    pub fn set_language(&mut self, _t: &crate::i18n::Strings) {}
+
+    pub fn resize(&mut self, _percent: u32) -> bool {
+        false
+    }
+
+    pub fn view(&self) -> Option<*const std::ffi::c_void> {
+        None
+    }
+
+    pub fn frame(&self) -> Option<crate::floating::Frame> {
+        None
+    }
+
+    pub fn picture_point(&self, _mouse: (f64, f64), _middle: (f64, f64)) -> Option<(f64, f64)> {
+        None
+    }
 }

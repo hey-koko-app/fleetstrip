@@ -25,8 +25,8 @@ you run, such as a cluster of NVIDIA DGX Sparks.
   of widgets, and works without a panel.
 - **On Windows and Linux as well**: on Windows it drives the panel from an icon
   in the taskbar's corner; on Linux as a service, also on a machine without a
-  screen or anyone logged in, such as a DGX Spark. The floating window, the
-  layout editor and the settings window are on the Mac only.
+  screen or anyone logged in, such as a DGX Spark. The floating window is on
+  Windows too; the layout editor and the settings window are on the Mac only.
 - **Light**: about 3% of one CPU core and 40 MB of memory on a Mac mini. No
   drivers, and no admin rights but for one udev rule on Linux.
 - **Read-only**: it only ever reads from your machines, and goes online only

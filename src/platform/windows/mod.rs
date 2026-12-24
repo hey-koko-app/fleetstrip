@@ -1,10 +1,12 @@
 //! What Windows has: HID devices by hid.dll, fonts by the registry's list of
 //! them, and the language, region and colours the user set.
 
+pub mod floating;
 mod fonts;
 mod hid;
 pub mod quit;
 
+pub use floating::FloatingWindow;
 pub use fonts::{fallback_faces, font_family, font_set};
 pub use hid::HidDevice;
 
