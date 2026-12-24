@@ -12,6 +12,8 @@ use crate::i18n::{Lang, Strings};
 use crate::layout::{Board, Fit, Kind, Preset, Speed, Widget};
 use crate::settings_window::{self, Change, Script};
 use crate::snapshot::Look;
+#[cfg(unix)]
+use crate::signals;
 use crate::{floating, gallery, icon, platform};
 use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
@@ -532,14 +534,16 @@ fn parse_symbols(text: &str) -> Vec<String> {
 
 pub fn run() -> ! {
     #[cfg(unix)]
-    let held = hold_stop_signals();
+    let held = signals::hold();
     #[allow(unused_mut)]
     let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     #[cfg(unix)]
     {
         let proxy = event_loop.create_proxy();
-        quit_on_stop_signals(held, move || {
-            let _ = proxy.send_event(UserEvent::Quit);
+        std::thread::spawn(move || {
+            if signals::wait(&held) {
+                let _ = proxy.send_event(UserEvent::Quit);
+            }
         });
     }
     #[cfg(target_os = "macos")]
@@ -1064,37 +1068,6 @@ pub fn run() -> ! {
             _ => {}
         }
     })
-}
-
-/// Holds back the signals that ask a program to stop (`kill`, Control-C, a
-/// closed terminal) from this thread and every thread made after it, so that
-/// none of them ends the app in the middle of a picture sent to the panel:
-/// cut off there, the panel can stop answering until it is unplugged. Called
-/// before any thread is made; `quit_on_stop_signals` then hears them.
-#[cfg(unix)]
-fn hold_stop_signals() -> libc::sigset_t {
-    // SAFETY: a set on the stack, filled and applied to this thread only.
-    unsafe {
-        let mut set: libc::sigset_t = std::mem::zeroed();
-        libc::sigemptyset(&mut set);
-        for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
-            libc::sigaddset(&mut set, signal);
-        }
-        libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
-        set
-    }
-}
-
-/// Waits on a thread of its own for one of the `held` signals, then calls `quit`.
-#[cfg(unix)]
-fn quit_on_stop_signals(held: libc::sigset_t, quit: impl FnOnce() + Send + 'static) {
-    std::thread::spawn(move || {
-        let mut signal = 0;
-        // SAFETY: `held` is a valid set, held back in this thread as in the others.
-        if unsafe { libc::sigwait(&held, &mut signal) } == 0 {
-            quit();
-        }
-    });
 }
 
 /// Does what was chosen in the settings window.

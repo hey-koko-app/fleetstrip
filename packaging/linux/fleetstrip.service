@@ -1,0 +1,14 @@
+# @FLEETSTRIP_DIR@ is the folder FleetStrip is installed in: docs/linux.md puts it in.
+[Unit]
+Description=FleetStrip, a live status strip on a USB LCD panel
+
+[Service]
+ExecStart="@FLEETSTRIP_DIR@/fleetstrip"
+Restart=on-failure
+RestartSec=5
+# It stops by itself once the picture on its way to the panel is sent.
+TimeoutStopSec=10
+Nice=5
+
+[Install]
+WantedBy=default.target

@@ -2,7 +2,7 @@ const HELP: &str = "\
 FleetStrip — a live status strip for your Mac and the machines around it.
 
 Usage:
-  fleetstrip                       run the menu bar app
+  fleetstrip                       run the menu bar app; on Linux, drive the panel until stopped
   fleetstrip snapshot OUT.png [MODE] [--lang en|zh-Hans|zh-Hant] [--appearance light|dark] [--scale N]
                               [--vertical|--horizontal] [--edit] [--panel WIDTHxHEIGHT]
                                    draw one picture to a PNG without the panel;
@@ -25,6 +25,9 @@ fn main() {
         }
         Some("--version" | "-V") => println!("fleetstrip {}", env!("CARGO_PKG_VERSION")),
         Some("--help" | "-h" | "help") => print!("{HELP}"),
+        #[cfg(not(target_os = "linux"))]
         _ => fleetstrip::app::run(),
+        #[cfg(target_os = "linux")]
+        _ => fleetstrip::headless::run(),
     }
 }
