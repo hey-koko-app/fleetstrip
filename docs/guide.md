@@ -26,6 +26,8 @@ FleetStrip lives in the menu bar. Its menu shows whether the panel and the
 machines are connected, with the panel's model and serial number (cut short
 where the line gets long; the settings window has it all), and offers:
 
+- **Panel in Use**, while several panels are plugged in: which of them
+  FleetStrip uses; see [Several panels](#several-panels).
 - **Desktop**: the desktops, to choose one, and **New Desktop…**; see
   [Desktops](#desktops).
 - **Previous Desktop** (⌃⌥⌘←) and **Next Desktop** (⌃⌥⌘→). The shortcuts work
@@ -39,6 +41,24 @@ Right-click the floating window (or Control-click it) for the same menu.
 
 Only one program can drive the panel at a time, so quit any other panel
 software first.
+
+### Several panels
+
+FleetStrip uses one panel at a time. With several plugged in it takes the
+first it finds; choose another under **Panel in Use** in the menu, or in the
+settings window's **Panel** tab. The change shows at once, and the panel left
+gets no more pictures (the 11.3" one goes back to its logo). FleetStrip remembers the one chosen: while that is not
+plugged in, it uses another that is, and returns to it when it is back.
+
+Panels differ in size, and so do their layouts. Every desktop has one for each
+shape of panel. Until you change it, FleetStrip fits it from the desktop's
+1920 × 400 layout: the same widgets in the same order, smaller where they have
+to be, without the smallest ones where not all fit. Change it with **Edit
+Layout…** while that panel is in use, or choose the panel's picture in the
+editor's right-click menu; from then on it stays as you made it, and the other
+panels' layouts as they are.
+
+A panel is listed by its USB ID until it was first used, then by its name.
 
 ## The settings window
 
@@ -69,13 +89,18 @@ Choose **Settings…** in the menu. Every change applies at once.
 
 **Panel**
 
+Brightness, orientation and rotation are each panel's own once FleetStrip
+knows more than one.
+
+- **Panel in Use**: which of the panels plugged in FleetStrip uses; see
+  [Several panels](#several-panels).
 - **Brightness**: the panel's brightness, a slider from 10% to 100% (90% at
   first); the panel follows as it is dragged. The panel cannot dim its own
   backlight, so FleetStrip darkens the picture itself, as Thermalright's app
   does: black stays as black as the panel shows it, and the panel uses as
   much power.
 - **Orientation**: horizontal (the default), or vertical for a panel
-  standing on its end. Standing, the picture is 400 × 1920: this Mac on top,
+  standing on its end. Standing, the 11.3" panel's picture is 400 × 1920: this Mac on top,
   then the fleet's line and one card per machine, one under the other. It
   expects the panel turned a quarter clockwise from lying; turned the other
   way, also choose Rotate picture 180°.
@@ -86,7 +111,8 @@ Choose **Settings…** in the menu. Every change applies at once.
 **Floating Window**
 
 - **Show**: off, the strip (the panel's picture) or a square.
-- **Size**: 75%, 50% or 25% of 1920 × 400 or 400 × 400 points.
+- **Size**: 75%, 50% or 25% of 1920 × 400 or 400 × 400 points. The strip has the
+  shape of the panel in use, 400 points high.
 - **Opacity**: 100% (the default), 75% or 50%. Less, and what is under the
   window shows through. While you edit a layout the window is always opaque.
 
@@ -126,11 +152,18 @@ language = "auto"      # auto, en, zh-Hans, zh-Hant
 appearance = "auto"    # auto, light, dark
 
 [display]
+panel = "0416:5302"          # the panel to use of several, by its id below; left out, the first
 orientation = "horizontal"   # horizontal, vertical
 rotate_180 = false
-output_height = 400          # other Trofeo Vision models may need another height
+output_height = 400          # of the 11.3" panel only; others take their own height
 brightness = 90              # 10 to 100 percent
 smooth_video = true          # false: videos at 10 frames a second, colour kept sharp
+
+[[panels]]             # one per panel known; FleetStrip adds them
+id = "0416:5302"
+name = "Trofeo Vision 1280 × 480"
+size = [1280, 480]
+brightness = 60        # this and orientation, rotate_180: for this panel instead of [display]
 
 [window]
 show = "off"           # off, strip, square
@@ -212,7 +245,8 @@ Linux. When the head is unreachable, so are the machines behind it.
 ## Desktops
 
 A desktop is a set of widgets with a name: one layout for the panel lying
-down, one for it standing, and one for the floating window's square. The panel
+down, one for it standing, and one for the floating window's square; panels of
+other shapes [have their own](#several-panels). The panel
 and the floating window always show the same desktop. FleetStrip comes with
 two, **Fleet** (this Mac next to the machines) and **Local** (this Mac
 alone); add as many as you like, such as one for your Claude Code sessions and
@@ -249,7 +283,9 @@ one for a folder of photos.
 ## Widgets and layouts
 
 Every picture is a grid of nearly square cells: 20 × 4 on the panel lying
-down, 4 × 20 standing on its end, and 4 × 4 in the floating window's square.
+down, 4 × 20 standing on its end, and 4 × 4 in the floating window's square and
+on square panels. A panel of another shape has four rows and as many columns as
+its shape asks for, such as 11 × 4 at 1280 × 480 (two rows on the lowest).
 A widget covers a block of cells in one of the sizes it is made for, and
 widgets never overlap. Each desktop has its own layout of each picture.
 
@@ -344,7 +380,7 @@ name = "Markets"
 fallback = "Local"           # shown instead while no machine answers; left out, none
                              # preset = "fleet" or "alone": the layout of pictures not written
 
-[[desktops.strip]]           # strip, standing or square
+[[desktops.strip]]           # strip, standing or square; panels.11x4 for a panel of 11 x 4 cells
 widget = "weather"
 city = "Shanghai"            # left out: the city of this Mac's time zone
 at = [0, 0]                  # top-left cell: [column, row]

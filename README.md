@@ -1,7 +1,7 @@
 # <img src="docs/images/icon.webp" alt="" width="56" align="absmiddle"> FleetStrip
 
 A live status strip for your Mac and the machines around it. FleetStrip drives
-USB LCD bar panels such as the **Thermalright Trofeo Vision 11.3"** from macOS,
+USB LCD panels such as the **Thermalright Trofeo Vision 11.3"** from macOS,
 and shows this Mac next to the other machines you run, such as a cluster of
 NVIDIA DGX Sparks.
 
@@ -219,10 +219,18 @@ A widget reads its data only while it is on show. The
 | Panel | Status |
 |---|---|
 | Thermalright Trofeo Vision 11.3" (USB `0416:5408`) | Tested, 1920 × 400 |
-| Other Trofeo Vision panels using the same protocol | Untested |
+| Thermalright Trofeo Vision 1280 × 480 (USB `0416:5302`) | Tested |
+| Trofeo Vision 9.16", 1920 × 462 (USB `0416:5408`), and panels with USB `0416:5409` | Untested |
+| Screens on Thermalright coolers, 240 × 240 to 1600 × 720 (USB `0416:5302`, `0416:5406`, `0418:5303`, `0418:5304`, `87ad:70db`) | Untested |
+| Older screens that are USB storage devices (USB `0402:3922`, `87cd:70db`) | Not supported: macOS keeps these to itself |
+
+The untested ones are written from the protocol as others describe it; if you
+have one, please tell how it goes. Several can be plugged in: FleetStrip uses
+one at a time, and the menu switches between them. Each shape of panel has its
+own layouts, fitted from the 1920 × 400 one until you change them.
 
 The panel's own software runs on Windows only; on a Mac without FleetStrip it
-just shows its logo. The wire format is in [docs/protocol.md](docs/protocol.md).
+just shows its logo. The wire formats are in [docs/protocol.md](docs/protocol.md).
 
 ## Install
 
