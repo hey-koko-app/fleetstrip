@@ -97,8 +97,9 @@ rm -r ~/.config/fleetstrip              # the settings
 ## What is read, and what is not yet
 
 - CPU, memory, network, disks, temperatures and fans come from `/proc` and
-  `/sys`; NVIDIA GPUs from the driver's NVML library. Power is the GPUs', plus
-  20 W for the rest on machines whose GPU shares the system's memory, as the
-  other machines' is estimated.
+  `/sys`; NVIDIA GPUs from the driver's NVML library, and AMD's (amdgpu) and
+  Intel's (i915, xe) from `/sys`: AMD's in full, of Intel's how busy they are and
+  what sensors they have. Power is the GPUs', plus 20 W for the rest on a DGX
+  Spark, as the other machines' is estimated.
 - Pictures in the media widget have to be PNG; videos and animations are not
   read. There are no notifications or sounds.

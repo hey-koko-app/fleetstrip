@@ -1,7 +1,7 @@
-//! Linux readings: /proc and /sys, and NVML for NVIDIA GPUs. Nothing here
+//! Linux readings: /proc and /sys, with other GPUs than NVIDIA's, and NVML for those. Nothing here
 //! needs to be root.
 
-use super::nvml::Nvml;
+use super::gpu::Gpu;
 use super::{CoreGroup, CoreKind, LocalSnapshot, model, rates};
 use crate::fleet::ssh::SPARK_EXTRA_WATTS;
 use std::collections::BTreeMap;
@@ -14,7 +14,7 @@ const SECTOR: u64 = 512;
 
 pub struct Sampler {
     pub now: LocalSnapshot,
-    nvml: Option<Nvml>,
+    gpu: Option<Gpu>,
     last_ticks: Vec<(u64, u64)>,
     /// The kinds of core, fastest first, with the CPUs of each.
     cores: Vec<(CoreKind, Vec<usize>)>,
@@ -33,19 +33,19 @@ pub struct Sampler {
 
 impl Sampler {
     pub fn new() -> Self {
-        let nvml = Nvml::open();
+        let gpu = Gpu::open();
         let cpuinfo = text("/proc/cpuinfo");
-        let gpu = nvml.as_ref().map(|n| n.name.trim_start_matches("NVIDIA ").to_string());
+        let chip = gpu.as_ref().and_then(Gpu::chip);
         let mut s = Self {
             now: LocalSnapshot {
                 model: model(&text("/sys/class/dmi/id/sys_vendor"), &text("/sys/class/dmi/id/product_name"))
                     .or_else(|| Some(text("/proc/sys/kernel/hostname").trim().to_string()).filter(|h| !h.is_empty()))
                     .unwrap_or_else(|| "Linux".into()),
-                chip: gpu.or_else(|| cpu_name(&cpuinfo)).unwrap_or_else(|| std::env::consts::ARCH.into()),
-                gpu_cores: nvml.as_ref().map_or(0, |n| n.cores),
+                chip: chip.or_else(|| cpu_name(&cpuinfo)).unwrap_or_else(|| std::env::consts::ARCH.into()),
+                gpu_cores: gpu.as_ref().map_or(0, Gpu::cores),
                 ..Default::default()
             },
-            nvml,
+            gpu,
             last_ticks: Vec::new(),
             cores: core_kinds(&cpuinfo, |cpu| number(&format!("/sys/devices/system/cpu/cpu{cpu}/cpu_capacity")).unwrap_or(0)),
             ports: Vec::new(),
@@ -155,11 +155,12 @@ impl Sampler {
     }
 
     fn sample_gpu(&mut self) {
-        let Some(nvml) = &self.nvml else { return };
-        let r = nvml.read();
-        self.now.read_gpu(&nvml.name, &r);
+        let Some(gpu) = &mut self.gpu else { return };
+        let r = gpu.read();
+        self.now.read_gpu(gpu.name(), &r);
         // The whole machine's as the fleet's Sparks are estimated; elsewhere what the GPUs draw.
-        self.now.power = if r.unified && r.watts > 0.0 { r.watts + SPARK_EXTRA_WATTS } else { r.watts };
+        let spark = matches!(gpu, Gpu::Nvidia(_)) && r.unified && r.watts > 0.0;
+        self.now.power = if spark { r.watts + SPARK_EXTRA_WATTS } else { r.watts };
     }
 
     fn sample_network(&mut self, dt: f64) {

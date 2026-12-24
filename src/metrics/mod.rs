@@ -17,6 +17,14 @@ mod windows;
 #[cfg(windows)]
 use windows as imp;
 
+#[cfg(windows)]
+mod wddm;
+
+#[cfg(target_os = "linux")]
+mod drm;
+
+#[cfg(not(target_os = "macos"))]
+mod gpu;
 #[cfg(not(target_os = "macos"))]
 mod nvml;
 
@@ -182,14 +190,14 @@ impl Default for LocalSnapshot {
 }
 
 impl LocalSnapshot {
-    /// Takes what NVML read of the GPUs called `name`.
+    /// Takes what was read of the GPU called `name`.
     #[cfg(not(target_os = "macos"))]
-    fn read_gpu(&mut self, name: &str, r: &nvml::Reading) {
+    fn read_gpu(&mut self, name: &str, r: &gpu::Reading) {
         self.gpu = r.usage.min(100.0);
         self.gpu_memory = r.memory;
         if !r.unified {
             if self.gpu_name.is_empty() {
-                self.gpu_name = name.trim_start_matches("NVIDIA ").trim_start_matches("GeForce ").to_string();
+                self.gpu_name = gpu::short(name);
             }
             (self.gpu_memory_total, self.gpu_temp, self.gpu_power) = (r.memory_total, r.temperature, r.watts);
         }
@@ -265,12 +273,12 @@ mod tests {
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn only_a_gpu_with_memory_of_its_own_tells_how_full_it_is() {
-        let own = nvml::Reading { usage: 40.0, temperature: 60.0, watts: 300.0, memory: 8e9, memory_total: 32e9, unified: false };
+        let own = gpu::Reading { usage: 40.0, temperature: 60.0, watts: 300.0, memory: 8e9, memory_total: 32e9, ..Default::default() };
         let mut m = LocalSnapshot::default();
         m.read_gpu("NVIDIA GeForce RTX 5090", &own);
         assert_eq!((m.gpu_name.as_str(), m.gpu_memory, m.gpu_memory_total, m.gpu_temp, m.gpu_power), ("RTX 5090", 8e9, 32e9, 60.0, 300.0));
         let mut m = LocalSnapshot::default();
-        m.read_gpu("NVIDIA GB10", &nvml::Reading { unified: true, memory_total: 0.0, ..own });
+        m.read_gpu("NVIDIA GB10", &gpu::Reading { unified: true, memory_total: 0.0, ..own });
         assert_eq!((m.gpu_name.as_str(), m.gpu, m.gpu_memory, m.gpu_memory_total, m.gpu_power), ("", 40.0, 8e9, 0.0, 0.0));
     }
 }

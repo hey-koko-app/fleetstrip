@@ -212,7 +212,7 @@ For each machine FleetStrip keeps a single `ssh` connection open, using your
 own `~/.ssh/config` and keys (no password prompts), and runs a small read-only
 script that prints a reading every two seconds:
 
-- Linux (DGX Spark and other NVIDIA machines): `nvidia-smi`, `/proc/stat`,
+- Linux: `nvidia-smi`, or for AMD cards without it `/sys/class/drm`; `/proc/stat`,
   `/proc/meminfo`.
 - Windows: `nvidia-smi` and CIM through PowerShell.
 - LLM servers on the ports you list: their Prometheus `/metrics` and

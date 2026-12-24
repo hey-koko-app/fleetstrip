@@ -163,7 +163,7 @@ Windows 需要装好 OpenSSH 服务器。`fleetstrip snapshot out.png live` 会�
 每台机器只保持一条 `ssh` 连接，用的是你自己的 `~/.ssh/config` 和密钥（不会弹出密码询问），
 在机器上运行一个只读的小脚本，每两秒输出一次读数：
 
-- Linux（DGX Spark 等 NVIDIA 机器）：`nvidia-smi`、`/proc/stat`、`/proc/meminfo`。
+- Linux：`nvidia-smi`，没有它的 AMD 机器读 `/sys/class/drm`；`/proc/stat`、`/proc/meminfo`。
 - Windows：通过 PowerShell 读 `nvidia-smi` 和 CIM。
 - 你列出的端口上的 LLM 服务：在机器本地用 `curl` 读它的 Prometheus `/metrics`
   和 `/v1/models`（vLLM、SGLang、llama.cpp 等提供 token 计数器的服务）。

@@ -541,12 +541,21 @@ fn relay_command(machines: &[MachineSettings]) -> String {
     format!("sh -c '{s}'")
 }
 
+/// AMD's cards on a machine without nvidia-smi, from what their driver writes
+/// in /sys, in a line each as that writes them; without the memory of one that
+/// shares the system's. In POSIX sh, without single quotes.
+const AMD_CARDS: &str = "v() { cat \"$@\" 2>/dev/null | head -n 1; }; \
+     for d in /sys/class/drm/card[0-9]*/device; do u=$(v $d/gpu_busy_percent); [ -n \"$u\" ] || continue; \
+     c=$(v $d/hwmon/hwmon*/temp1_input); w=$(v $d/hwmon/hwmon*/power1_average $d/hwmon/hwmon*/power1_input); \
+     a=$(v $d/mem_info_vram_total); b=$(v $d/mem_info_vram_used); [ ${a:-0} -ge 2147483648 ] || { a=; b=; }; \
+     echo \"$u, ${c:+$((c/1000))}, ${w:+$((w/1000000))}, ${b:+$((b/1048576))}, ${a:+$((a/1048576))}\"; done";
+
 /// One line of POSIX sh, without single quotes, so any login shell passes it to `sh -c '…'`.
 fn linux_script(ports: &[u16], rounds: u32) -> String {
     let mut s = format!(
         ": fleetstrip; t=; command -v timeout >/dev/null 2>&1 && t=\"timeout 5\"; i=0; \
          while [ $i -lt {rounds} ]; do \
-         echo @@frame; echo @@gpu; $t nvidia-smi {GPU_QUERY} 2>/dev/null; \
+         echo @@frame; echo @@gpu; $t nvidia-smi {GPU_QUERY} 2>/dev/null || {{ {AMD_CARDS}; }}; \
          echo @@cpu; head -n 1 /proc/stat; \
          echo @@mem; grep -E \"^(MemTotal|MemAvailable):\" /proc/meminfo; "
     );
@@ -1046,6 +1055,43 @@ mod tests {
         assert_eq!((vllm.kv_cache, vllm.cached, vllm.cache_queries), (Some(0.5), Some(30.0), Some(40.0)));
         assert_eq!(parse_metrics(&["llamacpp:kv_cache_usage_ratio 0.3"]).kv_cache, Some(0.3));
         assert_eq!(parse_metrics(&["sglang:token_usage{model_name=\"m\"} 0.7"]).kv_cache, Some(0.7));
+    }
+
+    /// As `sh` reads it on the machines, with a folder of the test's own for /sys/class/drm.
+    #[cfg(unix)]
+    #[test]
+    fn amd_cards_are_read_where_there_is_no_nvidia_smi() {
+        let dir = std::env::temp_dir().join(format!("fleetstrip-amd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let files = [
+            ("card0/device/gpu_busy_percent", "4"),
+            ("card0/device/mem_info_vram_total", "536870912"),
+            ("card0/device/mem_info_vram_used", "1"),
+            ("card1/device/gpu_busy_percent", "91"),
+            ("card1/device/hwmon/hwmon3/temp1_input", "66000"),
+            ("card1/device/hwmon/hwmon3/power1_average", "302000000"),
+            ("card1/device/mem_info_vram_total", "25753026560"),
+            ("card1/device/mem_info_vram_used", "2147483648"),
+            ("card1-DP-1/status", "connected"),
+        ];
+        let read = |script: &str| {
+            assert!(!script.contains('\''));
+            let out = std::process::Command::new("sh").arg("-c").arg(script.replace("/sys/class/drm", dir.to_str().unwrap())).output().unwrap();
+            String::from_utf8(out.stdout).unwrap()
+        };
+        assert_eq!(read(AMD_CARDS), "");
+        for (path, text) in files {
+            let path = dir.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, format!("{text}\n")).unwrap();
+        }
+        let said = read(&format!("no-such-nvidia-smi 2>/dev/null || {{ {AMD_CARDS}; }}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(said, "4, , , , \n91, 66, 302, 2048, 24560\n");
+        let g = parse_gpu(&[said.lines().last().unwrap()]);
+        assert_eq!((g.usage, g.temp, g.power, g.vram_used, g.vram_total), (Some(91.0), Some(66.0), Some(302.0), Some(2048.0), Some(24560.0)));
+        // One that shares the system's memory tells of none.
+        assert_eq!(parse_gpu(&["4, , , , "]).vram_total, None);
     }
 
     /// The remote filter keeps all of them, and not a histogram's buckets: as `grep -E` reads it on the machines.

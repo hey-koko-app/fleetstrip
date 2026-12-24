@@ -82,10 +82,11 @@ and the comments on top of the file say what there is to set.
 ## What is read, and what is not yet
 
 - CPU, memory, network and disks come from Windows itself; NVIDIA GPUs from the
-  driver's NVML library. Other GPUs are not read.
-- Windows tells the CPU's temperature and the fans' speed to drivers only.
-  The temperature shown is the GPU's, power is what the GPU draws, and there is
-  no fan speed.
+  driver's NVML library, and AMD's and Intel's from the counts Windows keeps of
+  them, as Task Manager does. Of several, NVIDIA's is shown, or else the one with
+  the most memory. Windows does not tell the watts AMD's and Intel's draw.
+- Windows tells the CPU's temperature and its fans' speed to drivers only.
+  The temperature, the power and the fan shown are the GPU's.
 - Windows counts no load average: the load shown is how many CPUs were busy,
   averaged over the last minute.
 - Fonts not installed, such as the Mac's, give way to Segoe UI Variable and

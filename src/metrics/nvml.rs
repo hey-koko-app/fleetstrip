@@ -1,6 +1,7 @@
 //! NVIDIA GPUs, read with the driver's own library, NVML, which is loaded only
 //! where it is installed. Asking it takes far less than starting `nvidia-smi`.
 
+use super::gpu::Reading;
 use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
 
 type Device = *mut c_void;
@@ -50,19 +51,6 @@ pub struct Nvml {
     pub name: String,
     /// CUDA cores of all the GPUs; 0 if the library does not tell.
     pub cores: u32,
-}
-
-/// The GPUs together: the busiest, the hottest, the power and memory of all.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Reading {
-    pub usage: f64,
-    pub temperature: f64,
-    pub watts: f64,
-    /// Bytes in use, and all there are.
-    pub memory: f64,
-    pub memory_total: f64,
-    /// The GPU has no memory of its own: it is the system's, as on a DGX Spark.
-    pub unified: bool,
 }
 
 /// The library's function `name`, as the type `F`, which has to be its own.

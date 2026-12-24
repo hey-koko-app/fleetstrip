@@ -174,6 +174,9 @@ pub fn gpu(c: &mut Canvas, t: &Strings, m: &LocalSnapshot, r: Rect) {
     }
     c.value(&pct(m.gpu), "%", l, r.y + 108.0, 76.0, 38.0, th.ink, Align::Left);
     c.area(Rect::new(l, r.y + 136.0, w, r.h - 200.0), &m.gpu_history, 100.0, th.gpu, 2.5, true);
+    if m.gpu_memory <= 0.0 {
+        return;
+    }
     let held = format!("{} GB", gb(m.gpu_memory));
     let hw = c.text(&held, r.max_x() - 24.0, r.max_y() - 24.0, s(20.0).semibold().right());
     c.text_max(t.gpu_memory_in_use, l, r.max_y() - 24.0, s(20.0).color(th.ink2), w - hw - 12.0);

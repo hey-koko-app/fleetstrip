@@ -1,9 +1,10 @@
 //! Windows readings: the kernel's own counts, the network ports and disks, and
-//! NVML for NVIDIA GPUs. Nothing here needs an administrator. Windows tells
-//! the temperature of the CPU and the speed of fans to drivers only, so the
-//! temperature shown is the GPU's.
+//! NVML for NVIDIA GPUs or the kernel's counts for others. Nothing here needs
+//! an administrator. Windows tells the temperature of the CPU and the speed of
+//! its fans to drivers only, so those shown are the GPU's.
 
-use super::nvml::Nvml;
+use super::gpu::Gpu;
+use super::wddm::Card;
 use super::{CoreGroup, CoreKind, LocalSnapshot, model, rates};
 use crate::platform::windows::{Handle, registry_text, wide};
 use std::ptr::{null, null_mut};
@@ -30,7 +31,9 @@ const DISKS: usize = 16;
 
 pub struct Sampler {
     pub now: LocalSnapshot,
-    nvml: Option<Nvml>,
+    gpu: Option<Gpu>,
+    /// The same GPU, for the speed of its fan, which NVML does not tell.
+    card: Option<Card>,
     last_ticks: Vec<(u64, u64)>,
     disks: Vec<Handle>,
     /// Signalled while Windows is short of memory.
@@ -43,10 +46,11 @@ pub struct Sampler {
 
 impl Sampler {
     pub fn new() -> Self {
-        let nvml = Nvml::open();
+        let gpu = Gpu::open();
+        let card = gpu.as_ref().filter(|g| matches!(g, Gpu::Nvidia(_))).and_then(|g| Card::called(g.name()));
         let bios = |name| registry_text(HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\BIOS", name).unwrap_or_default();
         let cpu = registry_text(HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString");
-        let gpu = nvml.as_ref().map(|n| n.name.trim_start_matches("NVIDIA ").to_string());
+        let chip = gpu.as_ref().and_then(Gpu::chip);
         // SAFETY: makes a handle, closed when it goes.
         let low = unsafe { CreateMemoryResourceNotification(LowMemoryResourceNotification) };
         let mut s = Self {
@@ -54,11 +58,12 @@ impl Sampler {
                 model: model(&bios("SystemManufacturer"), &bios("SystemProductName"))
                     .or_else(|| std::env::var("COMPUTERNAME").ok().filter(|n| !n.is_empty()))
                     .unwrap_or_else(|| "Windows".into()),
-                chip: gpu.or(cpu).unwrap_or_else(|| std::env::consts::ARCH.into()),
-                gpu_cores: nvml.as_ref().map_or(0, |n| n.cores),
+                chip: chip.or(cpu).unwrap_or_else(|| std::env::consts::ARCH.into()),
+                gpu_cores: gpu.as_ref().map_or(0, Gpu::cores),
                 ..Default::default()
             },
-            nvml,
+            gpu,
+            card,
             last_ticks: Vec::new(),
             disks: Vec::new(),
             low_memory: (!low.is_null()).then_some(Handle(low)),
@@ -127,11 +132,14 @@ impl Sampler {
     }
 
     fn sample_gpu(&mut self) {
-        let Some(nvml) = &self.nvml else { return };
-        let r = nvml.read();
-        self.now.read_gpu(&nvml.name, &r);
+        let Some(gpu) = &mut self.gpu else { return };
+        let r = gpu.read();
+        self.now.read_gpu(gpu.name(), &r);
         self.now.power = r.watts;
         self.now.chip_temp = r.temperature;
+        if self.count % 2 == 0 {
+            self.now.fan = self.card.as_ref().map_or(r.fan, |c| c.sensors().fan);
+        }
     }
 
     /// Memory in use as Task Manager counts it. What the kernel cannot page out stands where macOS has wired memory.
