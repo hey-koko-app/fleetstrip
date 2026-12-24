@@ -11,7 +11,7 @@
 
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Which limit.
@@ -236,7 +236,7 @@ pub struct Reading {
 pub(crate) fn settings_path() -> Option<PathBuf> {
     match std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()) {
         Some(d) => Some(PathBuf::from(d).join(".claude.json")),
-        None => Some(PathBuf::from(std::env::var_os("HOME").filter(|h| !h.is_empty())?).join(".claude.json")),
+        None => Some(crate::config::home()?.join(".claude.json")),
     }
 }
 
@@ -357,7 +357,7 @@ impl Watcher {
         let Some(claude) = &self.claude else { return };
         // In a folder of FleetStrip's own: Claude Code reads a project's settings from where it runs.
         let dir = crate::config::dir().filter(|d| std::fs::create_dir_all(d).is_ok()).unwrap_or_else(std::env::temp_dir);
-        let mut command = Command::new(claude);
+        let mut command = crate::platform::command(claude);
         // Claude Code finds its sign-in in the keychain by the user's name.
         if std::env::var_os("USER").is_none_or(|u| u.is_empty()) {
             if let Some(name) = user_name() {
@@ -437,22 +437,25 @@ fn sign_in(ok: bool, json: &str) -> Problem {
     }
 }
 
+/// What the program is called.
+const PROGRAM: &str = if cfg!(windows) { "claude.exe" } else { "claude" };
+
 /// Claude Code's program: where its installers put it, then on the PATH, then
 /// whatever a running session runs (such as the one inside the VS Code
 /// extension). Only a program named claude: a session run by Node is not.
 fn find_claude(sessions: &[i32]) -> Option<PathBuf> {
     let mut candidates = Vec::new();
-    if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from) {
-        candidates.push(home.join(".local/bin/claude"));
+    if let Some(home) = crate::config::home() {
+        candidates.push(home.join(".local/bin").join(PROGRAM));
         candidates.push(home.join(".claude/local/claude"));
     }
     candidates.push("/opt/homebrew/bin/claude".into());
     candidates.push("/usr/local/bin/claude".into());
     if let Some(path) = std::env::var_os("PATH") {
-        candidates.extend(std::env::split_paths(&path).map(|d| d.join("claude")));
+        candidates.extend(std::env::split_paths(&path).map(|d| d.join(PROGRAM)));
     }
     candidates.extend(sessions.iter().filter_map(|&pid| crate::platform::program_path(pid)));
-    candidates.into_iter().find(|p| p.file_name().is_some_and(|n| n == "claude") && runnable(p))
+    candidates.into_iter().find(|p| p.file_name().is_some_and(|n| n == PROGRAM) && runnable(p))
 }
 
 /// The name of the user this runs as, from the system's user database.

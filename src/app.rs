@@ -41,7 +41,10 @@ enum UserEvent {
 }
 
 fn tray_icon(ok: bool) -> Option<Icon> {
+    #[cfg(target_os = "macos")]
     let (rgba, w, h) = icon::tray(ok);
+    #[cfg(not(target_os = "macos"))]
+    let (rgba, w, h) = icon::taskbar(ok, platform::windows::taskbar_dark());
     Icon::from_rgba(rgba, w, h).ok()
 }
 
@@ -71,8 +74,10 @@ struct Items {
 
 impl Items {
     fn new(t: &Strings) -> Self {
+        // Menus of the taskbar take no keys.
+        let key = |modifiers, key| cfg!(target_os = "macos").then(|| Accelerator::new(modifiers, key));
         // As `platform::DesktopShortcuts` has them.
-        let arrow = |key| cfg!(target_os = "macos").then(|| Accelerator::new(Modifiers::CONTROL | Modifiers::ALT | Modifiers::META, key));
+        let arrow = |arrow| key(Modifiers::CONTROL | Modifiers::ALT | Modifiers::META, arrow);
         Self {
             panel_line: MenuItem::new((t.panel_line)(t.panel_searching), false, None),
             fleet_line: MenuItem::new(t.machines_connecting, false, None),
@@ -89,9 +94,9 @@ impl Items {
             new_desktop: MenuItem::new(t.new_desktop, floating::SUPPORTED, None),
             window: CheckMenuItem::new(t.floating_window, true, false, None),
             edit_layout: MenuItem::new(t.edit_layout, true, None),
-            settings: MenuItem::new(t.settings, true, Some(Accelerator::new(Modifiers::META, Code::Comma))),
+            settings: MenuItem::new(t.settings, true, key(Modifiers::META, Code::Comma)),
             about: MenuItem::new(format!("FleetStrip {}", env!("CARGO_PKG_VERSION")), false, None),
-            quit: MenuItem::new(t.quit, true, Some(Accelerator::new(Modifiers::META, Code::KeyQ))),
+            quit: MenuItem::new(t.quit, true, key(Modifiers::META, Code::KeyQ)),
         }
     }
 
@@ -317,7 +322,7 @@ fn choose_media(t: &Strings, ed: &mut Editing, i: usize) -> bool {
 
 fn set_media_path(ed: &mut Editing, i: usize, chosen: std::path::PathBuf) -> bool {
     // Under the home folder, written as ~/…, so the settings file reads well and moves with the user.
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let home = config::home();
     let path = match home.as_deref().and_then(|h| chosen.strip_prefix(h).ok()) {
         Some(rest) => format!("~/{}", rest.display()),
         None => chosen.display().to_string(),
@@ -535,6 +540,11 @@ fn parse_symbols(text: &str) -> Vec<String> {
 pub fn run() -> ! {
     #[cfg(unix)]
     let held = signals::hold();
+    #[cfg(windows)]
+    let Some(running) = platform::windows::quit::only_one() else {
+        eprintln!("FleetStrip is running already");
+        std::process::exit(1)
+    };
     #[allow(unused_mut)]
     let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     #[cfg(unix)]
@@ -570,6 +580,20 @@ pub fn run() -> ! {
             let _ = replies.send_event(UserEvent::Replied(r));
         },
     ));
+    #[cfg(windows)]
+    {
+        let proxy = event_loop.create_proxy();
+        let stop = engine.as_ref().map(Engine::stopper);
+        platform::windows::quit::when_asked(running, move || {
+            let _ = proxy.send_event(UserEvent::Quit);
+            // `taskkill` without /F closes the window the event loop hears by, and it hears of nothing any more.
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            if let Some(stop) = stop {
+                stop();
+            }
+            std::process::exit(0)
+        });
+    }
     let proxy = event_loop.create_proxy();
     let mut window = platform::FloatingWindow::new(move |e| {
         let _ = proxy.send_event(UserEvent::Window(e));
@@ -616,7 +640,11 @@ pub fn run() -> ! {
                 // On macOS the icon may only be created once the event loop runs.
                 let mut b = TrayIconBuilder::new().with_menu(Box::new(menu.clone())).with_tooltip("FleetStrip");
                 if let Some(i) = tray_icon(false) {
-                    b = b.with_icon_templated(i);
+                    #[cfg(target_os = "macos")]
+                    let with = b.with_icon_templated(i);
+                    #[cfg(not(target_os = "macos"))]
+                    let with = b.with_icon(i);
+                    b = with;
                 }
                 tray = b.build().ok();
                 platform::edit_keys();
@@ -643,7 +671,10 @@ pub fn run() -> ! {
                 let ok = s.panel == PanelState::Connected;
                 if shown_ok != Some(ok) {
                     if let Some(t) = &tray {
+                        #[cfg(target_os = "macos")]
                         let _ = t.set_icon_templated(tray_icon(ok));
+                        #[cfg(not(target_os = "macos"))]
+                        let _ = t.set_icon(tray_icon(ok));
                     }
                     shown_ok = Some(ok);
                 }
@@ -1048,7 +1079,7 @@ pub fn run() -> ! {
                         eng.stop();
                     }
                     tray = None;
-                    *control_flow = ControlFlow::Exit;
+                    leave(control_flow);
                 }
             }
             Event::UserEvent(UserEvent::Quit) => {
@@ -1056,7 +1087,7 @@ pub fn run() -> ! {
                     eng.stop();
                 }
                 tray = None;
-                *control_flow = ControlFlow::Exit;
+                leave(control_flow);
             }
             // Quit some other way, as by the system when logging out: the
             // engine lets the panel have the rest of a picture it is sending.
@@ -1068,6 +1099,14 @@ pub fn run() -> ! {
             _ => {}
         }
     })
+}
+
+/// Ends the program, the engine stopped and the icon gone.
+fn leave(control_flow: &mut ControlFlow) {
+    *control_flow = ControlFlow::Exit;
+    // Started where there is no desktop to see, as over SSH, the event loop never comes to its end on Windows.
+    #[cfg(windows)]
+    std::process::exit(0)
 }
 
 /// Does what was chosen in the settings window.

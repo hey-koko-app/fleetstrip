@@ -32,7 +32,7 @@ const PATIENCE: Duration = Duration::from_secs(5);
 pub fn home() -> Option<PathBuf> {
     match std::env::var_os("CODEX_HOME").filter(|d| !d.is_empty()) {
         Some(d) => Some(PathBuf::from(d)),
-        None => Some(PathBuf::from(std::env::var_os("HOME").filter(|h| !h.is_empty())?).join(".codex")),
+        None => Some(crate::config::home()?.join(".codex")),
     }
 }
 
@@ -417,6 +417,7 @@ mod tests {
             )
             .status();
         if !made.is_ok_and(|s| s.success()) {
+            let _ = std::fs::remove_dir_all(&dir);
             return;
         }
         assert_eq!(database(&dir), Some(db.clone()));

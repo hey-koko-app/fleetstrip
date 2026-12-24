@@ -25,6 +25,12 @@ impl LocalTime {
         Self::at(unix)
     }
 
+    #[cfg(windows)]
+    pub fn at(unix: i64) -> Self {
+        Self::with_offset(unix, crate::platform::local_offset(unix))
+    }
+
+    #[cfg(not(windows))]
     pub fn at(unix: i64) -> Self {
         // SAFETY: localtime_r only writes into the struct we pass.
         let mut tm: libc::tm = unsafe { std::mem::zeroed() };

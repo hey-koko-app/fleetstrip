@@ -20,7 +20,7 @@ use super::{Alert, Fleet, Llm, Unit};
 use crate::config::{MachineSettings, Os};
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{Child, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdout, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -306,7 +306,7 @@ fn session(machines: &[MachineSettings], shared: &Shared) -> (Result<(), String>
     let head = &machines[0];
     let windows = head.os == Os::Windows;
     let command = if machines.len() > 1 { relay_command(machines) } else { remote_command(head) };
-    let mut cmd = Command::new("ssh");
+    let mut cmd = crate::platform::command("ssh");
     cmd.args(["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=5"])
         .args(["-o", "ServerAliveCountMax=3", "-o", "LogLevel=ERROR", "--"])
         .arg(&head.ssh)

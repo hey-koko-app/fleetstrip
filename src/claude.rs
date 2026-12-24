@@ -129,8 +129,13 @@ fn alive(pid: i32) -> bool {
     if pid <= 0 {
         return false;
     }
+    #[cfg(unix)]
     // SAFETY: signal 0 only asks whether the process exists.
-    unsafe { libc::kill(pid, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
+    unsafe {
+        libc::kill(pid, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    }
+    #[cfg(windows)]
+    crate::platform::process_runs(pid)
 }
 
 /// Where Claude Code keeps its session files: in CLAUDE_CONFIG_DIR if that is
@@ -138,7 +143,7 @@ fn alive(pid: i32) -> bool {
 fn sessions_dir() -> Option<PathBuf> {
     let base = match std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()) {
         Some(d) => PathBuf::from(d),
-        None => PathBuf::from(std::env::var_os("HOME").filter(|h| !h.is_empty())?).join(".claude"),
+        None => crate::config::home()?.join(".claude"),
     };
     Some(base.join("sessions"))
 }

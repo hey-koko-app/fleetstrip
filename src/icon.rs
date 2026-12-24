@@ -78,17 +78,26 @@ pub fn app(px: u32) -> Option<Pixmap> {
 /// The menu bar icon, black on transparent (macOS tints it). 36 px = 18 pt at 2x.
 /// `ok` draws the bars inside the screen; otherwise the screen is crossed out.
 pub fn tray(ok: bool) -> (Vec<u8>, u32, u32) {
+    drawn(ok, 0)
+}
+
+/// The same for a taskbar, which tints no icons: white on a dark one.
+pub fn taskbar(ok: bool, dark: bool) -> (Vec<u8>, u32, u32) {
+    drawn(ok, if dark { 0xFFFFFF } else { 0 })
+}
+
+fn drawn(ok: bool, ink: u32) -> (Vec<u8>, u32, u32) {
     let size = 36;
     let Some(mut pm) = Pixmap::new(size, size) else { return (vec![0; 4], 1, 1) };
-    let black = solid(Rgba::hex(0));
+    let ink = solid(Rgba::hex(ink));
     let t = Transform::identity();
     if let Some(p) = rounded(SCREEN, SCREEN_RADIUS) {
-        pm.stroke_path(&p, &black, &Stroke { width: LINE, ..Default::default() }, t, None);
+        pm.stroke_path(&p, &ink, &Stroke { width: LINE, ..Default::default() }, t, None);
     }
     if ok {
         for i in 0..BARS.len() {
             if let Some(p) = rounded(bar(i), BAR_RADIUS) {
-                pm.fill_path(&p, &black, FillRule::Winding, t, None);
+                pm.fill_path(&p, &ink, FillRule::Winding, t, None);
             }
         }
     } else {
@@ -96,9 +105,10 @@ pub fn tray(ok: bool) -> (Vec<u8>, u32, u32) {
         b.move_to(9.0, 23.0);
         b.line_to(27.0, 13.0);
         if let Some(p) = b.finish() {
-            pm.stroke_path(&p, &black, &Stroke { width: 2.6, line_cap: LineCap::Round, ..Default::default() }, t, None);
+            pm.stroke_path(&p, &ink, &Stroke { width: 2.6, line_cap: LineCap::Round, ..Default::default() }, t, None);
         }
     }
-    // tiny-skia stores premultiplied colour; for black that equals straight alpha.
-    (pm.data().to_vec(), size, size)
+    // tiny-skia stores premultiplied colour, icons are taken with straight alpha.
+    let rgba = pm.pixels().iter().map(|p| p.demultiply()).flat_map(|p| [p.red(), p.green(), p.blue(), p.alpha()]).collect();
+    (rgba, size, size)
 }

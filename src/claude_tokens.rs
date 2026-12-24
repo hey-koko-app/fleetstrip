@@ -196,7 +196,7 @@ struct ServerTools {
 fn projects_dir() -> Option<PathBuf> {
     let base = match std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()) {
         Some(d) => PathBuf::from(d),
-        None => PathBuf::from(std::env::var_os("HOME").filter(|h| !h.is_empty())?).join(".claude"),
+        None => crate::config::home()?.join(".claude"),
     };
     Some(base.join("projects"))
 }

@@ -562,8 +562,10 @@ fn parse(text: &str) -> Result<Settings, toml::de::Error> {
     toml::from_str::<Settings>(text).map(Settings::updated)
 }
 
-fn home() -> Option<PathBuf> {
-    std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from)
+/// The user's home folder. Windows has it in USERPROFILE, unless HOME is set as well.
+pub fn home() -> Option<PathBuf> {
+    let from = |name: &str| std::env::var_os(name).filter(|h| !h.is_empty()).map(PathBuf::from);
+    from("HOME").or_else(|| from("USERPROFILE").filter(|_| cfg!(windows)))
 }
 
 pub fn dir() -> Option<PathBuf> {

@@ -6,7 +6,7 @@ pub mod air;
 pub mod stocks;
 pub mod weather;
 
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -21,7 +21,7 @@ pub fn get(url: &str, timeout: Duration) -> Result<Vec<u8>, String> {
     } else {
         "curl"
     };
-    let out = Command::new(curl)
+    let out = crate::platform::command(curl)
         .args(["--silent", "--show-error", "--fail", "--compressed", "--proto", "=https", "--max-filesize", "4000000"])
         .args(["--max-time", &timeout.as_secs().max(1).to_string(), "--user-agent", USER_AGENT])
         .arg(url)

@@ -87,19 +87,36 @@ pub use macos::{
 mod other;
 #[cfg(not(target_os = "macos"))]
 pub use other::{
-    Animation, DesktopShortcuts, FloatingWindow, GalleryWindow, SettingsWindow, Video, ask_text, ask_to_notify, chinese_as, confirm, choose_media, decode_image, edit_keys, fahrenheit, first_weekday,
-    host_app, keep_awake, login_item, notify, open_for_editing, play_sound, preferred_languages, program_path, screen_locked, set_login_item, system_dark, utc_offset,
+    Animation, DesktopShortcuts, FloatingWindow, GalleryWindow, SettingsWindow, Video, ask_text, ask_to_notify, confirm, choose_media, decode_image, edit_keys, host_app, keep_awake, login_item, notify,
+    play_sound, set_login_item,
 };
 
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
-pub use linux::{HidDevice, fallback_faces, font_family, font_set};
+pub use linux::{
+    HidDevice, chinese_as, fahrenheit, fallback_faces, first_weekday, font_family, font_set, open_for_editing, preferred_languages, program_path, screen_locked, system_dark, utc_offset,
+};
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-mod unported;
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub use unported::{HidDevice, fallback_faces, font_family, font_set};
+#[cfg(windows)]
+pub mod windows;
+#[cfg(windows)]
+pub use windows::{
+    HidDevice, chinese_as, fahrenheit, fallback_faces, first_weekday, font_family, font_set, local_offset, open_for_editing, preferred_languages, process_runs, program_path, screen_locked, system_dark,
+    utc_offset,
+};
+
+/// A program to run in the background. Windows would open a console window for it.
+pub fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    #[allow(unused_mut)]
+    let mut command = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    }
+    command
+}
 
 /// Whether a locale such as "en_US" or "en-US" is of a region that measures in Fahrenheit.
 pub fn fahrenheit_region(locale: &str) -> bool {

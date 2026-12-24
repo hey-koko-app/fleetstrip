@@ -209,8 +209,8 @@ impl Client {
 
 /// `~/…` as a path in the home folder.
 fn expand(path: &str) -> PathBuf {
-    match (path.strip_prefix("~/"), std::env::var_os("HOME")) {
-        (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
+    match (path.strip_prefix("~/"), crate::config::home()) {
+        (Some(rest), Some(home)) => home.join(rest),
         _ => PathBuf::from(path),
     }
 }
@@ -620,7 +620,7 @@ mod tests {
 
     #[test]
     fn home_is_expanded() {
-        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap();
+        let home = crate::config::home().unwrap();
         assert_eq!(expand("~/Pictures"), home.join("Pictures"));
         assert_eq!(expand("/tmp/x"), PathBuf::from("/tmp/x"));
     }

@@ -1,8 +1,13 @@
+// Started from the desktop, no console window opens; from a terminal, `main` writes to that one.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 const HELP: &str = "\
 FleetStrip — a live status strip for your Mac and the machines around it.
 
 Usage:
-  fleetstrip                       run the menu bar app; on Linux, drive the panel until stopped
+  fleetstrip                       run the menu bar app, on Windows in the taskbar's corner;
+                                   on Linux, drive the panel until stopped
+  fleetstrip quit                  Windows: stop the one running, as its menu does
   fleetstrip snapshot OUT.png [MODE] [--lang en|zh-Hans|zh-Hant] [--appearance light|dark] [--scale N]
                               [--vertical|--horizontal] [--edit] [--panel WIDTHxHEIGHT]
                                    draw one picture to a PNG without the panel;
@@ -15,6 +20,8 @@ Usage:
 ";
 
 fn main() {
+    #[cfg(windows)]
+    fleetstrip::platform::windows::use_terminal();
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
         Some("snapshot") => {
@@ -23,6 +30,15 @@ fn main() {
                 std::process::exit(2);
             }
         }
+        #[cfg(windows)]
+        Some("quit") => match fleetstrip::platform::windows::quit::ask() {
+            Ok(true) => println!("FleetStrip has stopped"),
+            Ok(false) => println!("FleetStrip is not running"),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        },
         Some("--version" | "-V") => println!("fleetstrip {}", env!("CARGO_PKG_VERSION")),
         Some("--help" | "-h" | "help") => print!("{HELP}"),
         #[cfg(not(target_os = "linux"))]

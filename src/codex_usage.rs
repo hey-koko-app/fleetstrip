@@ -11,7 +11,7 @@ use crate::claude_usage::{Limit, Problem, Reading, Usage, Window, runnable, user
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
@@ -118,7 +118,7 @@ impl Watcher {
 fn ask(codex: &PathBuf) -> Answer {
     // In a folder of FleetStrip's own: Codex reads a project's settings from where it runs.
     let dir = crate::config::dir().filter(|d| std::fs::create_dir_all(d).is_ok()).unwrap_or_else(std::env::temp_dir);
-    let mut command = Command::new(codex);
+    let mut command = crate::platform::command(codex);
     if std::env::var_os("USER").is_none_or(|u| u.is_empty()) {
         if let Some(name) = user_name() {
             command.env("USER", &name).env("LOGNAME", &name);
@@ -212,19 +212,22 @@ fn limit(v: &Value) -> Option<Limit> {
     })
 }
 
+/// What the program is called.
+const PROGRAM: &str = if cfg!(windows) { "codex.exe" } else { "codex" };
+
 /// Codex's program: where its installers put it, then on the PATH, then the
 /// one inside Codex's app.
 fn find_codex() -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from) {
-        candidates.push(home.join(".local/bin/codex"));
+    if let Some(home) = crate::config::home() {
+        candidates.push(home.join(".local/bin").join(PROGRAM));
         candidates.push(home.join("Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"));
         candidates.push(home.join("Applications/Codex.app/Contents/Resources/codex-cli/bin/codex"));
     }
     candidates.push("/opt/homebrew/bin/codex".into());
     candidates.push("/usr/local/bin/codex".into());
     if let Some(path) = std::env::var_os("PATH") {
-        candidates.extend(std::env::split_paths(&path).map(|d| d.join("codex")));
+        candidates.extend(std::env::split_paths(&path).map(|d| d.join(PROGRAM)));
     }
     candidates.push("/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex".into());
     candidates.push("/Applications/Codex.app/Contents/Resources/codex-cli/bin/codex".into());

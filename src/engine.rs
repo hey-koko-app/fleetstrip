@@ -445,6 +445,17 @@ impl Engine {
     }
 
     /// Stops the thread and releases the panel.
+    /// Stops the engine from another thread, and returns once it has.
+    pub fn stopper(&self) -> impl FnOnce() + Send + use<> {
+        let tx = self.tx.clone();
+        // Nobody takes commands any more once its thread is at its end.
+        move || {
+            while tx.send(Command::Stop).is_ok() {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+    }
+
     pub fn stop(&mut self) {
         let _ = self.tx.send(Command::Stop);
         if let Some(t) = self.thread.take() {
