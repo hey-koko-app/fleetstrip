@@ -33,7 +33,7 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE, GWL_STYLE, GWLP_USERDATA, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, HWND_TOPMOST, IDC_ARROW, LoadCursorW, MA_NOACTIVATE, PostMessageW, RegisterClassW, SWP_HIDEWINDOW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE, GWL_STYLE, GWLP_USERDATA, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, LoadCursorW, MA_NOACTIVATE, PostMessageW, RegisterClassW, SWP_HIDEWINDOW,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ULW_ALPHA, UpdateLayeredWindow, WM_APP, WM_CAPTURECHANGED, WM_DISPLAYCHANGE,
     WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONUP, WM_SETTINGCHANGE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
@@ -321,6 +321,11 @@ impl State {
     /// Puts the window above all others, or right under the one it stays under. The buttons go with it.
     fn bring_up(&self) {
         bring_up(self.window.get(), self.under.get());
+        if self.under.get().is_none() {
+            for c in self.corners.iter().filter(|c| !is_above_all(c.window.get())) {
+                bring_up(c.window.get(), None);
+            }
+        }
     }
 
     /// Draws the last picture at the window's size and place, and shows it if it was not.
@@ -625,10 +630,24 @@ impl State {
 
 /// Puts a window of ours above all others, or right under the one given.
 pub(super) fn bring_up(window: HWND, under: Option<HWND>) {
-    if !window.is_null() {
-        // SAFETY: a window of our own. After an ordinary window, it is no longer one above all.
-        unsafe { SetWindowPos(window, under.unwrap_or(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+    if window.is_null() {
+        return;
     }
+    // SAFETY: a window of our own. After an ordinary window, it is no longer one above all.
+    let put = |after: HWND| unsafe { SetWindowPos(window, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+    put(under.unwrap_or(HWND_TOPMOST));
+    // Seen once not to be heeded on a busy machine; asked anew from the start, or
+    // the window would stay behind the others from then on.
+    if under.is_none() && !is_above_all(window) {
+        put(HWND_NOTOPMOST);
+        put(HWND_TOPMOST);
+    }
+}
+
+/// Whether a window is one of those above all others.
+fn is_above_all(window: HWND) -> bool {
+    // SAFETY: only asks; of no window, it is not.
+    unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0 }
 }
 
 /// Whether a window shows, wherever that is: over SSH there is no desktop to be seen on.
@@ -1021,7 +1040,7 @@ impl FloatingWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, HWND_NOTOPMOST, SendMessageW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, SendMessageW};
 
     const STRIP: (u32, u32) = (1067, 400);
 
@@ -1215,10 +1234,9 @@ mod tests {
         if Screen::main().is_none() {
             return;
         }
-        // SAFETY: windows of our own, here and below.
-        let above_all = |window| unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0 };
+        let above_all = is_above_all;
         let settings = make_window(null_mut(), null());
-        // SAFETY: as above.
+        // SAFETY: windows of our own, here and below.
         unsafe { SetWindowPos(settings, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
         let mut w = FloatingWindow::new(|_| {});
         w.apply(&WindowSettings { show: WindowKind::Square, size: 50, ..Default::default() }, STRIP);
