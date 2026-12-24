@@ -550,12 +550,21 @@ const AMD_CARDS: &str = "v() { cat \"$@\" 2>/dev/null | head -n 1; }; \
      a=$(v $d/mem_info_vram_total); b=$(v $d/mem_info_vram_used); [ ${a:-0} -ge 2147483648 ] || { a=; b=; }; \
      echo \"$u, ${c:+$((c/1000))}, ${w:+$((w/1000000))}, ${b:+$((b/1048576))}, ${a:+$((a/1048576))}\"; done";
 
+/// Intel's GPU on such a machine: its drivers, i915 and xe, count how long it
+/// slept, so that it tells how busy it was from the second round on. The time
+/// comes from /proc/uptime, in hundredths of a second.
+const INTEL_CARD: &str = "for g in /sys/class/drm/card[0-9]*/gt/gt0/rc6_residency_ms \
+     /sys/class/drm/card[0-9]*/device/tile0/gt0/gtidle/idle_residency_ms /sys/class/drm/card[0-9]*/power/rc6_residency_ms; do \
+     [ -r $g ] || continue; s=$(cat $g); read n z </proc/uptime; n=${n%.*}${n#*.}0; \
+     if [ -n \"$pn\" ] && [ $n -gt $pn ]; then u=$((100-(s-ps)*100/(n-pn))); [ $u -ge 0 ] || u=0; echo \"$u, , , , \"; fi; \
+     pn=$n; ps=$s; break; done";
+
 /// One line of POSIX sh, without single quotes, so any login shell passes it to `sh -c '…'`.
 fn linux_script(ports: &[u16], rounds: u32) -> String {
     let mut s = format!(
         ": fleetstrip; t=; command -v timeout >/dev/null 2>&1 && t=\"timeout 5\"; i=0; \
          while [ $i -lt {rounds} ]; do \
-         echo @@frame; echo @@gpu; $t nvidia-smi {GPU_QUERY} 2>/dev/null || {{ {AMD_CARDS}; }}; \
+         echo @@frame; echo @@gpu; $t nvidia-smi {GPU_QUERY} 2>/dev/null || {{ {AMD_CARDS}; {INTEL_CARD}; }}; \
          echo @@cpu; head -n 1 /proc/stat; \
          echo @@mem; grep -E \"^(MemTotal|MemAvailable):\" /proc/meminfo; "
     );
@@ -576,6 +585,15 @@ fn linux_script(ports: &[u16], rounds: u32) -> String {
     s
 }
 
+/// Any other GPU on a Windows PC, by the counts Task Manager shows: as busy as
+/// its busiest engine, and the memory in use of the $v bytes it has. Of
+/// several, the one with the most in use.
+const WINDOWS_CARD: &str = "function card{$l='luid_(0x\\w+?_0x[0-9A-F]+)_phys';$m=Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapterMemory|sort DedicatedUsage|select -Last 1
+if($m.Name -match $l){$id=$matches[1];$b=@{}
+Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine|?{$_.Name -like \"*$id*\" -and $_.Name -match 'eng_(\\d+)'}|%{$b[$matches[1]]+=[double]$_.UtilizationPercentage}
+$u=[math]::Min(100,[double]($b.Values|measure -Max).Maximum)
+if($v -ge 2GB){\"$u, , , $([long]($m.DedicatedUsage/1MB)), $([long]($v/1MB))\"}else{\"$u, , , , \"}}}";
+
 fn windows_script(ports: &[u16]) -> String {
     let list: Vec<String> = ports.iter().map(u16::to_string).collect();
     format!(
@@ -583,11 +601,13 @@ fn windows_script(ports: &[u16]) -> String {
 [Console]::OutputEncoding=New-Object Text.UTF8Encoding $false
 $in=[Console]::OpenStandardInput();$buf=New-Object byte[] 256;$rd=$in.ReadAsync($buf,0,256);$beat=[DateTime]::UtcNow
 $out=[Console]::Out
+$v=((Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{{4d36e968-e325-11ce-bfc1-08002be10318}}\\0*').'HardwareInformation.qwMemorySize'|measure -Max).Maximum
+{WINDOWS_CARD}
 for($i=0;$i -lt {ROUNDS};$i++){{
 while($rd.IsCompleted){{if($rd.Result -le 0){{exit 0}};$beat=[DateTime]::UtcNow;$rd=$in.ReadAsync($buf,0,256)}}
 if(([DateTime]::UtcNow-$beat).TotalSeconds -gt 10){{exit 0}}
 $f=[Collections.Generic.List[string]]::new();$f.Add('@@frame');$f.Add('@@gpu')
-nvidia-smi {GPU_QUERY}|%{{$f.Add($_)}}
+$g=@(nvidia-smi {GPU_QUERY});if(!$g){{$g=@(card)}};$g|%{{$f.Add($_)}}
 $f.Add('@@cpu');$f.Add([string](Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter \"Name='_Total'\").PercentProcessorTime)
 $o=Get-CimInstance Win32_OperatingSystem
 $f.Add('@@mem');$f.Add(\"MemTotal: $($o.TotalVisibleMemorySize) kB\");$f.Add(\"MemAvailable: $($o.FreePhysicalMemory) kB\")
@@ -1060,7 +1080,7 @@ mod tests {
     /// As `sh` reads it on the machines, with a folder of the test's own for /sys/class/drm.
     #[cfg(unix)]
     #[test]
-    fn amd_cards_are_read_where_there_is_no_nvidia_smi() {
+    fn other_cards_are_read_where_there_is_no_nvidia_smi() {
         let dir = std::env::temp_dir().join(format!("fleetstrip-amd-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let files = [
@@ -1079,7 +1099,7 @@ mod tests {
             let out = std::process::Command::new("sh").arg("-c").arg(script.replace("/sys/class/drm", dir.to_str().unwrap())).output().unwrap();
             String::from_utf8(out.stdout).unwrap()
         };
-        assert_eq!(read(AMD_CARDS), "");
+        assert_eq!(read(&format!("{AMD_CARDS}; {INTEL_CARD}")), "");
         for (path, text) in files {
             let path = dir.join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -1090,6 +1110,19 @@ mod tests {
         assert_eq!(said, "4, , , , \n91, 66, 302, 2048, 24560\n");
         let g = parse_gpu(&[said.lines().last().unwrap()]);
         assert_eq!((g.usage, g.temp, g.power, g.vram_used, g.vram_total), (Some(91.0), Some(66.0), Some(302.0), Some(2048.0), Some(24560.0)));
+        // Intel's, asleep for half a second of two: not to be told in the first round.
+        let intel = |up: &str, asleep: &str| {
+            let path = dir.join("card0/gt/gt0/rc6_residency_ms");
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, format!("{asleep}\n")).unwrap();
+            std::fs::write(dir.join("uptime"), format!("{up} 99.99\n")).unwrap();
+        };
+        intel("5000.10", "7000");
+        let script = INTEL_CARD.replace("/proc/uptime", "/sys/class/drm/uptime");
+        let next = "printf 7500 >/sys/class/drm/card0/gt/gt0/rc6_residency_ms; printf \"5002.10 1\\n\" >/sys/class/drm/uptime";
+        let said = read(&format!("{script}; {next}; {script}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(said, "75, , , , \n");
         // One that shares the system's memory tells of none.
         assert_eq!(parse_gpu(&["4, , , , "]).vram_total, None);
     }

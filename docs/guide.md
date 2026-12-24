@@ -212,9 +212,10 @@ For each machine FleetStrip keeps a single `ssh` connection open, using your
 own `~/.ssh/config` and keys (no password prompts), and runs a small read-only
 script that prints a reading every two seconds:
 
-- Linux: `nvidia-smi`, or for AMD cards without it `/sys/class/drm`; `/proc/stat`,
+- Linux: `nvidia-smi`, or without it `/sys/class/drm` for AMD's and Intel's GPUs; `/proc/stat`,
   `/proc/meminfo`.
-- Windows: `nvidia-smi` and CIM through PowerShell.
+- Windows: `nvidia-smi`, or without it the counts Windows keeps of any GPU, and
+  CIM, through PowerShell.
 - LLM servers on the ports you list: their Prometheus `/metrics` and
   `/v1/models`, read with `curl` on the machine itself (vLLM, SGLang,
   llama.cpp and others that publish token counters).
