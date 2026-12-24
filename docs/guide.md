@@ -270,7 +270,8 @@ one for a folder of photos.
   desktop, from the left for the one before), at 25 pictures a second (40 on
   the 1280 × 480 panel), and the
   new desktop's name shows at the bottom for a moment, with a dot for each
-  desktop.
+  desktop. From a terminal, `fleetstrip desktop next`, `previous` or a desktop's
+  name does it as well.
 - **Take turns**: in the settings window's **Desktops** tab, have the desktops
   come on one after another, every 5, 10 or 20 minutes, always coming in from
   the right. Uncheck there the desktops that should sit out. Choosing a desktop that sits

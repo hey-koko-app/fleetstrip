@@ -39,6 +39,20 @@ again after `git pull` to update.
 
 `journalctl --user -u fleetstrip -f` shows what it says.
 
+## Choosing the desktop
+
+There being no menu, a command chooses the [desktop](guide.md#desktops) shown,
+also over SSH. The FleetStrip running changes to it within a second or two:
+
+```sh
+~/fleetstrip/fleetstrip desktop            # lists them, the one chosen marked *
+~/fleetstrip/fleetstrip desktop next       # or previous
+~/fleetstrip/fleetstrip desktop Local      # by name
+```
+
+To have them take turns instead, set `minutes` under `[rotation]` in the settings
+file.
+
 ## Uninstall
 
 ```sh

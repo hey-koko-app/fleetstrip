@@ -176,6 +176,17 @@ pub fn step(desktops: &[Desktop], from: usize, by: i32, fleet_answers: bool) -> 
     from
 }
 
+/// The desktop a word from the command line means: "next" or "previous" from
+/// `from`, or one by its name, letter case aside if none has it exactly.
+pub fn asked(desktops: &[Desktop], from: usize, word: &str, fleet_answers: bool) -> Option<usize> {
+    let named = |same: &dyn Fn(&str) -> bool| desktops.iter().position(|d| same(&d.name));
+    match word {
+        "next" => Some(step(desktops, from, 1, fleet_answers)),
+        "previous" => Some(step(desktops, from, -1, fleet_answers)),
+        _ => named(&|n| n == word).or_else(|| named(&|n| n.to_lowercase() == word.to_lowercase())),
+    }
+}
+
 /// The desktop to choose when the next one's turn comes, after `current`:
 /// the next that takes turns and shows something other than what is shown
 /// now. None while the one chosen does not take turns itself, as when the
@@ -466,6 +477,20 @@ mod tests {
         assert_eq!(step(&d, 1, -1, false), 2);
         // Only Fleet and This Mac: nothing else to show.
         assert_eq!(step(&two(), 1, 1, false), 1);
+    }
+
+    #[test]
+    fn the_command_line_asks_for_a_desktop() {
+        let mut d = two();
+        d.push(Desktop::empty("照片"));
+        d.push(Desktop::empty("FLEET"));
+        assert_eq!(asked(&d, 0, "next", true), Some(1));
+        assert_eq!(asked(&d, 0, "previous", true), Some(3));
+        // Without machines, Fleet would show This Mac again.
+        assert_eq!(asked(&d, 1, "previous", false), Some(3));
+        assert_eq!((asked(&d, 0, "照片", true), asked(&d, 0, "this mac", true)), (Some(2), Some(1)));
+        assert_eq!((asked(&d, 0, "FLEET", true), asked(&d, 1, "fleet", true)), (Some(3), Some(0)));
+        assert_eq!(asked(&d, 0, "Gone", true), None);
     }
 
     #[test]

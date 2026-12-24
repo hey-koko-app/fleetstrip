@@ -599,7 +599,8 @@ const HEADER: &str = "\
 #
 # language    auto (match the system), en, zh-Hans, zh-Hant
 # appearance  auto (match the system), light, dark
-# current_desktop  the desktop shown, by name: chosen in the menu, or by swiping on the floating window
+# current_desktop  the desktop shown, by name: chosen in the menu, by swiping on the floating window,
+#             or with the command fleetstrip desktop
 #
 # [rotation]  desktops taking turns on show, those whose rotate is not false
 # minutes   how long each shows before the next: 5, 10 or 20; 0 (the default) for never.
@@ -692,6 +693,42 @@ const HEADER: &str = "\
 
 ";
 
+/// Chooses a desktop in the settings file at `path`, as `word` asks for it
+/// (`desktop::asked`), for a FleetStrip running to show. Without a word, nothing
+/// changes. Returns the desktops' names, and which one is chosen.
+pub fn choose_desktop(path: &std::path::Path, word: Option<&str>) -> Result<(Vec<String>, usize), String> {
+    let at = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+    let text = std::fs::read_to_string(path).map_err(|e| at(&e))?;
+    let mut settings = parse(&text).map_err(|e| at(&e))?;
+    let desktops = settings.desktops();
+    let names: Vec<String> = desktops.iter().map(|d| d.name.clone()).collect();
+    let mut chosen = desktop::find(&desktops, &settings.current_desktop);
+    if let Some(word) = word {
+        // Whether machines answer only the one running knows; none can if none are listed.
+        let to = desktop::asked(&desktops, chosen, word, !settings.machines.is_empty());
+        chosen = to.ok_or_else(|| format!("no desktop is called '{word}'; there are: {}", names.join(", ")))?;
+        if settings.current_desktop != names[chosen] {
+            settings.current_desktop = names[chosen].clone();
+            replace(path, &render(&settings).map_err(|e| at(&e))?).map_err(|e| at(&e))?;
+        }
+    }
+    Ok((names, chosen))
+}
+
+/// Writes a file all at once, so that nobody reads half of it.
+fn replace(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    // The file itself, where `path` is a link to it.
+    let file = path.canonicalize()?;
+    let new = file.with_extension(format!("new-{}", std::process::id()));
+    let written = std::fs::write(&new, text)
+        .and_then(|()| std::fs::set_permissions(&new, std::fs::metadata(&file)?.permissions()))
+        .and_then(|()| std::fs::rename(&new, &file));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&new);
+    }
+    written
+}
+
 /// Reads the settings file, remembering when it last changed so edits are picked up.
 pub struct Store {
     path: Option<PathBuf>,
@@ -779,6 +816,33 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_desktop_is_chosen_in_the_file() {
+        let dir = std::env::temp_dir().join(format!("fleetstrip-choose-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.toml");
+        assert!(choose_desktop(&path, None).is_err());
+        let text = "language = \"zh-Hans\"\n\n[[desktops]]\nname = \"天气\"\n\n[[desktops]]\nname = \"Photos\"\n";
+        std::fs::write(&path, text).unwrap();
+        let mut running = Store::open_at(Some(path.clone()), None);
+        // Asked only which there are, the file stays as it is.
+        let names = vec!["天气".to_string(), "Photos".to_string()];
+        assert_eq!(choose_desktop(&path, None), Ok((names.clone(), 0)));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        assert_eq!(choose_desktop(&path, Some("next")), Ok((names.clone(), 1)));
+        assert!(running.reload());
+        assert_eq!((running.current.current_desktop.as_str(), running.current.language), ("Photos", Language::ZhHans));
+        assert_eq!(running.current.desktops.len(), 2);
+        assert!(choose_desktop(&path, Some("Gone")).unwrap_err().contains("天气, Photos"));
+        // Settings not understood are not written over.
+        std::fs::write(&path, "language = ").unwrap();
+        assert!(choose_desktop(&path, Some("next")).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "language = ");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_panel_has_its_own_display_settings_once_there_are_two() {

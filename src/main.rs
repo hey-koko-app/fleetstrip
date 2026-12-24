@@ -7,6 +7,9 @@ FleetStrip — a live status strip for your Mac and the machines around it.
 Usage:
   fleetstrip                       run the menu bar app, on Windows in the taskbar's corner;
                                    on Linux, drive the panel until stopped
+  fleetstrip desktop [next|previous|NAME]
+                                   choose the desktop the one running shows, within a second or
+                                   two; left out, list them
   fleetstrip quit                  Windows: stop the one running, as its menu does
   fleetstrip install [--dir DIR]   Windows: install it, or this version over an earlier one, for you
                                    alone: into the Start menu and the list of installed apps
@@ -33,6 +36,7 @@ fn main() {
                 std::process::exit(2);
             }
         }
+        Some("desktop") => desktop(&args[2..]),
         #[cfg(windows)]
         Some("install" | "uninstall") => installed(&args[1..]),
         #[cfg(windows)]
@@ -52,6 +56,20 @@ fn main() {
         _ => fleetstrip::app::run(),
         #[cfg(target_os = "linux")]
         _ => fleetstrip::headless::run(),
+    }
+}
+
+/// Chooses a desktop, and lists them all with that one marked.
+fn desktop(args: &[String]) {
+    // A name of several words needs no quotes.
+    let word = Some(args.join(" ")).filter(|w| !w.is_empty());
+    let path = fleetstrip::config::path().ok_or_else(|| "there is no home folder".to_string());
+    match path.and_then(|p| fleetstrip::config::choose_desktop(&p, word.as_deref())) {
+        Ok((names, chosen)) => names.iter().enumerate().for_each(|(i, n)| println!("{} {n}", if i == chosen { "*" } else { " " })),
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
     }
 }
 
