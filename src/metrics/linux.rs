@@ -2,7 +2,7 @@
 //! needs to be root.
 
 use super::nvml::Nvml;
-use super::{CoreGroup, CoreKind, LocalSnapshot};
+use super::{CoreGroup, CoreKind, LocalSnapshot, model, rates};
 use crate::fleet::ssh::SPARK_EXTRA_WATTS;
 use std::collections::BTreeMap;
 use std::fs;
@@ -193,13 +193,6 @@ fn name(path: &Path) -> Option<String> {
     Some(path.file_name()?.to_str()?.to_string())
 }
 
-/// Bytes a second each way; 0 when a port or a disk went, and its count with it.
-fn rates(last: Option<(u64, u64)>, now: (u64, u64), dt: f64) -> (f64, f64) {
-    let Some(last) = last.filter(|_| dt > 0.0) else { return (0.0, 0.0) };
-    let rate = |was: u64, is: u64| if is >= was { (is - was) as f64 / dt } else { 0.0 };
-    (rate(last.0, now.0), rate(last.1, now.1))
-}
-
 /// (busy, all) ticks of each CPU, by /proc/stat.
 fn cpu_ticks(stat: &str) -> Vec<(u64, u64)> {
     stat.lines()
@@ -239,14 +232,6 @@ fn core_kinds(cpuinfo: &str, capacity: impl Fn(usize) -> u64) -> Vec<(CoreKind, 
 
 fn cpu_name(cpuinfo: &str) -> Option<String> {
     cpuinfo.lines().find_map(|l| l.strip_prefix("model name")).and_then(|l| l.split_once(':')).map(|(_, n)| n.trim().to_string())
-}
-
-/// "NVIDIA_DGX_Spark" by NVIDIA -> "DGX Spark". None for what boards say that nobody named.
-fn model(vendor: &str, product: &str) -> Option<String> {
-    let product = product.trim().replace('_', " ");
-    let short = product.strip_prefix(vendor.trim()).unwrap_or(&product).trim();
-    let unnamed = short.is_empty() || ["system product name", "to be filled", "default string"].iter().any(|u| short.to_lowercase().starts_with(u));
-    (!unnamed).then(|| short.to_string())
 }
 
 /// Memory as `free` counts what is used: all but what is available. The
@@ -328,13 +313,6 @@ mod tests {
     }
 
     #[test]
-    fn a_machine_goes_by_its_product_name() {
-        assert_eq!(model("NVIDIA\n", "NVIDIA_DGX_Spark\n").as_deref(), Some("DGX Spark"));
-        assert_eq!(model("ASUS", "System Product Name"), None);
-        assert_eq!(model("", ""), None);
-    }
-
-    #[test]
     fn used_memory_is_all_but_the_available() {
         let mut m = LocalSnapshot::default();
         read_memory(&mut m, "MemTotal: 1000 kB\nMemFree: 1 kB\nMemAvailable: 400 kB\nSwapTotal: 50 kB\nSwapFree: 20 kB\nKernelStack: 10 kB\nPageTables: 20 kB\nSUnreclaim: 70 kB\n");
@@ -351,6 +329,5 @@ mod tests {
     fn only_whole_disks_are_counted() {
         let stats = " 259 0 nvme0n1 10 0 8 1 20 0 16 1 0 1 1\n 259 1 nvme0n1p1 10 0 8 1 20 0 16 1 0 1 1\n";
         assert_eq!(disk_bytes(stats, &["nvme0n1".into()]), (8 * 512, 16 * 512));
-        assert_eq!(rates(Some((0, 100)), (50, 0), 0.5), (100.0, 0.0));
     }
 }

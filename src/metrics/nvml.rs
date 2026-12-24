@@ -69,7 +69,10 @@ unsafe fn call<F: Copy>(library: *mut c_void, name: &CStr) -> Option<F> {
     const { assert!(size_of::<F>() == size_of::<*mut c_void>()) };
     // SAFETY: a library loaded; what is found is a function, taken as a pointer of the same size.
     unsafe {
+        #[cfg(unix)]
         let f = libc::dlsym(library, name.as_ptr());
+        #[cfg(windows)]
+        let f = crate::platform::windows::address(library, name);
         (!f.is_null()).then(|| std::mem::transmute_copy::<*mut c_void, F>(&f))
     }
 }
@@ -79,7 +82,10 @@ impl Nvml {
     pub fn open() -> Option<Self> {
         // SAFETY: the functions are declared as nvml.h has them, and get places of the right kind to write to.
         unsafe {
+            #[cfg(unix)]
             let lib = libc::dlopen(c"libnvidia-ml.so.1".as_ptr(), libc::RTLD_NOW);
+            #[cfg(windows)]
+            let lib = crate::platform::windows::library("nvml.dll")?;
             if lib.is_null() {
                 return None;
             }

@@ -10,14 +10,32 @@ use macos as imp;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
-mod nvml;
-#[cfg(target_os = "linux")]
 use linux as imp;
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-mod other;
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-use other as imp;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows as imp;
+
+#[cfg(not(target_os = "macos"))]
+mod nvml;
+
+/// Bytes a second each way; 0 when a port or a disk went, and its count with it.
+#[cfg(not(target_os = "macos"))]
+fn rates(last: Option<(u64, u64)>, now: (u64, u64), dt: f64) -> (f64, f64) {
+    let Some(last) = last.filter(|_| dt > 0.0) else { return (0.0, 0.0) };
+    let rate = |was: u64, is: u64| if is >= was { (is - was) as f64 / dt } else { 0.0 };
+    (rate(last.0, now.0), rate(last.1, now.1))
+}
+
+/// "NVIDIA_DGX_Spark" by NVIDIA -> "DGX Spark". None for what boards say that nobody named.
+#[cfg(not(target_os = "macos"))]
+fn model(vendor: &str, product: &str) -> Option<String> {
+    let product = product.trim().replace('_', " ");
+    let short = product.strip_prefix(vendor.trim()).unwrap_or(&product).trim();
+    let unnamed = short.is_empty() || ["system product name", "to be filled", "default string"].iter().any(|u| short.to_lowercase().starts_with(u));
+    (!unnamed).then(|| short.to_string())
+}
 
 /// The last `capacity` values of one reading, oldest first.
 #[derive(Clone, Debug)]
@@ -204,5 +222,20 @@ mod tests {
         }
         assert_eq!(h.values().collect::<Vec<_>>(), vec![3.0, 4.0, 5.0]);
         assert_eq!(h.max(), 5.0);
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_machine_goes_by_its_product_name() {
+        assert_eq!(model("NVIDIA\n", "NVIDIA_DGX_Spark\n").as_deref(), Some("DGX Spark"));
+        assert_eq!(model("ASUS", "System Product Name"), None);
+        assert_eq!(model("", ""), None);
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_count_that_fell_gives_no_rate() {
+        assert_eq!(rates(Some((0, 100)), (50, 0), 0.5), (100.0, 0.0));
+        assert_eq!(rates(None, (50, 0), 0.5), (0.0, 0.0));
     }
 }
