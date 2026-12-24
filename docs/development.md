@@ -78,7 +78,7 @@ to the gallery in both READMEs, in the group its menu puts it in.
 | Path | What it does |
 |---|---|
 | `src/panel/` | The USB panels: which are plugged in, what each model is (`models.rs`), and a driver for each family ([nusb](https://crates.io/crates/nusb), pure Rust; HID ones through the system); the wire formats are in [protocol.md](protocol.md) |
-| `src/metrics/` | Readings of this machine (macOS: Mach, sysctl, IOKit, SMC) |
+| `src/metrics/` | Readings of this machine (macOS: Mach, sysctl, IOKit, SMC; Linux: `/proc`, `/sys`, NVML) |
 | `src/fleet/` | The other machines, read over SSH |
 | `src/layout.rs` | The grid, the kinds of widget and their sizes, the built-in layouts |
 | `src/desktop.rs` | Desktops: their layouts, which one is shown, adding, renaming and moving them |
@@ -104,6 +104,7 @@ to the gallery in both READMEs, in the group its menu puts it in.
 | `src/floating.rs` | Size of the floating window and where it snaps (the window itself is in `src/platform/`) |
 | `src/settings_window.rs` | What the settings window offers and tells the app (the window itself is in `src/platform/`) |
 | `src/app.rs` | Menu bar icon and menu ([tray-icon](https://crates.io/crates/tray-icon)), and what the choices in them and in the settings window do |
+| `src/headless.rs` | What runs instead of `src/app.rs` on Linux: the panel only ([linux.md](linux.md)) |
 | `src/platform/` | What differs per operating system |
 
 ## Translations
