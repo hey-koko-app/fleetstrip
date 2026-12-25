@@ -826,6 +826,9 @@ mod tests {
         assert!(choose_desktop(&path, None).is_err());
         let text = "language = \"zh-Hans\"\n\n[[desktops]]\nname = \"天气\"\n\n[[desktops]]\nname = \"Photos\"\n";
         std::fs::write(&path, text).unwrap();
+        // Some time ago: changed twice within a tick of the clock, a file would seem to be the same.
+        let before = SystemTime::now() - std::time::Duration::from_secs(10);
+        std::fs::File::options().write(true).open(&path).unwrap().set_modified(before).unwrap();
         let mut running = Store::open_at(Some(path.clone()), None);
         // Asked only which there are, the file stays as it is.
         let names = vec!["天气".to_string(), "Photos".to_string()];
