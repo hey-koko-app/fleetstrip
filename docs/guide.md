@@ -530,7 +530,8 @@ unit = "auto"    # auto (as in Language & Region), celsius, fahrenheit
 <img src="images/widgets/sun.webp" alt="Sunrise & Sunset" width="400">
 
 When the sun rises and sets, and the sun's way through the day: a curve over
-the horizon, lit while the sun is up, with the sun where it is now. A full card
+the horizon, lit while the sun is up, with the sun where it is now and its
+highest point marked with the time, noon by the sun. A full card
 also tells when the sun next rises or sets, how long the day is, and how much
 longer or shorter tomorrow is. The largest card (4×4) adds how long the days
 are through the year, from January to December, with the longest and the

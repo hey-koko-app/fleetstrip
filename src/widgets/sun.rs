@@ -140,11 +140,13 @@ fn title(c: &mut Canvas, r: Rect, place: &str, room: f32) {
 
 /// The sun's way through the day in `area`: a curve over the whole day, above
 /// the horizon from sunrise to sunset and below it at night, the day under it
-/// lit, and the sun where it is `now` seconds after midnight.
+/// lit down to the horizon, drawn from sunrise to sunset; its highest point
+/// marked with the time; and the sun where it is `now` seconds after midnight.
 fn curve(c: &mut Canvas, sun: &Sun, now: f32, area: Rect) {
     let th = c.theme();
+    let rises_and_sets = matches!((sun.rise, sun.set), (Some(rise), Some(set)) if set > rise);
     let (noon, length) = match (sun.rise, sun.set) {
-        (Some(rise), Some(set)) if set > rise => ((rise + set) as f32 / 2.0, (set - rise) as f32),
+        (Some(rise), Some(set)) if rises_and_sets => ((rise + set) as f32 / 2.0, (set - rise) as f32),
         _ => (DAY / 2.0, (sun.daylight as f32).clamp(0.0, DAY)),
     };
     // How high the sun stands, from 1 at noon to -1 at midnight, shifted so that it is 0 at sunrise and sunset.
@@ -165,13 +167,32 @@ fn curve(c: &mut Canvas, sun: &Sun, now: f32, area: Rect) {
     lit.push((area.max_x(), horizon));
     lit.push((area.x, horizon));
     c.polygon(&lit, th.sun.alpha(0.16));
-    c.fill_rect(Rect::new(area.x, horizon - 0.75, area.w, 1.5), th.ink3.alpha(0.45));
+    // The horizon, from sunrise to sunset only.
+    let (from, to) = (x((noon - length / 2.0).max(0.0)), x((noon + length / 2.0).min(DAY)));
+    if to > from {
+        c.fill_rect(Rect::new(from, horizon - 0.75, to - from, 1.5), th.ink3.alpha(0.45));
+    }
     for pair in points.windows(2) {
         let ((x0, y0, up0), (x1, y1, up1)) = (pair[0], pair[1]);
         let (color, width) = if up0 && up1 { (th.sun, 2.5) } else { (th.ink3.alpha(0.55), 1.5) };
         c.line(x0, y0, x1, y1, width, color);
     }
     let (sx, sy) = (x(now), y(now));
+    // The highest point, at noon by the sun: a ring, a line down to the
+    // horizon and the time under it, where there is room. The sun's dot is the
+    // mark while it is there.
+    if rises_and_sets {
+        const LABEL: f32 = 12.0;
+        let (px, py) = (x(noon), y(noon));
+        c.line(px, py + 5.0, px, horizon, 1.0, th.ink3.alpha(0.6));
+        if (px - sx).hypot(py - sy) >= 11.0 {
+            c.dot(px, py, 4.5, th.card_bottom, false);
+            c.circle(px, py, 3.5, 2.0, th.sun);
+        }
+        if area.max_y() - horizon >= LABEL + 4.0 {
+            c.text(&clock(noon.round() as i64), px, horizon + LABEL + 3.0, s(LABEL).color(th.ink2).center());
+        }
+    }
     if height(now) >= 0.0 {
         c.dot(sx, sy, 7.0, th.sun, true);
     } else {
