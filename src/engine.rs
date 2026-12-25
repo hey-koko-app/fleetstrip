@@ -1100,7 +1100,7 @@ impl Worker {
         self.fleet = counts;
         let shows_fleet = fleet.as_ref().is_some_and(|f| !f.units.is_empty());
         if self.fleet_shown != Some(shows_fleet) {
-            eprintln!("FleetStrip: showing {}", if shows_fleet { "this Mac and the fleet" } else { "this Mac only" });
+            eprintln!("FleetStrip: showing {}", if shows_fleet { "this computer and the fleet" } else { "this computer only" });
             self.fleet_shown = Some(shows_fleet);
         }
         self.machines_now = fleet;
