@@ -445,9 +445,9 @@ Sums up the LLM servers of the fleet (the `llm_ports` of each machine):
 
 - the tokens they generate per second, with a chart of the last five minutes,
   and the tokens they read in;
-- on the 4×2 and larger cards, all the tokens they have read in and written
-  out since they started, together (**Total**): from the servers' own counters,
-  so it starts again from nought when a server restarts;
+- on the 4×2 and larger cards, the tokens they have read in (**In**) and
+  written out (**Out**) since they started: from the servers' own counters, so
+  they start again from nought when a server restarts;
 - the running and queued requests; a queue lights the card's border;
 - on servers whose `/metrics` publish them: the mean time to the first token
   and the share of prompt tokens served from the cache over the last five

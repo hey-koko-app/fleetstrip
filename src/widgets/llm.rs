@@ -1,8 +1,8 @@
 //! The LLM serving widget: what the fleet's model servers do. The tokens
 //! they generate per second, together, and over the last five minutes; the
 //! tokens they read in; how long the first token takes; how much of the
-//! prompts their caches served; all the tokens they read and wrote since they
-//! started; each server's model, requests and memory.
+//! prompts their caches served; the tokens they read in and wrote out since
+//! they started; each server's model, requests and memory.
 //! Requests waiting in a queue light the card's border.
 
 use super::{Data, NARROW, ONE_ROW, TWO_ROWS, fit, pct, s, two_lines};
@@ -25,14 +25,20 @@ struct Serving<'a> {
     waiting: u32,
     ttft: Option<f64>,
     cache_hit: Option<f64>,
-    /// The tokens read in and written out since the servers started, together.
-    total: Option<f64>,
+    /// The tokens read in and written out since the servers started.
+    input: Option<f64>,
+    output: Option<f64>,
 }
 
 impl Serving<'_> {
     fn active(&self) -> bool {
         self.generating > 0.0 || self.prefilling > 0.0 || self.running > 0
     }
+}
+
+/// The sum of the values there are; None without any.
+fn sum(values: impl Iterator<Item = f64>) -> Option<f64> {
+    values.reduce(|a, b| a + b)
 }
 
 fn mean(values: impl Iterator<Item = f64>) -> Option<f64> {
@@ -62,7 +68,8 @@ fn serving<'a>(t: &Strings, d: &Data<'a>) -> Serving<'a> {
         waiting: servers.iter().map(|(_, l)| l.waiting).sum(),
         ttft: mean(servers.iter().filter_map(|(_, l)| l.ttft)),
         cache_hit: mean(servers.iter().filter_map(|(_, l)| l.cache_hit)),
-        total: servers.iter().filter_map(|(_, l)| l.total()).reduce(|a, b| a + b),
+        input: sum(servers.iter().filter_map(|(_, l)| l.prompt_total)),
+        output: sum(servers.iter().filter_map(|(_, l)| l.generated_total)),
         servers,
     }
 }
@@ -94,13 +101,33 @@ fn seconds(v: f64) -> (String, &'static str) {
     }
 }
 
-/// All the tokens the servers read and wrote since they started, at (x, y), in `max`: "Total 2.78B".
-fn total(c: &mut Canvas, t: &Strings, sv: &Serving, x: f32, y: f32, max: f32) {
-    let Some(total) = sv.total else { return };
+/// The output's line, under the input's where the two do not fit on one.
+const SECOND_LINE: f32 = 18.0;
+
+/// A count of tokens after its label: "In 2.73B", "输入 27.3 亿".
+fn counted(t: &Strings, label: &str, v: f64) -> String {
+    let (n, unit) = (t.token_count)(v.max(0.0) as u64);
+    if unit.is_ascii() { format!("{label} {n}{unit}") } else { format!("{label} {n} {unit}") }
+}
+
+/// The tokens the servers read in and wrote out since they started, at (x, y):
+/// "In 2.73B · Out 48.6M" in `max`; where that does not fit, the input there
+/// and the output on the line below, in `below`. Gives the height that second
+/// line takes, nought without one.
+fn totals(c: &mut Canvas, t: &Strings, sv: &Serving, x: f32, y: f32, max: f32, below: f32) -> f32 {
     let th = c.theme();
-    let (n, unit) = (t.token_count)(total.max(0.0) as u64);
-    let text = if unit.is_ascii() { format!("{} {n}{unit}", t.llm_total) } else { format!("{} {n} {unit}", t.llm_total) };
-    c.text_max(&text, x, y, s(13.0).semibold().color(th.ink2), max);
+    let st = s(13.0).semibold().color(th.ink2);
+    let parts: Vec<String> =
+        [(t.llm_input, sv.input), (t.llm_output, sv.output)].into_iter().filter_map(|(label, v)| Some(counted(t, label, v?))).collect();
+    let one = parts.join(" · ");
+    if parts.len() < 2 || c.text_width(&one, 13.0, Weight::Semibold) <= max {
+        c.text_max(&one, x, y, st, max);
+        return 0.0;
+    }
+    c.text_max(&parts[0], x, y, st, max);
+    c.text_max(&parts[1], x, y + SECOND_LINE, st, below);
+    // And room under it for the label of the chart's top line.
+    SECOND_LINE + 4.0
 }
 
 /// The running and waiting requests, in the colour that says whether any wait; or idle.
@@ -228,8 +255,8 @@ fn card(c: &mut Canvas, t: &Strings, d: &Data, sv: &Serving, r: Rect) {
     }
     let x = l + w + 24.0;
     let mw = c.text(&(t.llm_minutes)(CHART_MINUTES), right, r.y + 64.0, s(13.0).color(th.ink3).right());
-    total(c, t, sv, x, r.y + 64.0, right - x - mw - 10.0);
-    chart(c, d, Rect::new(x, r.y + 76.0, right - x, r.max_y() - 16.0 - (r.y + 76.0)), 14.0);
+    let top = r.y + 76.0 + totals(c, t, sv, x, r.y + 64.0, right - x - mw - 10.0, right - x);
+    chart(c, d, Rect::new(x, top, right - x, r.max_y() - 16.0 - top), 14.0);
 }
 
 /// Three rows or more: four figures, the chart, and a row per server.
@@ -255,18 +282,18 @@ fn tall(c: &mut Canvas, t: &Strings, d: &Data, sv: &Serving, r: Rect) {
         c.value_fit(&number, unit, x, r.y + 94.0, &[(24.0, 13.0), (20.0, 12.0), (17.0, 11.0)], w - 8.0, th.ink, Align::Left);
     }
 
+    // On the right, clear of the label of the chart's top line; the tokens in and out on the left.
+    let mw = c.text(&(t.llm_minutes)(CHART_MINUTES), right, r.y + 122.0, s(13.0).color(th.ink3).right());
+    let top = r.y + 132.0 + totals(c, t, sv, l, r.y + 122.0, right - l - mw - 10.0, right - l);
     // The servers' rows at the bottom, as many as fit beside a chart at least this tall; the chart takes the rest.
     const ROW: f32 = 46.0;
     const LOWEST_CHART: f32 = 58.0;
-    let room = r.max_y() - 6.0 - (r.y + 132.0) - 14.0;
+    let room = r.max_y() - 6.0 - top - 14.0;
     let rows = (((room - LOWEST_CHART) / ROW).floor().max(0.0) as usize).min(sv.servers.len());
     let chart_h = room - ROW * rows as f32;
-    // On the right, clear of the label of the chart's top line; the total on the left.
-    let mw = c.text(&(t.llm_minutes)(CHART_MINUTES), right, r.y + 122.0, s(13.0).color(th.ink3).right());
-    total(c, t, sv, l, r.y + 122.0, right - l - mw - 10.0);
-    chart(c, d, Rect::new(l, r.y + 132.0, right - l, chart_h), 0.0);
+    chart(c, d, Rect::new(l, top, right - l, chart_h), 0.0);
     for (i, (unit, llm)) in sv.servers.iter().take(rows).enumerate() {
-        let y = r.y + 132.0 + chart_h + 14.0 + ROW * i as f32;
+        let y = top + chart_h + 14.0 + ROW * i as f32;
         server(c, t, unit, llm, Rect::new(l, y, right - l, ROW - 2.0));
     }
 }
@@ -346,5 +373,16 @@ mod tests {
         assert_eq!(seconds(0.82), ("820".into(), "ms"));
         assert_eq!(seconds(1.43), ("1.4".into(), "s"));
         assert_eq!(seconds(12.4), ("12".into(), "s"));
+    }
+
+    #[test]
+    fn token_counts_follow_their_label() {
+        let (en, zh) = (&crate::i18n::EN, &crate::i18n::ZH_HANS);
+        assert_eq!(counted(en, en.llm_input, 2_731_000_000.0), "In 2.73B");
+        assert_eq!(counted(en, en.llm_output, 48_600_000.0), "Out 48.6M");
+        assert_eq!(counted(zh, zh.llm_input, 2_731_000_000.0), "输入 27.3 亿");
+        assert_eq!(counted(zh, zh.llm_output, 48_600_000.0), "输出 4860 万");
+        assert_eq!(sum([1.0, 2.5].into_iter()), Some(3.5));
+        assert_eq!(sum(std::iter::empty()), None);
     }
 }

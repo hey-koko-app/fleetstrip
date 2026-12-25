@@ -301,8 +301,9 @@ pub struct Strings {
     pub llm_context: fn(&str) -> String,
     /// Over what the chart is drawn.
     pub llm_minutes: fn(u32) -> String,
-    /// All the tokens the servers read in and wrote out since they started.
-    pub llm_total: &'static str,
+    /// The tokens the servers read in and wrote out since they started.
+    pub llm_input: &'static str,
+    pub llm_output: &'static str,
 
     // Panel: pictures and videos
     pub media_not_chosen: &'static str,
@@ -901,7 +902,8 @@ pub static EN: Strings = Strings {
     llm_kv: |p| format!("KV cache {p}"),
     llm_context: |n| format!("Context {n}"),
     llm_minutes: |n| format!("Last {n} min"),
-    llm_total: "Total",
+    llm_input: "In",
+    llm_output: "Out",
 
     media_not_chosen: "No pictures or videos chosen",
     media_choose_hint: if cfg!(target_os = "linux") { "Its path goes in settings.toml" } else { "Right-click in Edit Layout" },
@@ -1417,7 +1419,8 @@ pub static ZH_HANS: Strings = Strings {
     llm_kv: |p| format!("KV 缓存 {p}"),
     llm_context: |n| format!("上下文 {n}"),
     llm_minutes: |n| format!("近 {n} 分钟"),
-    llm_total: "累计",
+    llm_input: "输入",
+    llm_output: "输出",
 
     media_not_chosen: "还没有选图片或视频",
     media_choose_hint: if cfg!(target_os = "linux") { "在 settings.toml 里填写 path" } else { "编辑布局时右键选择" },
@@ -1927,7 +1930,8 @@ pub static ZH_HANT: Strings = Strings {
     llm_kv: |p| format!("KV 快取 {p}"),
     llm_context: |n| format!("上下文 {n}"),
     llm_minutes: |n| format!("近 {n} 分鐘"),
-    llm_total: "累計",
+    llm_input: "輸入",
+    llm_output: "輸出",
 
     media_not_chosen: "還沒有選圖片或影片",
     media_choose_hint: if cfg!(target_os = "linux") { "在 settings.toml 裡填寫 path" } else { "編輯佈局時按右鍵選擇" },

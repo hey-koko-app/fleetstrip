@@ -31,16 +31,6 @@ pub struct Llm {
     pub generated_total: Option<f64>,
 }
 
-impl Llm {
-    /// All the tokens it has read in and written out since it started.
-    pub fn total(&self) -> Option<f64> {
-        match (self.prompt_total, self.generated_total) {
-            (None, None) => None,
-            (p, g) => Some(p.unwrap_or(0.0) + g.unwrap_or(0.0)),
-        }
-    }
-}
-
 /// One machine. Readings are None when the source does not report them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Unit {
