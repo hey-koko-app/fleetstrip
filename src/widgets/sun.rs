@@ -233,9 +233,9 @@ impl Year {
 }
 
 /// How long the days are through the year, in `area`: a caption, with `note`
-/// on its right; a line from the first of January to the last of December
-/// between the longest and the shortest day, each named with its length; today
-/// on it, marked down to the months under it.
+/// on its right; a line from the first of January to the last of December, the
+/// longest and the shortest day on it marked down to the months under it and
+/// named with their lengths; and today as a dot on it.
 fn year(c: &mut Canvas, t: &Strings, days: &Year, note: Option<&str>, area: Rect) {
     let th = c.theme();
     const LABEL: f32 = 12.0;
@@ -268,46 +268,37 @@ fn year(c: &mut Canvas, t: &Strings, days: &Year, note: Option<&str>, area: Rect
     let points: Vec<(f32, f32)> = days.lengths.iter().enumerate().map(|(i, &length)| (x(i), y(length))).collect();
     let lines: Vec<(f32, f32, f32, f32)> = points.windows(2).map(|p| (p[0].0, p[0].1, p[1].0, p[1].1)).collect();
     c.lines(&lines, 2.0, th.sun);
-    // The longest and the shortest day, as rings on it, but where today's dot
-    // stands for one.
+    // The longest and the shortest day: a ring on the line and a line down
+    // from it to the months; where today's dot stands on one, the dot is its
+    // mark. Days much the same all year have only the longest marked.
     let (tx, ty) = points[days.today];
-    for day in [longest, shortest] {
+    let marked: &[usize] = if hi - lo >= 60.0 { &[longest, shortest] } else { &[longest] };
+    for &day in marked {
         let (px, py) = points[day];
+        c.line(px, py + 5.0, px, axis, 1.0, th.ink3.alpha(0.6));
         if (px - tx).hypot(py - ty) >= 11.0 {
             c.dot(px, py, 4.5, th.card_bottom, false);
             c.circle(px, py, 3.5, 2.0, th.sun);
         }
     }
-
-    // Today: a line down from its day to the months, named there.
-    c.line(tx, ty + 6.0, tx, axis, 1.0, th.ink3.alpha(0.6));
+    // Today: a dot on the line.
     c.dot(tx, ty, 7.0, th.card_bottom, false);
     c.dot(tx, ty, 5.0, th.sun, false);
-    let within = |c: &mut Canvas, text: &str, at: f32, size: f32, weight: Weight| {
-        let w = c.text_width(text, size, weight);
-        ((at - w / 2.0).clamp(area.x, area.max_x() - w), w)
-    };
-    let (today_x, today_w) = within(c, t.today, tx, LABEL, Weight::Semibold);
-    c.text(t.today, today_x, area.max_y(), s(LABEL).semibold());
     for (m, &start) in days.months.iter().enumerate().step_by(3) {
-        let name = (t.month_short)(m as u32 + 1);
-        let (mx, w) = (x(start), c.text_width(&name, LABEL, Weight::Medium));
-        if mx + w + 6.0 < today_x || today_x + today_w + 6.0 < mx {
-            c.text(&name, mx, area.max_y(), s(LABEL).color(th.ink3));
-        }
+        c.text(&(t.month_short)(m as u32 + 1), x(start), area.max_y(), s(LABEL).color(th.ink3));
     }
 
-    // The longest day's length over it, the shortest's under it, aside from today's line.
+    // The longest day's length over it; the shortest's under it, beside its
+    // line, on the side with room.
     let longest_name = (t.duration)(hi.round() as i64);
-    let (lx, _) = within(c, &longest_name, x(longest), LABEL, Weight::Medium);
+    let w = c.text_width(&longest_name, LABEL, Weight::Medium);
+    let lx = (x(longest) - w / 2.0).clamp(area.x, area.max_x() - w);
     c.text(&longest_name, lx, y(hi) - 10.0, s(LABEL).color(th.ink2));
-    if hi - lo >= 60.0 {
+    if marked.len() > 1 {
         let name = (t.duration)(lo.round() as i64);
-        let (mut sx, w) = within(c, &name, x(shortest), LABEL, Weight::Medium);
-        if sx - 6.0 < tx && tx < sx + w + 6.0 {
-            sx = if tx + 8.0 + w <= area.max_x() { tx + 8.0 } else { tx - 8.0 - w };
-        }
-        c.text(&name, sx, y(lo) + LABEL + 8.0, s(LABEL).color(th.ink2));
+        let (sx, w) = (x(shortest), c.text_width(&name, LABEL, Weight::Medium));
+        let left = if sx + 7.0 + w <= area.max_x() { sx + 7.0 } else { sx - 7.0 - w };
+        c.text(&name, left, y(lo) + LABEL + 8.0, s(LABEL).color(th.ink2));
     }
 }
 
