@@ -37,3 +37,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 Its stars come from the XHIP compilation of the Hipparcos catalogue (Anderson
 and Francis, 2012, VizieR V/137D), and its figures follow the constellation
 charts of the International Astronomical Union.
+
+On Linux, names of places are converted between Simplified and Traditional
+Chinese with the dictionaries of [OpenCC](https://github.com/BYVoid/OpenCC)
+(Open Chinese Convert), by Carbo Kuo and contributors, as the
+[ferrous-opencc](https://github.com/apoint123/ferrous-opencc) crate by
+apoint123 builds them in. Both are under the Apache License, Version 2.0, a
+copy of which is in [LICENSE-APACHE](../LICENSE-APACHE).

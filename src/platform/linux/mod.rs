@@ -1,6 +1,7 @@
 //! What Linux has: fonts by fontconfig, HID devices by hidraw, the language
 //! and region by the environment, the appearance by the desktop's portal.
 
+mod chinese;
 mod fonts;
 mod heif;
 mod hid;
@@ -17,9 +18,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
-/// Chinese characters are not converted yet.
-pub fn chinese_as(_text: &str, _traditional: bool) -> Option<String> {
-    None
+/// `text`, the name of a place, with its Chinese characters as Traditional
+/// Chinese writes them, or else as Simplified Chinese does.
+pub fn chinese_as(text: &str, traditional: bool) -> Option<String> {
+    chinese::written(text, traditional)
 }
 
 /// From LANGUAGE, LC_ALL or LANG, for example "zh_CN.UTF-8".
