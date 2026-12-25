@@ -532,9 +532,13 @@ unit = "auto"    # auto (as in Language & Region), celsius, fahrenheit
 When the sun rises and sets, and the sun's way through the day: a curve over
 the horizon, lit while the sun is up, with the sun where it is now. A full card
 also tells when the sun next rises or sets, how long the day is, and how much
-longer or shorter tomorrow is. Where the sun does not rise or set (polar night,
-midnight sun) it says so. The times come with the weather's forecast for the
-same city, from Open-Meteo, so a weather widget for the city reads nothing more.
+longer or shorter tomorrow is. The largest card (4×4) adds how long the days
+are through the year, from January to December, with the longest and the
+shortest day marked and their lengths, and today on it. Where the sun does not rise or set
+(polar night, midnight sun) it says so. The times come with the weather's
+forecast for the same city, from Open-Meteo, so a weather widget for the city
+reads nothing more; the year's days are worked out on this Mac from where the
+city is.
 
 ### Air Quality
 

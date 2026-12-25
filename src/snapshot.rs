@@ -509,7 +509,7 @@ fn kind_name(k: Kind) -> String {
 /// but for those not drawn so.
 fn pictured_size(k: Kind) -> [u8; 2] {
     match k {
-        Kind::ThisMac | Kind::Sky => [4, 4],
+        Kind::ThisMac | Kind::Sky | Kind::Sun => [4, 4],
         Kind::Machine => [4, 3],
         Kind::Disk | Kind::AnalogClock => [2, 2],
         _ => [4, 2],

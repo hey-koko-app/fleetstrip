@@ -1,11 +1,15 @@
 //! Sunrise and sunset: the sun's way through the day as a curve over the
-//! horizon, the sun where it is now, and when it next rises or sets. The times
-//! come with the weather's forecast for the place.
+//! horizon, the sun where it is now, and when it next rises or sets; on the
+//! largest card also how long the days are through the year, and today among
+//! them. The times come with the weather's forecast for the place; the year's
+//! days are worked out here.
 
 use super::{Data, NARROW, ONE_ROW, TWO_ROWS, fit, heading, s};
 use crate::feeds::weather::{Forecast, Report, Sun};
 use crate::i18n::Strings;
 use crate::render::{Canvas, Rect, Weight};
+use crate::sky;
+use crate::timefmt::{civil_from_days, days_from_civil};
 use std::f32::consts::{PI, TAU};
 
 const DAY: f32 = 86_400.0;
@@ -104,27 +108,27 @@ fn sun(c: &mut Canvas, t: &Strings, d: &Data, f: &Forecast, r: Rect) {
         }
         return;
     }
-    // A full card: what comes next, large; the day's curve; and the day in figures.
+    // A full card: what comes next, large; the day's curve; the day in
+    // figures; and the days through the year.
     heading(c, r, 20.0, th.sun, &f.place);
     if at.is_empty() {
-        c.text_max(event, l - 1.0, r.y + 118.0, s(44.0).bold(), r.w - 40.0);
+        c.text_max(event, l - 1.0, r.y + 104.0, s(40.0).bold(), r.w - 40.0);
     } else {
-        c.text_max(event, l, r.y + 76.0, s(18.0).color(th.ink2), r.w - 40.0);
-        c.text(&at, l - 2.0, r.y + 128.0, s(56.0).bold());
-        c.text_max(&until, right, r.y + 128.0, s(18.0).color(th.ink2).right(), r.w - 220.0);
+        c.text_max(event, l, r.y + 68.0, s(16.0).color(th.ink2), r.w - 40.0);
+        c.text(&at, l - 2.0, r.y + 110.0, s(46.0).bold());
+        c.text_max(&until, right, r.y + 110.0, s(17.0).color(th.ink2).right(), r.w - 200.0);
     }
-    curve(c, &today, since_midnight, Rect::new(l, r.y + 148.0, r.w - 40.0, 110.0));
+    curve(c, &today, since_midnight, Rect::new(l, r.y + 122.0, r.w - 40.0, 56.0));
     let w = (r.w - 40.0) / 3.0;
     for (i, (label, value)) in [(t.sunrise, rise), (t.sunset, set), (t.daylight, length)].into_iter().enumerate() {
         let x = l + w * i as f32;
-        c.text_max(label, x, r.y + 292.0, s(15.0).color(th.ink2), w - 8.0);
-        let size = fit(c, &value, &[21.0, 19.0, 17.0, 15.0], Weight::Semibold, w - 8.0);
-        c.text_max(&value, x, r.y + 320.0, s(size).semibold(), w - 8.0);
+        c.text_max(label, x, r.y + 200.0, s(13.5).color(th.ink2), w - 8.0);
+        let size = fit(c, &value, &[19.0, 17.0, 15.0, 14.0], Weight::Semibold, w - 8.0);
+        c.text_max(&value, x, r.y + 223.0, s(size).semibold(), w - 8.0);
     }
-    if let Some(next_day) = tomorrow.filter(|_| up_and_down) {
-        let change = (next_day.daylight - today.daylight).round() as i64;
-        c.text_max(&(t.daylight_change)(change), l, r.max_y() - 16.0, s(15.0).color(th.ink3), r.w - 40.0);
-    }
+    let change = tomorrow.filter(|_| up_and_down).map(|next_day| (t.daylight_change)((next_day.daylight - today.daylight).round() as i64));
+    let days = Year::of(today_number, f.latitude, f.longitude);
+    year(c, t, &days, change.as_deref(), Rect::new(l, r.y + 238.0, r.w - 40.0, r.h - 238.0 - 12.0));
 }
 
 /// The place's name with the sun's dot, as `heading` writes a title, in no more than `room`.
@@ -175,6 +179,138 @@ fn curve(c: &mut Canvas, sun: &Sun, now: f32, area: Rect) {
     }
 }
 
+/// The days of one year at a place.
+struct Year {
+    /// How long the sun is up on each, in seconds, from the first of January.
+    lengths: Vec<f64>,
+    /// Where each month starts among them.
+    months: [usize; 12],
+    /// Which of them is today.
+    today: usize,
+}
+
+impl Year {
+    /// The year of the day numbered `today` (days since 1970-01-01 as the
+    /// place's clocks read) at `latitude` and `longitude`.
+    fn of(today: i64, latitude: f64, longitude: f64) -> Year {
+        let (year, _, _) = civil_from_days(today);
+        let first = days_from_civil(year, 1, 1);
+        let lengths = (first..days_from_civil(year + 1, 1, 1))
+            .map(|day| {
+                // At noon by the sun there.
+                let noon = (day * 86_400 + 43_200) as f64 - longitude / 15.0 * 3600.0;
+                sky::day_length(noon, latitude)
+            })
+            .collect();
+        let months = std::array::from_fn(|m| (days_from_civil(year, m as u32 + 1, 1) - first) as usize);
+        Year { lengths, months, today: (today - first) as usize }
+    }
+
+    /// Which day is the longest, and which the shortest: where days are as
+    /// long for weeks, as under the midnight sun, the middle of the longest
+    /// such run.
+    fn extremes(&self) -> (usize, usize) {
+        let pick = |longer: bool| {
+            let order = |a: &f64, b: &f64| a.total_cmp(b);
+            let days = self.lengths.iter().copied();
+            let Some(most) = (if longer { days.max_by(order) } else { days.min_by(order) }) else { return 0 };
+            let n = self.lengths.len();
+            let such = |i: usize| (self.lengths[i % n] - most).abs() < 1.0;
+            // Runs are counted round the year, from a day not among them: the
+            // polar night goes on from December into January.
+            let Some(start) = (0..n).find(|&i| !such(i)) else { return n / 2 };
+            let (mut best, mut run) = ((0, 0), 0);
+            for i in start..start + n {
+                run = if such(i) { run + 1 } else { 0 };
+                if run > best.1 {
+                    best = (i + 1 - run, run);
+                }
+            }
+            (best.0 + best.1 / 2) % n
+        };
+        (pick(true), pick(false))
+    }
+}
+
+/// How long the days are through the year, in `area`: a caption, with `note`
+/// on its right; a line from the first of January to the last of December
+/// between the longest and the shortest day, each named with its length; today
+/// on it, marked down to the months under it.
+fn year(c: &mut Canvas, t: &Strings, days: &Year, note: Option<&str>, area: Rect) {
+    let th = c.theme();
+    const LABEL: f32 = 12.0;
+    let caption = area.y + 14.0;
+    let used = c.text(t.daylight_year, area.x, caption, s(13.5).color(th.ink2));
+    if let Some(note) = note {
+        c.text_max(note, area.max_x(), caption, s(13.5).color(th.ink3).right(), area.w - used - 12.0);
+    }
+    let n = days.lengths.len();
+    if n == 0 || days.today >= n {
+        return;
+    }
+    // The line keeps a row above it for the longest day's length and one
+    // below for the shortest's, and spans at least six hours, so that days
+    // much the same all year are drawn nearly flat.
+    let axis = area.max_y() - LABEL - 5.0;
+    let (top, bottom) = (caption + 2.0 * LABEL + 4.0, axis - LABEL - 9.0);
+    let (longest, shortest) = days.extremes();
+    let (hi, lo) = (days.lengths[longest], days.lengths[shortest]);
+    let (mid, half) = ((hi + lo) / 2.0, ((hi - lo) / 2.0).max(3.0 * 3600.0));
+    let x = |i: usize| area.x + area.w * (i as f32 + 0.5) / n as f32;
+    let y = |length: f64| top + ((mid + half - length) / (2.0 * half)) as f32 * (bottom - top);
+
+    // The months along the bottom.
+    c.fill_rect(Rect::new(area.x, axis - 0.5, area.w, 1.0), th.ink3.alpha(0.35));
+    for &start in &days.months {
+        c.fill_rect(Rect::new(x(start) - 0.5, axis, 1.0, 4.0), th.ink3.alpha(0.5));
+    }
+
+    let points: Vec<(f32, f32)> = days.lengths.iter().enumerate().map(|(i, &length)| (x(i), y(length))).collect();
+    let lines: Vec<(f32, f32, f32, f32)> = points.windows(2).map(|p| (p[0].0, p[0].1, p[1].0, p[1].1)).collect();
+    c.lines(&lines, 2.0, th.sun);
+    // The longest and the shortest day, as rings on it, but where today's dot
+    // stands for one.
+    let (tx, ty) = points[days.today];
+    for day in [longest, shortest] {
+        let (px, py) = points[day];
+        if (px - tx).hypot(py - ty) >= 11.0 {
+            c.dot(px, py, 4.5, th.card_bottom, false);
+            c.circle(px, py, 3.5, 2.0, th.sun);
+        }
+    }
+
+    // Today: a line down from its day to the months, named there.
+    c.line(tx, ty + 6.0, tx, axis, 1.0, th.ink3.alpha(0.6));
+    c.dot(tx, ty, 7.0, th.card_bottom, false);
+    c.dot(tx, ty, 5.0, th.sun, false);
+    let within = |c: &mut Canvas, text: &str, at: f32, size: f32, weight: Weight| {
+        let w = c.text_width(text, size, weight);
+        ((at - w / 2.0).clamp(area.x, area.max_x() - w), w)
+    };
+    let (today_x, today_w) = within(c, t.today, tx, LABEL, Weight::Semibold);
+    c.text(t.today, today_x, area.max_y(), s(LABEL).semibold());
+    for (m, &start) in days.months.iter().enumerate().step_by(3) {
+        let name = (t.month_short)(m as u32 + 1);
+        let (mx, w) = (x(start), c.text_width(&name, LABEL, Weight::Medium));
+        if mx + w + 6.0 < today_x || today_x + today_w + 6.0 < mx {
+            c.text(&name, mx, area.max_y(), s(LABEL).color(th.ink3));
+        }
+    }
+
+    // The longest day's length over it, the shortest's under it, aside from today's line.
+    let longest_name = (t.duration)(hi.round() as i64);
+    let (lx, _) = within(c, &longest_name, x(longest), LABEL, Weight::Medium);
+    c.text(&longest_name, lx, y(hi) - 10.0, s(LABEL).color(th.ink2));
+    if hi - lo >= 60.0 {
+        let name = (t.duration)(lo.round() as i64);
+        let (mut sx, w) = within(c, &name, x(shortest), LABEL, Weight::Medium);
+        if sx - 6.0 < tx && tx < sx + w + 6.0 {
+            sx = if tx + 8.0 + w <= area.max_x() { tx + 8.0 } else { tx - 8.0 - w };
+        }
+        c.text(&name, sx, y(lo) + LABEL + 8.0, s(LABEL).color(th.ink2));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -189,5 +325,25 @@ mod tests {
         let night = Sun { day: 10, rise: None, set: None, daylight: 0.0 };
         assert_eq!(next(&[night], 10 * 86_400), None);
         assert_eq!(clock(7 * 3600 + 31 * 60), "07:31");
+    }
+
+    #[test]
+    fn a_year_of_days_from_the_first_of_january() {
+        // Chicago on 2026-12-17: the longest day at midsummer, the shortest at midwinter.
+        let today = days_from_civil(2026, 12, 17);
+        let days = Year::of(today, 41.88, -87.63);
+        assert_eq!(days.lengths.len(), 365);
+        assert_eq!(days.today, 350);
+        assert_eq!((days.months[0], days.months[1], days.months[11]), (0, 31, 334));
+        let (longest, shortest) = days.extremes();
+        assert!((169..=173).contains(&longest), "{longest}");
+        assert!(shortest >= 352 || shortest <= 1, "{shortest}");
+        // Under the midnight sun, the middle of the weeks it does not set.
+        let tromso = Year::of(today, 69.65, 18.96);
+        let (longest, shortest) = tromso.extremes();
+        assert!((165..=178).contains(&longest), "{longest}");
+        assert!(shortest >= 352 || shortest <= 2, "{shortest}");
+        // A leap year has a day more.
+        assert_eq!(Year::of(days_from_civil(2028, 3, 1), 41.88, -87.63).lengths.len(), 366);
     }
 }

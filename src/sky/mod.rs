@@ -425,6 +425,17 @@ pub fn sun_altitude(unix: f64, latitude: f64, longitude: f64) -> f64 {
     Sky::new(unix, latitude, longitude).sun().at.altitude()
 }
 
+/// How long the sun is up at `latitude` (degrees) on the day of `unix`, best
+/// the place's noon, in seconds: from when the top of its disc rises to when
+/// it sets, the air's bending of its light counted; 0 all night, 86 400 all day.
+pub fn day_length(unix: f64, latitude: f64) -> f64 {
+    let (sun, _, _) = Sky::new(unix, latitude, 0.0).sun_vector();
+    let declination = sun[2].clamp(-1.0, 1.0).asin();
+    let (lat, horizon) = (latitude * DEG, -0.833 * DEG);
+    let cos = (horizon.sin() - lat.sin() * declination.sin()) / (lat.cos() * declination.cos());
+    cos.clamp(-1.0, 1.0).acos() / PI * 86_400.0
+}
+
 /// Degrees the moon stands above the horizon of a place at `unix` (its centre).
 pub fn moon_altitude(unix: f64, latitude: f64, longitude: f64) -> f64 {
     Sky::new(unix, latitude, longitude).moon().at.altitude()
@@ -549,6 +560,26 @@ mod tests {
         let local = |t: f64| ((t - midnight) / 60.0).round();
         assert!((local(rise) - (7.0 * 60.0 + 14.0)).abs() <= 2.0, "{}", local(rise));
         assert!((local(set) - (16.0 * 60.0 + 21.0)).abs() <= 2.0, "{}", local(set));
+    }
+
+    #[test]
+    fn days_are_as_long_as_from_sunrise_to_sunset() {
+        let (lat, lon) = (41.88, -87.63);
+        let noon = |y: i32, m: u32, d: u32| unix(y, m, d, 18, 0);
+        for (m, d) in [(3, 20), (6, 21), (9, 22), (12, 17)] {
+            let midnight = unix(2026, m, d, 6, 0);
+            let rise = crossing(|t| sun_altitude(t, lat, lon), midnight, 24.0, -0.833, true).unwrap();
+            let set = crossing(|t| sun_altitude(t, lat, lon), midnight, 24.0, -0.833, false).unwrap();
+            let length = day_length(noon(2026, m, d), lat);
+            assert!((length - (set - rise)).abs() < 120.0, "{m}/{d}: {length} against {}", set - rise);
+        }
+        // Chicago at midwinter and midsummer, a little over twelve hours on the
+        // equator, and the North Pole's day and night.
+        assert!((day_length(noon(2026, 12, 21), lat) / 60.0 - (9.0 * 60.0 + 8.0)).abs() < 3.0);
+        assert!((day_length(noon(2026, 6, 21), lat) / 60.0 - (15.0 * 60.0 + 15.0)).abs() < 3.0);
+        assert!((day_length(noon(2026, 3, 1), 0.0) / 60.0 - (12.0 * 60.0 + 7.0)).abs() < 3.0);
+        assert_eq!(day_length(noon(2026, 6, 21), 89.9), 86_400.0);
+        assert_eq!(day_length(noon(2026, 12, 21), 89.9), 0.0);
     }
 }
 

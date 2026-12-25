@@ -221,6 +221,10 @@ pub struct Strings {
     pub in_duration: fn(i64) -> String,
     /// How much longer (or, below 0, shorter) tomorrow's daylight is, in seconds.
     pub daylight_change: fn(i64) -> String,
+    /// The caption of how long the days are through the year.
+    pub daylight_year: &'static str,
+    /// A month, short, under a chart: "Jan", "1月".
+    pub month_short: fn(u32) -> String,
     pub polar_night: &'static str,
     pub midnight_sun: &'static str,
     pub air_loading: &'static str,
@@ -802,6 +806,8 @@ pub static EN: Strings = Strings {
             (_, false) => format!("Tomorrow: {amount} shorter"),
         }
     },
+    daylight_year: "Through the year",
+    month_short: |m| MONTHS[(m as usize + 11) % 12].to_string(),
     polar_night: "Polar night",
     midnight_sun: "Midnight sun",
     air_loading: "Getting the air quality…",
@@ -1322,6 +1328,8 @@ pub static ZH_HANS: Strings = Strings {
             (_, false) => format!("明天白天短 {amount}"),
         }
     },
+    daylight_year: "全年白天长短",
+    month_short: |m| format!("{m}月"),
     polar_night: "极夜",
     midnight_sun: "极昼",
     air_loading: "正在获取空气质量…",
@@ -1830,6 +1838,8 @@ pub static ZH_HANT: Strings = Strings {
             (_, false) => format!("明天白天短 {amount}"),
         }
     },
+    daylight_year: "全年白天長短",
+    month_short: |m| format!("{m}月"),
     polar_night: "極夜",
     midnight_sun: "極晝",
     air_loading: "正在取得空氣品質…",
