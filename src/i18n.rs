@@ -601,6 +601,9 @@ fn split(seconds: f64) -> (u64, u64, u64) {
     (m / 1440, m / 60 % 24, m % 60)
 }
 
+/// What English calls the computer FleetStrip runs on.
+const THIS: &str = if cfg!(target_os = "macos") { "this Mac" } else { "this computer" };
+
 pub static EN: Strings = Strings {
     cpu: "CPU",
     gpu: "GPU",
@@ -938,8 +941,8 @@ pub static EN: Strings = Strings {
     panel_searching: "not found, check the USB cable",
     machines_connecting: "Machines: connecting…",
     machines_online: |on, all| match (on, all) {
-        (_, 0) => "Machines: none listed (showing this Mac only)".to_string(),
-        (0, _) => "Machines: none reachable (showing this Mac only)".to_string(),
+        (_, 0) => format!("Machines: none listed (showing {THIS} only)"),
+        (0, _) => format!("Machines: none reachable (showing {THIS} only)"),
         _ => format!("Machines: {on}/{all} online"),
     },
     settings: "Settings…",
@@ -962,7 +965,7 @@ pub static EN: Strings = Strings {
     window_show: "Show",
     window_off: "Off",
     window_strip: "Strip (Same as Panel)",
-    window_square: "Square (This Mac Only)",
+    window_square: if cfg!(target_os = "macos") { "Square (This Mac Only)" } else { "Square (This Computer Only)" },
     window_opacity: "Opacity",
     window_resize_tip: |sizes| format!("Drag or click to resize: {}", percents(sizes)),
     appearance: "Appearance",
@@ -1004,7 +1007,7 @@ pub static EN: Strings = Strings {
         Kind::Sensors => "Temperature & Power",
         Kind::Network => "Network",
         Kind::Disk => "Disk",
-        Kind::ThisMac => "This Mac",
+        Kind::ThisMac => if cfg!(target_os = "macos") { "This Mac" } else { "This Computer" },
         Kind::Fleet => "Fleet Summary",
         Kind::Machine => "Machine",
         Kind::Machines => "Other Machines",
@@ -1025,7 +1028,7 @@ pub static EN: Strings = Strings {
         Kind::Sky => "Night Sky",
         Kind::Media => "Pictures & Videos",
     },
-    widgets_this_mac: "This Mac",
+    widgets_this_mac: if cfg!(target_os = "macos") { "This Mac" } else { "This Computer" },
     widgets_fleet: "Fleet",
     widgets_more: "More",
     size: "Size",
@@ -1061,14 +1064,14 @@ pub static EN: Strings = Strings {
     follow_layout: |(w, h)| format!("Follow the {w} × {h} Layout"),
     reset_to: |p| match p {
         Some(Preset::Fleet) => "To the Fleet's Default",
-        Some(Preset::Alone) => "To This Mac's Default",
+        Some(Preset::Alone) => if cfg!(target_os = "macos") { "To This Mac's Default" } else { "To This Computer's Default" },
         None => "Empty",
     },
     city_title: "City for the Weather",
-    city_message: "A city's name, or its latitude and longitude such as 41.88, -87.63. Leave empty for the city of this Mac's time zone.",
+    city_message: if cfg!(target_os = "macos") { "A city's name, or its latitude and longitude such as 41.88, -87.63. Leave empty for the city of this Mac's time zone." } else { "A city's name, or its latitude and longitude such as 41.88, -87.63. Leave empty for the city of this computer's time zone." },
     city_for: |name| format!("City for {name}"),
     clock_city_title: "City for the Clock",
-    clock_city_message: "A city's name, or a time zone such as Asia/Tokyo. Leave empty for this Mac's time.",
+    clock_city_message: if cfg!(target_os = "macos") { "A city's name, or a time zone such as Asia/Tokyo. Leave empty for this Mac's time." } else { "A city's name, or a time zone such as Asia/Tokyo. Leave empty for this computer's time." },
     set_cities: "Cities…",
     cities_title: "Cities for the World Clock",
     cities_message: "Cities or time zones, separated by commas, for example: Chicago, Beijing, London, Asia/Tokyo. Up to four are shown.",
