@@ -23,10 +23,9 @@ you run, such as a cluster of NVIDIA DGX Sparks.
   or with a swipe on the floating window, or taking turns every few minutes.
 - **On your screen too**: a floating window shows the same picture, or a square
   of widgets, and works without a panel.
-- **On Windows and Linux as well**: on Windows it drives the panel from an icon
-  in the taskbar's corner; on Linux as a service, also on a machine without a
-  screen or anyone logged in, such as a DGX Spark. The floating window,
-  the layout editor and the settings window are on Windows too.
+- **On Windows and Linux as well**, with the same menu, floating window, layout
+  editor and settings window. On Linux it runs as a service, also on a machine
+  without a screen or anyone logged in, such as a DGX Spark.
 - **Light**: about 3% of one CPU core and 40 MB of memory on a Mac mini. No
   drivers, and no admin rights but for one udev rule on Linux.
 - **Read-only**: it only ever reads from your machines, and goes online only
@@ -284,7 +283,8 @@ scripts/setup-linux.sh install
 ```
 
 This builds FleetStrip, lets your user open the panel (with `sudo`, once) and
-starts it as a service. `scripts/setup-linux.sh uninstall` takes it away again;
+starts it as a service. On a desktop, start **FleetStrip** from the menu of apps
+for its menu and windows. `scripts/setup-linux.sh uninstall` takes it away again;
 [docs/linux.md](docs/linux.md) has the options and the steps by hand.
 
 ## Getting started
@@ -306,10 +306,11 @@ On a Mac:
 3. To arrange the widgets, choose **Edit Layout…**, then drag them; click **+**
    to drag in new ones. For another desktop, choose **Desktop ▸ New Desktop…**.
 
-On Windows, the icon is in the taskbar's corner; the rest is the same.
+On Windows, the icon is in the taskbar's corner, and on a Linux desktop in the
+bar; the rest is the same.
 
-On Linux there is no menu: list your machines, and choose and place the widgets,
-in `~/.config/fleetstrip/settings.toml` ([how layouts are
+On Linux without a desktop there is no menu: list your machines, and choose and
+place the widgets, in `~/.config/fleetstrip/settings.toml` ([how layouts are
 written](docs/guide.md#layouts-in-the-settings-file)). Changes to the file apply
 a few seconds after saving.
 

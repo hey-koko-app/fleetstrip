@@ -64,6 +64,7 @@ done
 cargo run --release --example make-icon -- $out/FleetStrip.iconset
 cwebp -quiet -lossless -z 9 $out/FleetStrip.iconset/icon_128x128@2x.png -o docs/images/icon.webp
 cargo run --release --example make-icon -- packaging/windows/fleetstrip.ico
+cargo run --release --example make-icon -- packaging/linux/fleetstrip.png
 ```
 
 A new widget gets its pictures from the same loop. It is drawn at 4 × 2 unless
@@ -74,6 +75,20 @@ to the gallery in both READMEs, in the group its menu puts it in.
 
 - `FLEETSTRIP_DUMP=/path/frame.jpg` writes every picture sent to the panel.
 - `FLEETSTRIP_TIMING=1` prints how long reading, drawing, encoding and sending take.
+
+The test of Linux's menu and windows skips itself where there is no desktop. To
+run it on a machine without a screen, start a GNOME of its own for it, with a home
+folder of its own:
+
+```sh
+dbus-run-session -- gnome-shell --headless --wayland --virtual-monitor 1920x1080
+```
+
+Then `cargo test` with that session's `DISPLAY`, `XAUTHORITY` and
+`DBUS_SESSION_BUS_ADDRESS`. On an NVIDIA machine whose GPU your user may not open,
+have it draw with Mesa (`__EGL_VENDOR_LIBRARY_FILENAMES` naming
+`/usr/share/glvnd/egl_vendor.d/50_mesa.json`): GNOME 46 crashes there once any
+window of X's shows.
 
 ## Code map
 
@@ -106,8 +121,8 @@ to the gallery in both READMEs, in the group its menu puts it in.
 | `src/floating.rs` | Size of the floating window and where it snaps (the window itself is in `src/platform/`) |
 | `src/settings_window.rs` | What the settings window offers and tells the app (the window itself is in `src/platform/`) |
 | `src/app.rs` | Menu bar icon and menu ([tray-icon](https://crates.io/crates/tray-icon)), and what the choices in them and in the settings window do |
-| `src/headless.rs` | What runs instead of `src/app.rs` on Linux: the panel only ([linux.md](linux.md)) |
-| `src/platform/` | What differs per operating system; what Windows has is in [windows.md](windows.md) |
+| `src/headless.rs` | How FleetStrip starts on Linux: `src/app.rs` where there is a desktop, and otherwise the panel only ([linux.md](linux.md)) |
+| `src/platform/` | What differs per operating system; what Windows has is in [windows.md](windows.md). On Linux the menu and the windows are GTK 3's, loaded only where there is a desktop (`linux/gtk.rs`), so that building takes none of it |
 
 ## Translations
 

@@ -1,12 +1,14 @@
 # FleetStrip on Linux
 
-On Linux FleetStrip drives the panel and nothing else: there is no menu, no
-floating window and no settings window. It needs no desktop session, so it also
-runs on a machine nobody is logged in to, such as a DGX Spark. Everything is set
-in `~/.config/fleetstrip/settings.toml`; changes apply a few seconds after
-saving, and the comments on top of the file say what there is to set.
+On Linux FleetStrip runs as a service of your user. It needs no desktop session,
+so it also drives the panel of a machine nobody is logged in to, such as a DGX
+Spark; what it shows is then set in `~/.config/fleetstrip/settings.toml`. Once
+you log in to a desktop it can [come to that](#on-a-desktop), with its menu, the
+floating window, the layout editor and the settings window.
 
 Tried on a DGX Spark (DGX OS 7, Ubuntu 24.04) with the 1280 × 480 Trofeo Vision.
+The menu and the windows were tried on Ubuntu's GNOME 46 there, on Wayland and on
+X11; other desktops are untested.
 
 ## Install
 
@@ -34,15 +36,51 @@ again after `git pull` to update.
 | Option | |
 |---|---|
 | `--dir DIR` | Install to another folder; an update finds it by itself |
+| `--login` | Have it on the desktop whenever you log in to one, too |
 | `--boot` | Start it whenever the machine starts, too |
 | `--no-udev` | Leave the udev rule alone, so that nothing takes `sudo` |
 
 `journalctl --user -u fleetstrip -f` shows what it says.
 
-## Choosing the desktop
+## On a desktop
 
-There being no menu, a command chooses the [desktop](guide.md#desktops) shown,
-also over SSH. The FleetStrip running changes to it within a second or two:
+Start **FleetStrip** from the desktop's menu of apps, where the script puts it,
+and the service comes to that desktop: its icon goes into the bar, and the panel
+goes on. **Start at login** in the settings, or `--login` above, does that
+whenever you log in. After you log out, the service goes on without a desktop.
+
+- The icon has the menu, which is as the [guide](guide.md#the-menu) tells of the
+  Mac's. Bars show such icons where they take AppIndicators: Ubuntu's does,
+  GNOME elsewhere with the
+  [extension for them](https://extensions.gnome.org/extension/615/appindicator-support/).
+- Without an icon, start FleetStrip once more: that opens the settings. The
+  floating window has the menu, too, on a right-click.
+- **Floating Window** shows the panel's picture above other windows, also without
+  a panel. Drag it anywhere; near an edge of the screen it snaps to it. With the
+  mouse over it, two buttons show on its corners: the upper one turns it off;
+  drag the lower one to resize it, or click it to choose a size. The wheel goes to
+  the next desktop or the one before.
+- **Edit Layout…** opens the desktop shown in this window, large, to drag its
+  widgets about; the + on its corner opens the gallery to add others. It works as
+  the [guide](guide.md#editing-a-layout) tells.
+- **Settings…** opens a window with the
+  [settings the guide tells of](guide.md#the-settings-window). The fonts offered
+  are those of Linux; **Other…** takes any installed.
+
+There are no keyboard shortcuts of its own, which a program cannot have on
+Wayland. In the desktop's settings for the keyboard, give keys of your choice the
+commands `fleetstrip desktop next` and `fleetstrip desktop previous`, with the
+folder it is installed in before them.
+
+This takes GTK 3 and, for the icon, `libayatana-appindicator3-1`, which Ubuntu's
+desktop has. FleetStrip loads them once there is a desktop: neither building it
+nor running it without one takes them. On Wayland it goes by Xwayland, as only so
+a window can stay above others and be put anywhere.
+
+## Commands
+
+A command chooses the [desktop](guide.md#desktops) shown, also over SSH. The
+FleetStrip running changes to it within a second or two:
 
 ```sh
 ~/fleetstrip/fleetstrip desktop            # lists them, the one chosen marked *
@@ -51,7 +89,10 @@ also over SSH. The FleetStrip running changes to it within a second or two:
 ```
 
 To have them take turns instead, set `minutes` under `[rotation]` in the settings
-file.
+file. Changes to that file apply a few seconds after saving, and the comments on
+top of it say what there is to set.
+
+`fleetstrip quit` stops the one running, as its menu does.
 
 ## Uninstall
 
@@ -59,8 +100,8 @@ file.
 scripts/setup-linux.sh uninstall
 ```
 
-This stops the service and removes it, the program and the udev rule. The folder
-goes only if nothing else is in it. Your settings stay for another time;
+This stops the service and removes it, the program, its entry in the menu of apps
+and the udev rule. The folder goes only if nothing else is in it. Your settings stay for another time;
 `--purge` deletes them too.
 
 If you turned lingering on for FleetStrip only (`--boot` does, where it is off),
@@ -104,6 +145,14 @@ systemctl --user enable fleetstrip      # and whenever the machine starts
 loginctl enable-linger                  # also while you are not logged in
 ```
 
+And in the desktop's menu of apps, with its icon:
+
+```sh
+mkdir -p ~/.local/share/applications ~/.local/share/icons/hicolor/256x256/apps
+sed "s|@FLEETSTRIP_DIR@|$FLEETSTRIP_DIR|" packaging/linux/fleetstrip.desktop > ~/.local/share/applications/fleetstrip.desktop
+cp packaging/linux/fleetstrip.png ~/.local/share/icons/hicolor/256x256/apps/
+```
+
 And to take it all away; `systemctl --user cat fleetstrip` tells the folder, if
 you no longer know:
 
@@ -111,6 +160,8 @@ you no longer know:
 systemctl --user disable --now fleetstrip
 rm ~/.config/systemd/user/fleetstrip.service
 systemctl --user daemon-reload
+rm -f ~/.local/share/applications/fleetstrip.desktop ~/.config/autostart/fleetstrip.desktop
+rm -f ~/.local/share/icons/hicolor/256x256/apps/fleetstrip.png
 rm "$FLEETSTRIP_DIR/fleetstrip"
 rmdir "$FLEETSTRIP_DIR"                 # refuses if there is anything else in it
 sudo rm /etc/udev/rules.d/60-fleetstrip.rules
@@ -152,4 +203,6 @@ rm -r ~/.config/fleetstrip              # the settings
   for 1920 × 1080, and a whole one for 3840 × 2160 or for HDR, whose colours are
   brought to what a panel shows. ffmpeg takes some 140 MB of memory while a video
   plays, and 400 MB for 3840 × 2160.
-- There are no notifications or sounds.
+- Notifications and sounds when Claude Code or Codex replies take a desktop. A
+  click on a Claude Code session in the floating window brings its window
+  forward on X11; on Wayland only if that window is one of X's.

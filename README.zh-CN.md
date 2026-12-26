@@ -18,8 +18,8 @@
 - **小组件自由排列**：在格子里拖动小组件，就能移动、调大小、添加和移除。
 - **多个桌面**：想要几组小组件就建几个桌面，在菜单栏里切换，或者在悬浮窗上滑动切换，也可以每隔几分钟自动轮换。
 - **也能放在 Mac 屏幕上**：悬浮窗显示同样的画面，或者一块方形的小组件，没接长条屏也能用。
-- **也支持 Windows 和 Linux**：在 Windows 上，任务栏角落里有一个图标和菜单；在 Linux 上以后台服务的方式运行，
-  没接显示器、没人登录的机器也能用，比如 DGX Spark。悬浮窗、布局编辑器和设置窗口 Windows 上也有。
+- **也支持 Windows 和 Linux**：菜单、悬浮窗、布局编辑器和设置窗口都一样。在 Linux 上以后台服务的方式运行，
+  没接显示器、没人登录的机器也能用，比如 DGX Spark。
 - **占用低**：在 Mac mini 上约占单核 CPU 的 3%、内存约 40 MB。免驱动；除了在 Linux 上要加一条 udev 规则，
   都不需要管理员权限。
 - **只读**：对各台机器只读不写；只有加了需要联网的小组件之后才会联网：天气、日出日落、空气质量、股票、
@@ -267,8 +267,8 @@ cd koko-fleetstrip
 scripts/setup-linux.sh install
 ```
 
-脚本会编译 FleetStrip、让普通用户能打开屏幕（需要一次 `sudo`），并作为后台服务启动。卸载用
-`scripts/setup-linux.sh uninstall`。各个选项和手动安装的步骤见 [docs/linux.md](docs/linux.md)（英文）。
+脚本会编译 FleetStrip、让普通用户能打开屏幕（需要一次 `sudo`），并作为后台服务启动。有图形桌面时，从应用菜单里启动
+**FleetStrip**，就会出现图标、菜单和各个窗口。卸载用 `scripts/setup-linux.sh uninstall`。各个选项和手动安装的步骤见 [docs/linux.md](docs/linux.md)（英文）。
 
 ## 上手
 
@@ -286,9 +286,9 @@ scripts/setup-linux.sh install
 
 3. 要排列小组件，选 **编辑布局…**，然后拖动它们；点 **+** 可以拖入新的小组件。要再建一个桌面，选 **桌面 ▸ 新建桌面…**。
 
-在 Windows 上，图标在任务栏角落里，其他步骤一样。
+在 Windows 上，图标在任务栏角落里；在 Linux 桌面上，图标在顶栏或任务栏里。其他步骤一样。
 
-Linux 上没有菜单：在 `~/.config/fleetstrip/settings.toml` 里列出你的机器，选择和排列小组件
+Linux 上没有图形桌面时，也就没有菜单：在 `~/.config/fleetstrip/settings.toml` 里列出你的机器，选择和排列小组件
 （[布局的写法](docs/guide.zh-CN.md#在设置文件里写布局)）。设置文件保存后几秒内生效。
 
 所有设置和小组件的详细说明见[使用说明](docs/guide.zh-CN.md)。
