@@ -5,10 +5,6 @@ use crate::layout::{self, Board, Kind, Placed, Preset, Widget};
 use crate::screens::{EditView, Hover};
 use std::time::{Duration, Instant};
 
-/// Whether layouts can be edited on this platform: it takes the gallery of
-/// widgets and dialogs, besides the floating window.
-pub const SUPPORTED: bool = cfg!(any(target_os = "macos", windows));
-
 /// How close to a widget's corner handle a press takes hold of it.
 const HANDLE_REACH: f32 = 24.0;
 /// How close to a widget's close button a press hits it.

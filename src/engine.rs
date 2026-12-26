@@ -720,7 +720,7 @@ impl Worker {
 
     fn shown_layouts(&self) -> (usize, Vec<Board>) {
         let panel = self.panel.is_some().then(|| self.panel_board());
-        let window = if floating::SUPPORTED { self.store.current.window.show } else { WindowKind::Off };
+        let window = if floating::supported() { self.store.current.window.show } else { WindowKind::Off };
         (self.showing(), on_show(panel, window, self.strip_board()))
     }
 
@@ -1385,7 +1385,7 @@ impl Worker {
     fn draw_window(&mut self) -> bool {
         let ws = &self.store.current.window;
         let editing = self.edit.as_ref().map(|(v, f)| (v.board, *f));
-        if !floating::SUPPORTED || (editing.is_none() && ws.show == WindowKind::Off) {
+        if !floating::supported() || (editing.is_none() && ws.show == WindowKind::Off) {
             self.window = None;
             return false;
         }

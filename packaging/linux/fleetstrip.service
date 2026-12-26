@@ -4,6 +4,8 @@ Description=FleetStrip, a live status strip on a USB LCD panel
 
 [Service]
 ExecStart="@FLEETSTRIP_DIR@/fleetstrip"
+# Once its desktop is gone, as after logging out, it ends, and starts again without one.
+Environment=FLEETSTRIP_SERVICE=1
 Restart=on-failure
 RestartSec=5
 # It stops by itself once the picture on its way to the panel is sent.

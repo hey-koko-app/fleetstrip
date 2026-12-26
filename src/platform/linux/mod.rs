@@ -1,18 +1,32 @@
 //! What Linux has: fonts by fontconfig, HID devices by hidraw, the language
-//! and region by the environment, the appearance by the desktop's portal.
+//! and region by the environment, the appearance by the desktop's portal; and
+//! where there is a desktop, the menu and the windows, by GTK.
 
+mod alerts;
+mod apps;
 mod chinese;
+mod dialogs;
+mod floating;
 mod fonts;
+mod gallery;
+pub mod gtk;
 mod heif;
 mod hid;
 mod media;
+pub mod session;
+mod settings_window;
+pub mod shell;
 
+pub use alerts::{notify, play_sound};
+pub use apps::bring_forward;
+pub use dialogs::{ask_text, choose_media, confirm};
+pub use floating::FloatingWindow;
 pub use fonts::{fallback_faces, font_family, font_set};
+pub use gallery::GalleryWindow;
 pub use hid::HidDevice;
 pub use media::{Video, decode_image, open_gif};
+pub use settings_window::SettingsWindow;
 
-use crate::config::WindowSettings;
-use crate::floating::Event;
 use crate::platform::LoginItem;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -115,139 +129,54 @@ pub fn program_path(pid: i32) -> Option<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/exe")).ok()
 }
 
-pub fn open_for_editing(path: &Path) {
-    let _ = Command::new("xdg-open").arg(path).spawn();
+/// Whether there is a desktop to show windows on, and FleetStrip was started for that.
+pub fn has_desktop() -> bool {
+    gtk::is_started()
 }
 
-/// No floating window here: `floating::SUPPORTED` is false.
-pub struct FloatingWindow;
-
-impl FloatingWindow {
-    pub fn new(_on_event: impl Fn(Event) + 'static) -> Self {
-        Self
-    }
-
-    pub fn apply(&mut self, _settings: &WindowSettings, _strip: (u32, u32)) {}
-
-    pub fn stay_under(&mut self, _other: Option<isize>) {}
-
-    pub fn edit(&mut self, _size: Option<(u32, u32)>) -> f64 {
-        1.0
-    }
-
-    pub fn move_with_mouse(&mut self) {}
-
-    pub fn resize_edited(&mut self, _percent: u32) -> Option<f64> {
-        None
-    }
-
-    pub fn sizes(&self) -> Vec<(u32, bool, bool)> {
-        Vec::new()
-    }
-
-    pub fn show_picture(&mut self, _rgba: Vec<u8>, _width: u32, _height: u32, _theme: &'static crate::theme::Theme) {}
-
-    pub fn hover(&mut self, _over: bool) {}
-
-    pub fn find_mouse(&mut self) {}
-
-    pub fn set_language(&mut self, _t: &crate::i18n::Strings) {}
-
-    pub fn resize(&mut self, _percent: u32) -> bool {
-        false
-    }
-
-    pub fn view(&self) -> Option<*const std::ffi::c_void> {
-        None
-    }
-
-    pub fn frame(&self) -> Option<crate::floating::Frame> {
-        None
-    }
-
-    pub fn picture_point(&self, _mouse: (f64, f64), _middle: (f64, f64)) -> Option<(f64, f64)> {
-        None
-    }
+/// Whether the bar the icon goes in is dark: GNOME's always is, others follow the desktop.
+pub fn taskbar_dark() -> bool {
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    ["GNOME", "Unity"].iter().any(|d| desktop.split(':').any(|n| n.eq_ignore_ascii_case(d))) || system_dark()
 }
 
-/// No dialogs here: the settings file takes a path.
-pub fn choose_media(_message: &str, _choose: &str, _start: Option<&Path>) -> Option<PathBuf> {
-    None
-}
-
-/// Nothing is done that needs asking first.
-pub fn confirm(_title: &str, _message: &str, _ok: &str, _cancel: &str) -> bool {
-    false
-}
-
-/// Settings that need text are made in the settings file.
-pub fn ask_text(_title: &str, _message: &str, _initial: &str, _ok: &str, _cancel: &str) -> Option<String> {
-    None
-}
-
-/// No gallery: layouts are edited in the floating window, which there is none of.
-pub struct GalleryWindow;
-
-impl GalleryWindow {
-    pub fn new(_on_event: impl Fn(crate::gallery::Event) + 'static) -> Self {
-        Self
-    }
-
-    pub fn is_open(&self) -> bool {
-        false
-    }
-
-    pub fn open(&mut self, _shown: &crate::gallery::Shown, _beside: crate::floating::Frame) {}
-
-    pub fn close(&mut self) {}
-
-    pub fn follow(&mut self, _shown: &crate::gallery::Shown) {}
-
-    pub fn say(&self, _problem: Option<&str>) {}
-
-    pub fn stay_under(&mut self, _other: Option<isize>) {}
-}
-
+/// Whether a file of the user's own has the desktop start FleetStrip.
 pub fn login_item() -> LoginItem {
-    LoginItem::Unavailable
-}
-
-pub fn set_login_item(_on: bool) -> Result<LoginItem, String> {
-    Err("not supported on Linux: see docs/linux.md for the service".into())
-}
-
-/// No settings window: `settings_window::SUPPORTED` is false.
-pub struct SettingsWindow;
-
-impl SettingsWindow {
-    pub fn new(_on_change: impl Fn(crate::settings_window::Change) + 'static) -> Self {
-        Self
+    match session::login_file() {
+        Some(file) if std::fs::read_to_string(&file).is_ok_and(|entry| session::starts_at_login(&entry)) => LoginItem::On,
+        Some(_) => LoginItem::Off,
+        None => LoginItem::Unavailable,
     }
-
-    pub fn open(&mut self, _status: &crate::engine::Status) {}
-
-    pub fn show(&mut self, _status: &crate::engine::Status) {}
-
-    pub fn number(&self) -> Option<isize> {
-        None
-    }
-
-    pub fn show_login(&self) {}
 }
 
-/// Nothing is clicked here: there is no floating window.
-pub fn bring_forward(_pid: i32, _folder: Option<&str>) {}
+/// Has the desktop start it then, from where it is now, or no more.
+pub fn set_login_item(on: bool) -> Result<LoginItem, String> {
+    let file = session::login_file().ok_or("there is no home folder")?;
+    let done = if on {
+        let program = std::env::current_exe().map_err(|e| e.to_string())?;
+        file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&file, session::login_entry(&program)))
+    } else {
+        std::fs::remove_file(&file).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
+    };
+    done.map_err(|e| format!("{}: {e}", file.display()))?;
+    Ok(login_item())
+}
 
-pub fn open_address(_address: &str) {}
+/// Opens an address, a file or a folder with the program the desktop has for it.
+pub fn open_address(address: &str) {
+    let address = address.to_string();
+    std::thread::spawn(move || Command::new("xdg-open").arg(address).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status());
+}
 
-/// No notifications or sounds.
+pub fn open_for_editing(path: &Path) {
+    open_address(&path.display().to_string());
+}
+
+/// Notifications need no asking first: the desktop has a setting for each program.
 pub fn ask_to_notify() {}
 
-pub fn notify(_title: &str, _body: &str) {}
-
-pub fn play_sound() {}
-
-/// No keyboard shortcuts: there is no menu either.
+/// No keyboard shortcuts of its own, which a program on Wayland cannot have:
+/// desktops run `fleetstrip desktop next` for the keys one gives them.
 pub struct DesktopShortcuts;
 
 impl DesktopShortcuts {
@@ -259,6 +188,20 @@ impl DesktopShortcuts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// GTK is for one thread, and so all with windows is in this one test. It
+    /// goes without where there is no desktop to show them on.
+    #[test]
+    fn menus_and_windows_work_on_a_desktop() {
+        if session::desktop().is_none() || gtk::start().is_err() {
+            return;
+        }
+        shell::check();
+        floating::check();
+        gallery::check();
+        settings_window::check();
+        apps::check();
+    }
 
     #[test]
     fn weeks_start_as_the_locale_says() {

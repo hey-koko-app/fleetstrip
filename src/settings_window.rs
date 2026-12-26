@@ -4,9 +4,6 @@
 
 use crate::config::{Appearance, Language, Orientation, ReplySettings, WindowKind};
 
-/// Whether this platform has the window yet. Without it, Settings… opens the settings file.
-pub const SUPPORTED: bool = cfg!(any(target_os = "macos", windows));
-
 /// What the user changed or asked for in the window.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Change {
@@ -53,7 +50,7 @@ pub enum Script {
 }
 
 /// The Chinese fonts offered: their family names, and what they are called in Chinese.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 pub const CHINESE_FONTS: [(&str, &str); 8] = [
     ("Yuanti SC", "圆体"),
     ("PingFang SC", "苹方"),
@@ -69,10 +66,23 @@ pub const CHINESE_FONTS: [(&str, &str); 8] = [
 pub const CHINESE_FONTS: [(&str, &str); 6] =
     [("Microsoft YaHei", "微软雅黑"), ("DengXian", "等线"), ("SimHei", "黑体"), ("SimSun", "宋体"), ("KaiTi", "楷体"), ("FangSong", "仿宋")];
 
+#[cfg(target_os = "linux")]
+pub const CHINESE_FONTS: [(&str, &str); 7] = [
+    ("Noto Sans CJK SC", "思源黑体"),
+    ("Noto Serif CJK SC", "思源宋体"),
+    ("LXGW WenKai", "霞鹜文楷"),
+    ("WenQuanYi Micro Hei", "文泉驿微米黑"),
+    ("WenQuanYi Zen Hei", "文泉驿正黑"),
+    ("AR PL UKai CN", "文鼎楷体"),
+    ("AR PL UMing CN", "文鼎明体"),
+];
+
 /// The fonts offered for letters and digits.
+#[cfg(target_os = "linux")]
+pub const LATIN_FONTS: [&str; 9] = ["Ubuntu Sans", "Ubuntu", "Cantarell", "Inter", "Noto Sans", "Noto Serif", "DejaVu Sans", "Liberation Sans", "JetBrains Mono"];
 #[cfg(windows)]
 pub const LATIN_FONTS: [&str; 6] = ["Segoe UI Variable", "Segoe UI", "Bahnschrift", "Georgia", "Cascadia Mono", "Consolas"];
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 pub const LATIN_FONTS: [&str; 5] = ["SF Pro Rounded", "New York", "Avenir Next", "Helvetica Neue", "SF Mono"];
 
 /// The brightness slider's steps, in percent.

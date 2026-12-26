@@ -4,22 +4,33 @@
 
 use crate::config::{self, TemperatureUnit, WindowKind};
 use crate::desktop::{self, Desktop};
-use crate::editor::{self, Editor, Target};
+use crate::editor::{Editor, Target};
 use crate::engine::{self, Engine, Frame, Move, PanelState, Replies, Status};
 use crate::feeds::stocks;
 use crate::floating::Pointer;
 use crate::i18n::{Lang, Strings};
 use crate::layout::{Board, Fit, Kind, Preset, Speed, Widget};
-use crate::settings_window::{self, Change, Script};
+#[cfg(target_os = "linux")]
+use crate::platform::linux::{
+    session::{Asked, Running},
+    shell::{self, CheckMenuItem, ControlFlow, Event, EventLoopBuilder, Icon, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, StartCause, Submenu, TrayIcon, TrayIconBuilder, accelerator::{Accelerator, Code, Modifiers}},
+};
+use crate::settings_window::{Change, Script};
 use crate::snapshot::Look;
 #[cfg(unix)]
 use crate::signals;
 use crate::{floating, gallery, icon, platform};
-use tao::event::{Event, StartCause};
-use tao::event_loop::{ControlFlow, EventLoopBuilder};
-use tray_icon::menu::accelerator::{Accelerator, Code, Modifiers};
-use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu};
-use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
+// Linux has the same of its own, in `shell`.
+#[cfg(not(target_os = "linux"))]
+use tao::{
+    event::{Event, StartCause},
+    event_loop::{ControlFlow, EventLoopBuilder},
+};
+#[cfg(not(target_os = "linux"))]
+use tray_icon::{
+    Icon, TrayIcon, TrayIconBuilder,
+    menu::{CheckMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu, accelerator::{Accelerator, Code, Modifiers}},
+};
 
 enum UserEvent {
     Menu(MenuEvent),
@@ -38,6 +49,16 @@ enum UserEvent {
     Replied(Replies),
     /// Asked to stop by a signal, as `kill` or Control-C send: quits as the menu does.
     Quit,
+    /// Started once more: opens the settings, for one who does not find the icon.
+    #[cfg(target_os = "linux")]
+    Again,
+}
+
+#[cfg(target_os = "linux")]
+impl shell::Newest for UserEvent {
+    fn replaces(&self, older: &Self) -> bool {
+        matches!((self, older), (Self::Frame(_), Self::Frame(_)) | (Self::Status(_), Self::Status(_)))
+    }
 }
 
 /// The menu's text for going to the desktop before or after, with the keys for
@@ -50,7 +71,7 @@ fn tray_icon(ok: bool) -> Option<Icon> {
     #[cfg(target_os = "macos")]
     let (rgba, w, h) = icon::tray(ok);
     #[cfg(not(target_os = "macos"))]
-    let (rgba, w, h) = icon::taskbar(ok, platform::windows::taskbar_dark());
+    let (rgba, w, h) = icon::taskbar(ok, platform::taskbar_dark());
     Icon::from_rgba(rgba, w, h).ok()
 }
 
@@ -97,7 +118,7 @@ impl Items {
             previous_desktop: MenuItem::new(with_keys(t.previous_desktop, "←"), true, arrow(Code::ArrowLeft)),
             next_desktop: MenuItem::new(with_keys(t.next_desktop, "→"), true, arrow(Code::ArrowRight)),
             // A new desktop opens in the editor.
-            new_desktop: MenuItem::new(t.new_desktop, editor::SUPPORTED, None),
+            new_desktop: MenuItem::new(t.new_desktop, true, None),
             window: CheckMenuItem::new(t.floating_window, true, false, None),
             edit_layout: MenuItem::new(t.edit_layout, true, None),
             settings: MenuItem::new(t.settings, true, key(Modifiers::META, Code::Comma)),
@@ -116,14 +137,8 @@ impl Items {
             &self.desktop,
             &self.previous_desktop,
             &self.next_desktop,
-        ]);
-        if floating::SUPPORTED {
-            let _ = menu.append(&self.window);
-        }
-        if editor::SUPPORTED {
-            let _ = menu.append(&self.edit_layout);
-        }
-        let _ = menu.append_items(&[
+            &self.window,
+            &self.edit_layout,
             &PredefinedMenuItem::separator(),
             &self.settings,
             &PredefinedMenuItem::separator(),
@@ -546,7 +561,8 @@ fn parse_symbols(text: &str) -> Vec<String> {
     text.split([',', ' ', ';', '，']).filter_map(stocks::clean).collect()
 }
 
-pub fn run() -> ! {
+/// Runs the app. On Linux GTK is started, and `running` hears the other FleetStrips.
+pub fn run(#[cfg(target_os = "linux")] mut running: Running) -> ! {
     #[cfg(unix)]
     let held = signals::hold();
     #[cfg(windows)]
@@ -568,6 +584,12 @@ pub fn run() -> ! {
         std::thread::spawn(move || {
             if signals::wait(&held) {
                 let _ = proxy.send_event(UserEvent::Quit);
+                // A dialog that is open keeps the event loop from hearing of it.
+                #[cfg(target_os = "linux")]
+                {
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                    shell::end(0);
+                }
             }
         });
     }
@@ -607,6 +629,21 @@ pub fn run() -> ! {
                 stop();
             }
             std::process::exit(0)
+        });
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(e) = &engine {
+            shell::when_ended(e.stopper());
+        }
+        let proxy = event_loop.create_proxy();
+        running.listen(move |asked| {
+            let _ = match asked {
+                // It is on one.
+                Asked::Move(_) => Ok(()),
+                Asked::Show(_) => proxy.send_event(UserEvent::Again),
+                Asked::Quit => proxy.send_event(UserEvent::Quit),
+            };
         });
     }
     let proxy = event_loop.create_proxy();
@@ -1084,9 +1121,7 @@ pub fn run() -> ! {
                         eng.set_window(s.window.toggled());
                     }
                 } else if e.id == items.settings.id() {
-                    if !settings_window::SUPPORTED {
-                        open_settings_file();
-                    } else if let Some(s) = &status {
+                    if let Some(s) = &status {
                         settings_window.open(s);
                     }
                 } else if e.id == items.quit.id() {
@@ -1095,6 +1130,12 @@ pub fn run() -> ! {
                     }
                     tray = None;
                     leave(control_flow);
+                }
+            }
+            #[cfg(target_os = "linux")]
+            Event::UserEvent(UserEvent::Again) => {
+                if let Some(s) = &status {
+                    settings_window.open(s);
                 }
             }
             Event::UserEvent(UserEvent::Quit) => {
@@ -1111,6 +1152,8 @@ pub fn run() -> ! {
                     eng.stop();
                 }
             }
+            // Linux has no others.
+            #[allow(unreachable_patterns)]
             _ => {}
         }
     })
@@ -1358,6 +1401,7 @@ fn set_bold(item: &MenuItem, text: &str) {
 
 /// The menu bar menu, opened under the mouse on the floating window.
 fn show_menu_at(menu: &Menu, window: &platform::FloatingWindow) {
+    #[cfg(not(target_os = "linux"))]
     use tray_icon::menu::ContextMenu;
     let Some(view) = window.view() else { return };
     // SAFETY: the view belongs to the window, which stays open while the menu is up.
@@ -1370,6 +1414,11 @@ fn show_menu_at(menu: &Menu, window: &platform::FloatingWindow) {
         // SAFETY: as above.
         unsafe { menu.show_context_menu_for_hwnd(window, None) };
     });
+    #[cfg(target_os = "linux")]
+    {
+        let _ = view;
+        menu.pop_up();
+    }
 }
 
 #[cfg(test)]

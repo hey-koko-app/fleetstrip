@@ -28,10 +28,11 @@ pub fn draw(c: &mut Canvas, t: &Strings, d: &Data, w: &Widget, r: Rect) {
         c.outline(r, RADIUS, th.border, 1.5);
         return;
     }
+    let hint = if crate::floating::supported() { t.media_choose_hint } else { t.media_path_hint };
     let (said, hint) = match showing.and_then(|s| s.problem) {
-        None if want.path.is_empty() => (t.media_not_chosen, t.media_choose_hint),
+        None if want.path.is_empty() => (t.media_not_chosen, hint),
         None => (t.media_loading, ""),
-        Some(Problem::NotChosen) => (t.media_not_chosen, t.media_choose_hint),
+        Some(Problem::NotChosen) => (t.media_not_chosen, hint),
         Some(Problem::NotFound) => (t.media_not_found, ""),
         Some(Problem::Nothing) => (t.media_nothing, ""),
         Some(Problem::Unsupported) => (t.media_unsupported, t.media_unsupported_hint),

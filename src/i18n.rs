@@ -307,7 +307,9 @@ pub struct Strings {
 
     // Panel: pictures and videos
     pub media_not_chosen: &'static str,
+    /// How to choose them: in the layout editor, or without a desktop to edit on, in the settings file.
     pub media_choose_hint: &'static str,
+    pub media_path_hint: &'static str,
     pub media_loading: &'static str,
     pub media_not_found: &'static str,
     pub media_nothing: &'static str,
@@ -909,7 +911,8 @@ pub static EN: Strings = Strings {
     llm_output: "Out",
 
     media_not_chosen: "No pictures or videos chosen",
-    media_choose_hint: if cfg!(target_os = "linux") { "Its path goes in settings.toml" } else { "Right-click in Edit Layout" },
+    media_choose_hint: "Right-click in Edit Layout",
+    media_path_hint: "Its path goes in settings.toml",
     media_loading: "Loading…",
     media_not_found: "The folder or file is gone",
     media_nothing: "No pictures or videos here",
@@ -973,8 +976,8 @@ pub static EN: Strings = Strings {
     font_chinese_title: "Font for Chinese",
     font_latin_title: "Font for letters & digits",
     font_other: "Other…",
-    font_message: if cfg!(windows) { "A font's family name in English, as Settings shows it under Personalization > Fonts, such as Georgia or KaiTi." } else { "A font's family name as Font Book shows it, such as Songti SC or Avenir Next." },
-    font_not_found: |f| if cfg!(windows) { format!("No font called “{f}” is installed. Write its family name in English, such as Georgia.") } else { format!("No font called “{f}” is installed. Write the family name as Font Book shows it, such as Songti SC.") },
+    font_message: if cfg!(windows) { "A font's family name in English, as Settings shows it under Personalization > Fonts, such as Georgia or KaiTi." } else if cfg!(target_os = "linux") { "A font's family name, as the Fonts app or fc-list shows it, such as Noto Sans CJK SC or Ubuntu Sans." } else { "A font's family name as Font Book shows it, such as Songti SC or Avenir Next." },
+    font_not_found: |f| if cfg!(windows) { format!("No font called “{f}” is installed. Write its family name in English, such as Georgia.") } else if cfg!(target_os = "linux") { format!("No font called “{f}” is installed. Write the family name as fc-list shows it, such as Noto Sans CJK SC.") } else { format!("No font called “{f}” is installed. Write the family name as Font Book shows it, such as Songti SC.") },
     match_system: "Match System",
     temperature_unit: "Temperature Unit",
     temperature_unit_name: |u| match u {
@@ -1426,7 +1429,8 @@ pub static ZH_HANS: Strings = Strings {
     llm_output: "输出",
 
     media_not_chosen: "还没有选图片或视频",
-    media_choose_hint: if cfg!(target_os = "linux") { "在 settings.toml 里填写 path" } else { "编辑布局时右键选择" },
+    media_choose_hint: "编辑布局时右键选择",
+    media_path_hint: "在 settings.toml 里填写 path",
     media_loading: "正在载入…",
     media_not_found: "找不到所选的文件夹或文件",
     media_nothing: "这里没有图片或视频",
@@ -1490,8 +1494,8 @@ pub static ZH_HANS: Strings = Strings {
     font_chinese_title: "中文字体",
     font_latin_title: "字母和数字的字体",
     font_other: "其他…",
-    font_message: if cfg!(windows) { "“设置 > 个性化 > 字体”里显示的字体的英文名称，例如 Georgia、KaiTi。" } else { "字体册里显示的字体名称（字体族），例如 Songti SC、Avenir Next。" },
-    font_not_found: |f| if cfg!(windows) { format!("没有安装名为“{f}”的字体。请填字体的英文名称，例如 Georgia。") } else { format!("没有安装名为“{f}”的字体。请填字体册里显示的字体名称，例如 Songti SC。") },
+    font_message: if cfg!(windows) { "“设置 > 个性化 > 字体”里显示的字体的英文名称，例如 Georgia、KaiTi。" } else if cfg!(target_os = "linux") { "字体应用或 fc-list 里显示的字体名称（字体族），例如 Noto Sans CJK SC、Ubuntu Sans。" } else { "字体册里显示的字体名称（字体族），例如 Songti SC、Avenir Next。" },
+    font_not_found: |f| if cfg!(windows) { format!("没有安装名为“{f}”的字体。请填字体的英文名称，例如 Georgia。") } else if cfg!(target_os = "linux") { format!("没有安装名为“{f}”的字体。请填 fc-list 里显示的字体名称，例如 Noto Sans CJK SC。") } else { format!("没有安装名为“{f}”的字体。请填字体册里显示的字体名称，例如 Songti SC。") },
     match_system: "跟随系统",
     temperature_unit: "温度单位",
     temperature_unit_name: |u| match u {
@@ -1937,7 +1941,8 @@ pub static ZH_HANT: Strings = Strings {
     llm_output: "輸出",
 
     media_not_chosen: "還沒有選圖片或影片",
-    media_choose_hint: if cfg!(target_os = "linux") { "在 settings.toml 裡填寫 path" } else { "編輯佈局時按右鍵選擇" },
+    media_choose_hint: "編輯佈局時按右鍵選擇",
+    media_path_hint: "在 settings.toml 裡填寫 path",
     media_loading: "正在載入…",
     media_not_found: "找不到所選的資料夾或檔案",
     media_nothing: "這裡沒有圖片或影片",
@@ -2001,8 +2006,8 @@ pub static ZH_HANT: Strings = Strings {
     font_chinese_title: "中文字型",
     font_latin_title: "字母和數字的字型",
     font_other: "其他…",
-    font_message: if cfg!(windows) { "「設定 > 個人化 > 字型」裡顯示的字型的英文名稱，例如 Georgia、Microsoft JhengHei。" } else { "字體簿裡顯示的字型名稱（字體系列），例如 Songti TC、Avenir Next。" },
-    font_not_found: |f| if cfg!(windows) { format!("沒有安裝名為「{f}」的字型。請填字型的英文名稱，例如 Georgia。") } else { format!("沒有安裝名為「{f}」的字型。請填字體簿裡顯示的字型名稱，例如 Songti TC。") },
+    font_message: if cfg!(windows) { "「設定 > 個人化 > 字型」裡顯示的字型的英文名稱，例如 Georgia、Microsoft JhengHei。" } else if cfg!(target_os = "linux") { "字型應用程式或 fc-list 裡顯示的字型名稱（字體系列），例如 Noto Sans CJK TC、Ubuntu Sans。" } else { "字體簿裡顯示的字型名稱（字體系列），例如 Songti TC、Avenir Next。" },
+    font_not_found: |f| if cfg!(windows) { format!("沒有安裝名為「{f}」的字型。請填字型的英文名稱，例如 Georgia。") } else if cfg!(target_os = "linux") { format!("沒有安裝名為「{f}」的字型。請填 fc-list 裡顯示的字型名稱，例如 Noto Sans CJK TC。") } else { format!("沒有安裝名為「{f}」的字型。請填字體簿裡顯示的字型名稱，例如 Songti TC。") },
     match_system: "跟隨系統",
     temperature_unit: "溫度單位",
     temperature_unit_name: |u| match u {

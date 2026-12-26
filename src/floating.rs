@@ -6,8 +6,10 @@
 use crate::config::{WindowKind, WindowSettings};
 use crate::screens;
 
-/// Whether this platform has the window yet.
-pub const SUPPORTED: bool = cfg!(any(target_os = "macos", windows));
+/// Whether there is a desktop to show windows on. Only Linux does without one, too.
+pub fn supported() -> bool {
+    crate::platform::has_desktop()
+}
 
 /// What the window tells the app. Points of the picture are fractions of its
 /// width and height, from its top left.

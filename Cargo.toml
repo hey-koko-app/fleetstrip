@@ -23,7 +23,7 @@ toml = "1"
 libc = "0.2"
 mozjpeg = "0.10"
 
-# On Linux FleetStrip runs without a menu, and so without GTK.
+# On Linux these take GTK to build and to run at all; there FleetStrip has its own (src/platform/linux/shell.rs).
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 tray-icon = "0.28"
 tao = "0.38"

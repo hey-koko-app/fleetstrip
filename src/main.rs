@@ -5,12 +5,13 @@ const HELP: &str = "\
 FleetStrip — a live status strip for your Mac and the machines around it.
 
 Usage:
-  fleetstrip                       run the menu bar app, on Windows in the taskbar's corner;
-                                   on Linux, drive the panel until stopped
+  fleetstrip                       run the menu bar app, on Windows in the taskbar's corner; on
+                                   Linux on the desktop there is, or else drive the panel only;
+                                   run again there, it opens the settings
   fleetstrip desktop [next|previous|NAME]
                                    choose the desktop the one running shows, within a second or
                                    two; left out, list them
-  fleetstrip quit                  Windows: stop the one running, as its menu does
+  fleetstrip quit                  Linux and Windows: stop the one running, as its menu does
   fleetstrip install [--dir DIR]   Windows: install it, or this version over an earlier one, for you
                                    alone: into the Start menu and the list of installed apps
   fleetstrip uninstall [--purge]   Windows: take it away again; --purge, with its settings
@@ -50,6 +51,8 @@ fn main() {
                 std::process::exit(1);
             }
         },
+        #[cfg(target_os = "linux")]
+        Some("quit") => println!("{}", if fleetstrip::headless::quit() { "FleetStrip has stopped" } else { "FleetStrip is not running" }),
         Some("--version" | "-V") => println!("fleetstrip {}", env!("CARGO_PKG_VERSION")),
         Some("--help" | "-h" | "help") => print!("{HELP}"),
         #[cfg(not(target_os = "linux"))]

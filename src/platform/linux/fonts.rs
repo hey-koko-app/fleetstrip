@@ -5,6 +5,7 @@ use crate::platform::{FaceSource, Faces, FontSet};
 use std::collections::HashMap;
 use std::process::Command;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// What stands in for fonts not installed, the first there is: for letters and digits, and for Chinese.
 const LATIN: [&str; 5] = ["Ubuntu Sans", "Noto Sans", "Cantarell", "DejaVu Sans", "Liberation Sans"];
@@ -39,11 +40,31 @@ pub fn fallback_faces(c: char) -> Option<Faces> {
     family_faces(family.trim())
 }
 
+/// The font letters and digits are written in, where the one chosen is missing, too.
+pub fn latin_in_use(fonts: &FontSettings) -> String {
+    in_use(&fonts.latin, &LATIN)
+}
+
+/// The same for Chinese.
+pub fn chinese_in_use(fonts: &FontSettings) -> String {
+    in_use(&fonts.chinese, &CHINESE)
+}
+
+fn in_use(chosen: &str, defaults: &[&str]) -> String {
+    std::iter::once(chosen).chain(defaults.iter().copied()).find_map(font_family).unwrap_or_else(|| chosen.to_string())
+}
+
 /// The family name of an installed font, as the system writes it.
 pub fn font_family(name: &str) -> Option<String> {
+    /// The list, and when it was asked for: a window of choices looks for one after another.
+    static LIST: Mutex<Option<(Instant, String)>> = Mutex::new(None);
     let name = name.trim();
-    let list = ask("fc-list", &[":", "-f", "%{family}\n"])?;
-    list.lines().flat_map(|l| l.split(',')).find(|f| f.eq_ignore_ascii_case(name)).map(str::to_string)
+    let mut list = LIST.lock().ok()?;
+    if list.as_ref().is_none_or(|(at, _)| at.elapsed() > Duration::from_secs(5)) {
+        *list = Some((Instant::now(), ask("fc-list", &[":", "-f", "%{family}\n"])?));
+    }
+    let (_, families) = list.as_ref()?;
+    families.lines().flat_map(|l| l.split(',')).find(|f| f.eq_ignore_ascii_case(name)).map(str::to_string)
 }
 
 fn ask(program: &str, args: &[&str]) -> Option<String> {
