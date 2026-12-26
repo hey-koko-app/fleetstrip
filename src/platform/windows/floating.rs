@@ -15,7 +15,6 @@ use super::wide;
 use crate::config::{WindowKind, WindowSettings};
 use crate::floating::{self, Badge, Event, Frame, Pointer};
 use crate::i18n::Strings;
-use crate::render::{Rect, rounded};
 use crate::theme::{DARK, Theme};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
@@ -23,7 +22,7 @@ use std::ptr::{null, null_mut};
 use std::rc::Rc;
 use std::sync::Once;
 use std::time::{Duration, Instant};
-use tiny_skia::{FillRule, FilterQuality, IntSize, Paint, Pattern, Pixmap, SpreadMode, Stroke, Transform};
+use tiny_skia::{IntSize, Pixmap};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, EnumDisplayMonitors, GetMonitorInfoW,
@@ -371,7 +370,7 @@ impl State {
         // Opaque while its layout is edited, to see what one is doing.
         let settings = self.settings.borrow().as_ref().map_or(100, WindowSettings::opacity);
         let opacity = if self.editing.get().is_some() { 100 } else { settings };
-        let pixels = self.picture.borrow().as_ref().and_then(|p| compose(p, (f.w as u32, f.h as u32), radius as f32, (OUTLINE * place.scale) as f32, self.theme.get()));
+        let pixels = self.picture.borrow().as_ref().and_then(|p| crate::screens::framed(p, (f.w as u32, f.h as u32), radius as f32, (OUTLINE * place.scale) as f32, self.theme.get()));
         let Some(pixels) = pixels else { return };
         put(window, &pixels, (f.x, f.y), opacity);
         show(window, true);
@@ -770,25 +769,6 @@ fn make_window(owner: HWND, state: *const State) -> HWND {
     }
 }
 
-/// The picture at `size` pixels, cut to round corners, with a border over its edge.
-fn compose(picture: &Pixmap, (w, h): (u32, u32), radius: f32, line: f32, theme: &Theme) -> Option<Pixmap> {
-    let near = |a: u32, b: u32| a.abs_diff(b) <= 1;
-    // A pixel more or less is how either was rounded: then the picture's own size, to be sharp.
-    let exact = near(w, picture.width()) && near(h, picture.height());
-    let (w, h) = if exact { (picture.width(), picture.height()) } else { (w, h) };
-    let mut out = Pixmap::new(w, h)?;
-    let fit = Transform::from_scale(w as f32 / picture.width() as f32, h as f32 / picture.height() as f32);
-    let quality = if exact { FilterQuality::Nearest } else { FilterQuality::Bilinear };
-    let mut paint = Paint { shader: Pattern::new(picture.as_ref(), SpreadMode::Pad, quality, 1.0, fit), anti_alias: true, ..Default::default() };
-    let all = Rect::new(0.0, 0.0, w as f32, h as f32);
-    out.fill_path(&rounded(all, radius)?, &paint, FillRule::Winding, Transform::identity(), None);
-    let half = line / 2.0;
-    let edge = Rect::new(half, half, all.w - line, all.h - line);
-    paint.set_color(theme.outline.color());
-    out.stroke_path(&rounded(edge, radius - half)?, &paint, &Stroke { width: line, ..Default::default() }, Transform::identity(), None);
-    Some(out)
-}
-
 /// Gives a window these pixels at this place, as opaque as said, in percent.
 pub(super) fn put(window: HWND, p: &Pixmap, (x, y): (f64, f64), opacity: u32) {
     let (w, h) = (p.width() as i32, p.height() as i32);
@@ -1107,21 +1087,6 @@ mod tests {
         // SAFETY: a window of our own.
         unsafe { GetWindowRect(window, &mut r) };
         (r.left, r.top, r.right - r.left, r.bottom - r.top)
-    }
-
-    #[test]
-    fn the_picture_is_cut_to_round_corners_with_a_border() {
-        let p = Pixmap::from_vec(picture(200, 100), IntSize::from_wh(200, 100).unwrap()).unwrap();
-        let out = compose(&p, (201, 100), 20.0, 1.0, &DARK).unwrap();
-        // A pixel off is the picture's own size.
-        assert_eq!((out.width(), out.height()), (200, 100));
-        assert_eq!(out.pixel(0, 0).unwrap().alpha(), 0);
-        let middle = out.pixel(100, 50).unwrap();
-        assert_eq!((middle.red(), middle.green(), middle.blue(), middle.alpha()), (10, 200, 30, 255));
-        let edge = out.pixel(100, 0).unwrap();
-        assert!(edge.red() > 10 && edge.alpha() == 255);
-        let larger = compose(&p, (400, 200), 20.0, 1.0, &DARK).unwrap();
-        assert_eq!((larger.width(), larger.pixel(200, 100).unwrap().green()), (400, 200));
     }
 
     #[test]

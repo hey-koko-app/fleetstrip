@@ -84,6 +84,94 @@ pub fn snap(value: f64, (min, max): (u32, u32), step: u32) -> u32 {
     (stepped.max(0.0) as u32).clamp(min, max)
 }
 
+/// What the choices are where the system's own lists show no line as one that cannot be chosen.
+#[cfg(not(target_os = "macos"))]
+pub use listed::*;
+
+#[cfg(not(target_os = "macos"))]
+mod listed {
+    use super::{CHINESE_FONTS, LATIN_FONTS, Script};
+    use crate::config::RotationSettings;
+    use crate::engine::{self, Status};
+    use crate::i18n::Strings;
+    use crate::platform;
+
+    /// The fonts to choose from for a script: those offered that are installed,
+    /// `used` if it is another, and one to ask for others.
+    pub fn font_items(t: &Strings, script: Script, used: &str) -> Vec<(Option<String>, String)> {
+        let offered: Vec<(&str, &str)> = match script {
+            Script::Chinese => CHINESE_FONTS.map(|(family, chinese)| (family, (t.named)(family, chinese))).to_vec(),
+            Script::Latin => LATIN_FONTS.map(|family| (family, family)).to_vec(),
+        };
+        let known = offered.iter().any(|(family, _)| *family == used);
+        let installed = offered.into_iter().filter(|(family, _)| platform::font_family(family).is_some());
+        let mut items: Vec<_> = installed.map(|(family, title)| (Some(family.to_string()), title.to_string())).collect();
+        if !known {
+            items.push((Some(used.to_string()), used.to_string()));
+        }
+        items.push((None, t.font_other.to_string()));
+        items
+    }
+
+    /// The panels plugged in, or a line that says there is none.
+    pub fn panel_items(t: &Strings, panels: &[(String, String)]) -> Vec<(String, String)> {
+        if panels.is_empty() { vec![(String::new(), t.panel_none.to_string())] } else { panels.to_vec() }
+    }
+
+    /// How often desktops take turns: the choices, and `now` if the settings file has another.
+    pub fn rotation_items(t: &Strings, now: u32) -> Vec<(u32, String)> {
+        let mut minutes = RotationSettings::CHOICES.to_vec();
+        if !minutes.contains(&now) {
+            minutes.push(now);
+            minutes.sort_unstable();
+        }
+        minutes.into_iter().map(|m| (m, (t.rotation_every)(m))).collect()
+    }
+
+    /// All there is to say about the panel, a line each.
+    pub fn panel_text(s: &Status) -> Vec<String> {
+        engine::panel_info(s.lang.strings(), &s.panel, s.panel_identity.as_ref())
+    }
+}
+
+/// What a window in a test shows: two panels, and three desktops, one of them the user's own.
+#[cfg(all(test, not(target_os = "macos")))]
+pub fn status() -> crate::engine::Status {
+    use crate::config::WindowSettings;
+    use crate::engine::{PanelState, Status};
+    use crate::i18n::Lang;
+    use crate::layout::Board;
+    use crate::panel::models::{Identity, Wire};
+    Status {
+        panel: PanelState::Connected,
+        panel_identity: Identity::of(Wire::Hid, 128, 1, Some("4250315A".into()), None),
+        panels: vec![("0416:5302".into(), "Trofeo Vision 1280 × 480".into()), ("0416:5408".into(), "Trofeo Vision 11.3\"".into())],
+        panel_id: Some("0416:5302".into()),
+        board: Board::Strip,
+        strip: Board::Strip,
+        boards: Vec::new(),
+        fleet: None,
+        orientation: Orientation::Horizontal,
+        rotate_180: false,
+        brightness: 90,
+        language: Language::ZhHans,
+        appearance: Appearance::Dark,
+        font: Default::default(),
+        lang: Lang::ZhHans,
+        window: WindowSettings { show: WindowKind::Strip, ..Default::default() },
+        window_resize: 0,
+        desktops: ["Fleet", "Local", "桌面 3"].map(String::from).to_vec(),
+        desktop: 0,
+        showing: 0,
+        units: Vec::new(),
+        claude: Default::default(),
+        rotation: 0,
+        rotating: vec![true, false, true],
+        builtin: vec![true, true, false],
+        codex: Default::default(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::snap;

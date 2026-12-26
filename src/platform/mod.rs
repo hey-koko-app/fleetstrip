@@ -87,6 +87,8 @@ pub use macos::{
 mod animated;
 #[cfg(not(target_os = "macos"))]
 pub use animated::Animation;
+#[cfg(windows)]
+mod previews;
 #[cfg(not(target_os = "macos"))]
 mod other;
 #[cfg(not(target_os = "macos"))]

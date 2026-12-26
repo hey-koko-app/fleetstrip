@@ -215,6 +215,28 @@ pub fn overlay(c: &mut Canvas, view: &EditView, rects: &[Rect]) {
     }
 }
 
+/// The floating window's picture at `(w, h)` pixels, cut to round corners, with a
+/// border over its edge, where the system does not do that itself.
+pub fn framed(picture: &tiny_skia::Pixmap, (w, h): (u32, u32), radius: f32, line: f32, theme: &crate::theme::Theme) -> Option<tiny_skia::Pixmap> {
+    use crate::render::{Rect, rounded};
+    use tiny_skia::{FillRule, FilterQuality, Paint, Pattern, Pixmap, SpreadMode, Stroke, Transform};
+    let near = |a: u32, b: u32| a.abs_diff(b) <= 1;
+    // A pixel more or less is how either was rounded: then the picture's own size, to be sharp.
+    let exact = near(w, picture.width()) && near(h, picture.height());
+    let (w, h) = if exact { (picture.width(), picture.height()) } else { (w, h) };
+    let mut out = Pixmap::new(w, h)?;
+    let fit = Transform::from_scale(w as f32 / picture.width() as f32, h as f32 / picture.height() as f32);
+    let quality = if exact { FilterQuality::Nearest } else { FilterQuality::Bilinear };
+    let mut paint = Paint { shader: Pattern::new(picture.as_ref(), SpreadMode::Pad, quality, 1.0, fit), anti_alias: true, ..Default::default() };
+    let all = Rect::new(0.0, 0.0, w as f32, h as f32);
+    out.fill_path(&rounded(all, radius)?, &paint, FillRule::Winding, Transform::identity(), None);
+    let half = line / 2.0;
+    let edge = Rect::new(half, half, all.w - line, all.h - line);
+    paint.set_color(theme.outline.color());
+    out.stroke_path(&rounded(edge, radius - half)?, &paint, &Stroke { width: line, ..Default::default() }, Transform::identity(), None);
+    Some(out)
+}
+
 /// A button on a corner of the floating window: round like a widget's close
 /// button, but larger, `floating::BADGE` points across and drawn at `scale`
 /// pixels per point, with a ring in the window's border colour so it stands
@@ -526,5 +548,20 @@ mod tests {
             empty(&mut c, crate::i18n::Lang::ZhHans.strings());
         }
     }
-}
 
+    #[test]
+    fn the_floating_picture_is_cut_to_round_corners_with_a_border() {
+        use tiny_skia::{IntSize, Pixmap};
+        let p = Pixmap::from_vec([10, 200, 30, 255].repeat(200 * 100), IntSize::from_wh(200, 100).unwrap()).unwrap();
+        let out = framed(&p, (201, 100), 20.0, 1.0, &crate::theme::DARK).unwrap();
+        // A pixel off is the picture's own size.
+        assert_eq!((out.width(), out.height()), (200, 100));
+        assert_eq!(out.pixel(0, 0).unwrap().alpha(), 0);
+        let middle = out.pixel(100, 50).unwrap();
+        assert_eq!((middle.red(), middle.green(), middle.blue(), middle.alpha()), (10, 200, 30, 255));
+        let edge = out.pixel(100, 0).unwrap();
+        assert!(edge.red() > 10 && edge.alpha() == 255);
+        let larger = framed(&p, (400, 200), 20.0, 1.0, &crate::theme::DARK).unwrap();
+        assert_eq!((larger.width(), larger.pixel(200, 100).unwrap().green()), (400, 200));
+    }
+}

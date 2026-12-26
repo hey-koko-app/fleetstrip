@@ -7,11 +7,11 @@ use super::dialogs::{fonts, with_themes};
 use super::floating::{Screen, is_visible, show};
 use super::fonts::{chinese_in_use, latin_in_use};
 use super::{text, wide};
-use crate::config::{Appearance, BRIGHTNESS_MIN, Language, Orientation, ReplySettings, RotationSettings, WindowKind, WindowSettings};
-use crate::engine::{self, Status};
+use crate::config::{Appearance, BRIGHTNESS_MIN, Language, Orientation, ReplySettings, WindowKind, WindowSettings};
+use crate::engine::Status;
 use crate::i18n::{Lang, Strings};
 use crate::platform::{self, LoginItem};
-use crate::settings_window::{BRIGHTNESS_STEP, CHINESE_FONTS, Change, LATIN_FONTS, Script, snap};
+use crate::settings_window::{BRIGHTNESS_STEP, Change, Script, font_items, panel_items, panel_text, rotation_items, snap};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
@@ -247,43 +247,6 @@ impl Form<'_> {
         self.control("STATIC", text, PLAIN, (MARGIN + LABELS, self.y, CONTROLS, high));
         self.next(high + 6.0);
     }
-}
-
-/// The fonts to choose from for a script: those offered that are installed,
-/// `used` if it is another, and one to ask for others.
-fn font_items(t: &Strings, script: Script, used: &str) -> Vec<(Option<String>, String)> {
-    let offered: Vec<(&str, &str)> = match script {
-        Script::Chinese => CHINESE_FONTS.map(|(family, chinese)| (family, (t.named)(family, chinese))).to_vec(),
-        Script::Latin => LATIN_FONTS.map(|family| (family, family)).to_vec(),
-    };
-    let known = offered.iter().any(|(family, _)| *family == used);
-    let installed = offered.into_iter().filter(|(family, _)| platform::font_family(family).is_some());
-    let mut items: Vec<_> = installed.map(|(family, title)| (Some(family.to_string()), title.to_string())).collect();
-    if !known {
-        items.push((Some(used.to_string()), used.to_string()));
-    }
-    items.push((None, t.font_other.to_string()));
-    items
-}
-
-/// The panels plugged in, or a line that says there is none.
-fn panel_items(t: &Strings, panels: &[(String, String)]) -> Vec<(String, String)> {
-    if panels.is_empty() { vec![(String::new(), t.panel_none.to_string())] } else { panels.to_vec() }
-}
-
-/// How often desktops take turns: the choices, and `now` if the settings file has another.
-fn rotation_items(t: &Strings, now: u32) -> Vec<(u32, String)> {
-    let mut minutes = RotationSettings::CHOICES.to_vec();
-    if !minutes.contains(&now) {
-        minutes.push(now);
-        minutes.sort_unstable();
-    }
-    minutes.into_iter().map(|m| (m, (t.rotation_every)(m))).collect()
-}
-
-/// All there is to say about the panel, a line each.
-fn panel_text(s: &Status) -> String {
-    engine::panel_info(s.lang.strings(), &s.panel, s.panel_identity.as_ref()).join("\r\n")
 }
 
 /// The list of desktops: whether each takes turns, and its name, which can be typed over.
@@ -626,7 +589,7 @@ impl Contents {
 
     fn show(&self, s: &Status) {
         let t = self.lang.strings();
-        say(self.about, &panel_text(s));
+        say(self.about, &panel_text(s).join("\r\n"));
         self.language.select(&s.language);
         self.appearance.select(&s.appearance);
         for (script, choice, used) in [(Script::Chinese, &self.chinese, chinese_in_use(&s.font)), (Script::Latin, &self.latin, latin_in_use(&s.font))] {
@@ -958,40 +921,7 @@ impl SettingsWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::PanelState;
-    use crate::layout::Board;
-    use crate::panel::models::{Identity, Wire};
-
-    fn status() -> Status {
-        Status {
-            panel: PanelState::Connected,
-            panel_identity: Identity::of(Wire::Hid, 128, 1, Some("4250315A".into()), None),
-            panels: vec![("0416:5302".into(), "Trofeo Vision 1280 × 480".into()), ("0416:5408".into(), "Trofeo Vision 11.3\"".into())],
-            panel_id: Some("0416:5302".into()),
-            board: Board::Strip,
-            strip: Board::Strip,
-            boards: Vec::new(),
-            fleet: None,
-            orientation: Orientation::Horizontal,
-            rotate_180: false,
-            brightness: 90,
-            language: Language::ZhHans,
-            appearance: Appearance::Dark,
-            font: Default::default(),
-            lang: Lang::ZhHans,
-            window: WindowSettings { show: WindowKind::Strip, ..Default::default() },
-            window_resize: 0,
-            desktops: ["Fleet", "Local", "桌面 3"].map(String::from).to_vec(),
-            desktop: 0,
-            showing: 0,
-            units: Vec::new(),
-            claude: Default::default(),
-            rotation: 0,
-            rotating: vec![true, false, true],
-            builtin: vec![true, true, false],
-            codex: Default::default(),
-        }
-    }
+    use crate::settings_window::status;
 
     #[test]
     fn what_is_set_in_it_is_told() {
