@@ -1,9 +1,10 @@
-//! Writes the app icon as an .iconset folder for `iconutil`, or as an .ico file
-//! for Windows.
+//! Writes the app icon as an .iconset folder for `iconutil`, as an .ico file
+//! for Windows, or as a picture for Linux.
 //!
 //! ```text
 //! cargo run --release --example make-icon -- target/FleetStrip.iconset
 //! cargo run --release --example make-icon -- packaging/windows/fleetstrip.ico
+//! cargo run --release --example make-icon -- packaging/linux/fleetstrip.png
 //! ```
 
 /// An .ico file: a list of the pictures, then these, as PNG files.
@@ -25,11 +26,15 @@ fn ico() -> Vec<u8> {
 
 fn main() {
     let Some(out) = std::env::args().nth(1) else {
-        eprintln!("usage: make-icon OUT.iconset | OUT.ico");
+        eprintln!("usage: make-icon OUT.iconset | OUT.ico | OUT.png");
         std::process::exit(2);
     };
     if out.ends_with(".ico") {
         std::fs::write(&out, ico()).expect("write the icon file");
+        return;
+    }
+    if out.ends_with(".png") {
+        fleetstrip::icon::app(256).expect("draw the icon").save_png(&out).expect("write the icon");
         return;
     }
     std::fs::create_dir_all(&out).expect("create the iconset folder");

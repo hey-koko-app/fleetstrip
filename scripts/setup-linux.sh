@@ -6,15 +6,17 @@ set -euo pipefail
 usage() {
   cat <<'EOF'
 Usage:
-  scripts/setup-linux.sh install [--dir DIR] [--boot] [--no-udev]
+  scripts/setup-linux.sh install [--dir DIR] [--login] [--boot] [--no-udev]
   scripts/setup-linux.sh uninstall [--dir DIR] [--purge] [--no-udev]
 
 install builds FleetStrip, lets your user open the panel (a udev rule, which
-takes sudo) and starts it as a service. Run again, it updates what is there.
+takes sudo) and starts it as a service; on a desktop it is in the menu of apps,
+too. Run again, it updates what is there.
 uninstall stops it and removes what install made; your settings stay.
 
   --dir DIR   the folder to install to; left out, the one it is in already,
               else $FLEETSTRIP_DIR, else ~/fleetstrip
+  --login     also have it on the desktop whenever you log in to one
   --boot      also start it whenever the machine starts
   --no-udev   leave the udev rule as it is, so nothing takes sudo
   --purge     delete the settings too
@@ -26,6 +28,10 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 config=${XDG_CONFIG_HOME:-$HOME/.config}
 unit=$config/systemd/user/$name.service
 rule=/etc/udev/rules.d/60-fleetstrip.rules
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+menu_entry=$data/applications/$name.desktop
+icon=$data/icons/hicolor/256x256/apps/$name.png
+login_entry=$config/autostart/$name.desktop
 
 say() { printf '%s\n' "$*"; }
 die() {
@@ -82,6 +88,29 @@ let_user_open_panel() {
   fi
 }
 
+# Puts FleetStrip into the menu of apps, and where there is one or it is asked for, among what starts at login.
+add_to_desktop() {
+  local text
+  text=$(<"$repo/packaging/linux/fleetstrip.desktop")
+  text=${text//@FLEETSTRIP_DIR@/"$dir"}
+  mkdir -p "$(dirname "$menu_entry")" "$(dirname "$icon")"
+  printf '%s\n' "$text" >"$menu_entry"
+  install -m 644 "$repo/packaging/linux/fleetstrip.png" "$icon"
+  if [ "$login" = yes ]; then
+    mkdir -p "$(dirname "$login_entry")"
+    printf '%s\n' "$text" >"$login_entry"
+  elif [ -f "$login_entry" ]; then
+    # Turned on in the settings, maybe from another folder. Whether it is on stays as it is.
+    sed -i "s|^Exec=.*|Exec=\"$dir/fleetstrip\"|" "$login_entry"
+  fi
+}
+
+# Has the service come to this desktop, unless it is there already.
+show_here() {
+  [ -n "${DISPLAY:-}" ] && [ -z "${SSH_CONNECTION:-}" ] || return 0
+  systemctl --user show-environment | grep -q '^DISPLAY=' || "$dir/fleetstrip" || true
+}
+
 # Waits a little for the service to say how it gets on with the panel.
 report() {
   local pid line=
@@ -112,6 +141,7 @@ install_all() {
   if [ -n "$old" ] && [ "$old" != "$dir" ]; then
     say "The one installed before is still at $old/fleetstrip."
   fi
+  add_to_desktop
   [ "$udev" = no ] || let_user_open_panel
   if ! has_services; then
     say "systemd runs no services for you here: start $dir/fleetstrip yourself."
@@ -131,6 +161,7 @@ install_all() {
   fi
   systemctl --user restart "$name"
   say "Started the service $name. Settings: $config/fleetstrip/settings.toml"
+  show_here
   report
 }
 
@@ -147,6 +178,7 @@ uninstall_all() {
     systemctl --user reset-failed "$name" 2>/dev/null || true
     say "Removed the service $name."
   fi
+  rm -f "$menu_entry" "$icon" "$login_entry"
   if [ -f "$dir/fleetstrip" ]; then
     rm "$dir/fleetstrip"
     say "Removed $dir/fleetstrip."
@@ -184,7 +216,7 @@ full_dir() {
 
 command=
 dir=
-boot=no udev=yes purge=no
+login=no boot=no udev=yes purge=no
 while [ $# -gt 0 ]; do
   case $1 in
     install | uninstall)
@@ -197,6 +229,7 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     --dir=?*) dir=${1#--dir=} ;;
+    --login) login=yes ;;
     --boot) boot=yes ;;
     --no-udev) udev=no ;;
     --purge) purge=yes ;;
@@ -212,7 +245,7 @@ if [ -z "$command" ]; then
   usage >&2
   exit 2
 fi
-[ "$command" = install ] || [ "$boot" = no ] || die "--boot is for install"
+[ "$command" = install ] || [ "$login$boot" = nono ] || die "--login and --boot are for install"
 [ "$command" = uninstall ] || [ "$purge" = no ] || die "--purge is for uninstall"
 [ "$(uname -s)" = Linux ] || die "this is for Linux; on a Mac, use scripts/bundle-macos.sh"
 [ "$(id -u)" != 0 ] || die "run it as yourself, without sudo: it asks for that where it is needed"

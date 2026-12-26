@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=FleetStrip
+Comment=A live status strip on a USB LCD panel
+Comment[zh_CN]=USB 屏幕上的实时状态条
+Comment[zh_TW]=USB 螢幕上的即時狀態列
+Exec="@FLEETSTRIP_DIR@/fleetstrip"
+Icon=fleetstrip
+Terminal=false
+Categories=System;Monitor;
+StartupWMClass=fleetstrip
